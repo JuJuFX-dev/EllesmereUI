@@ -493,6 +493,15 @@ local function DDResolveLabel(values, order, curKey)
     return tostring(curKey)
 end
 
+-- A dropdown row's note pill (_menuOpts.notePill / extraItems), on a pooled frame of the row.
+local function DDNotePill(row, text)
+    local pill = EllesmereUI.MakeCountPill(row, 16, 10, { 0.18, 0.91, 0.82, 0.18 }, { 0.18, 0.91, 0.82, 1 },
+        CreateFrame("Frame", nil, row))
+    pill:SetFrameLevel(row:GetFrameLevel() + 1)
+    pill:SetCount(text)
+    return pill
+end
+
 local function IsDividerKey(key)
     return type(key) == "string" and key:match("^%-%-%-") ~= nil
 end
@@ -524,7 +533,8 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
         return EllesmereUI.L(s)
     end
     -- Menu bg/border: same colors for both styles (DD_BTN with menu-specific alpha)
-    local _menuOpts = values._menuOpts
+    -- Menu options ride on values or, for a values table that is also read as a plain list, on the button.
+    local _menuOpts = values._menuOpts or ddBtn._menuOpts
     local _moIcon = _menuOpts and _menuOpts.icon
     local _moIconAtlas = _menuOpts and _menuOpts.iconAtlas
     local _moIconPressedAtlas = _menuOpts and _menuOpts.iconPressedAtlas
@@ -982,6 +992,14 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
                 iNote:SetPoint("LEFT", iLbl, "RIGHT", 4, 0)
                 iNote:SetText(TR(noteText))
             end
+            -- Optional .notePill(key) -> text: a round pill at the row's right end.
+            local pillText = _menuOpts and _menuOpts.notePill and _menuOpts.notePill(key)
+            if pillText then
+                local pill = DDNotePill(item, pillText)
+                pill:SetPoint("RIGHT", item._icon or item, item._icon and "LEFT" or "RIGHT", item._icon and -4 or -8, 0)
+                iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                iLbl:SetWordWrap(false)
+            end
             local iHl = SolidTex(item, "ARTWORK", 1, 1, 1, 1); iHl:SetAlpha(0)
             iHl:SetAllPoints()
             item._key, item._label, item._highlight, item._note = key, iLbl, iHl, iNote
@@ -1057,6 +1075,32 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
         end -- if dn
         end -- divider else
     end -- for order
+
+    -- Optional .extraItems() -> { { text=..., note=... }, ... }: greyed rows after
+    -- the list that stand for values outside order; never selectable, not menu items.
+    local extras = not _moSearchable and _menuOpts and _menuOpts.extraItems and _menuOpts.extraItems()
+    if extras and #extras > 0 then
+        for _, e in ipairs(extras) do
+            local row = CreateFrame("Frame", nil, innerContainer)
+            row:SetHeight(_moItemH)
+            row:SetPoint("TOPLEFT", innerContainer, "TOPLEFT", 1, -mH)
+            row:SetPoint("TOPRIGHT", innerContainer, "TOPRIGHT", -1, -mH)
+            row:SetFrameLevel(menu:GetFrameLevel() + 2)
+            local lbl = MakeFont(row, 13, nil, TEXT_DIM_R, TEXT_DIM_G, TEXT_DIM_B, 0.18)
+            if _moLabelFont then lbl:SetFont(_moLabelFont[1], _moLabelFont[2] or 13, _moLabelFont[3] or "") end
+            lbl:SetPoint("LEFT", row, "LEFT", isWide and 12 or 10, 0)
+            lbl:SetJustifyH("LEFT")
+            lbl:SetWordWrap(false)
+            lbl:SetText(e.text or "")
+            if e.note then
+                local pill = DDNotePill(row, e.note)
+                pill:SetAlpha(0.6)
+                pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+                lbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+            end
+            mH = mH + _moItemH
+        end
+    end
 
     local totalContentH = mH + 3
     innerContainer:SetHeight(totalContentH)
@@ -2870,6 +2914,7 @@ end
 -------------------------------------------------------------------------------
 EllesmereUI.DDText              = DDText
 EllesmereUI.BuildDropdownMenu   = BuildDropdownMenu
+EllesmereUI.DropdownNotePill   = DDNotePill
 EllesmereUI.WireDropdownScripts = WireDropdownScripts
 EllesmereUI.WD_DD_COLOURS       = WD_DD_COLOURS
 EllesmereUI.RD_DD_COLOURS       = RD_DD_COLOURS

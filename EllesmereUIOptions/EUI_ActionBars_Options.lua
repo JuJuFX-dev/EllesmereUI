@@ -791,6 +791,8 @@ initFrame:SetScript("OnEvent", function(self)
             )
             -- Switches the bar only: no undo step (a step keeps its own bar).
             ddBtn._undoView = true
+            -- Compare Profiles: differing rows per bar in the menu.
+            if EllesmereUI.CompareSelectorMenu then EllesmereUI.CompareSelectorMenu(ddBtn, "EllesmereUIActionBars", PAGE_DISPLAY) end
             -- The Quick Keybind Mode key button sits KB_GAP left of the
             -- dropdown, and the two are centred as one block.
             local KB_GAP = 5

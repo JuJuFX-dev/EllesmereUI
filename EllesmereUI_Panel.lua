@@ -2101,6 +2101,7 @@ local function BuildSidebar()
         -- A pill: two half circles (masked halves, no overlap, so a
         -- translucent fill stays even) and the strip between them. h should
         -- be even. pill:SetFill(r, g, b, a); pill:SetPillWidth(w), w >= h.
+        -- frame: optional, a frame to dress as the pill (a pooled one).
         local PILL_MASK = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\circle_mask.tga"
         local function Half(f, layer, sub, side, h)
             local t = f:CreateTexture(nil, layer, nil, sub)
@@ -2113,9 +2114,9 @@ local function BuildSidebar()
             t:AddMaskTexture(m)
             return t
         end
-        function EllesmereUI.MakePill(parent, h, layer, sub)
+        function EllesmereUI.MakePill(parent, h, layer, sub, frame)
             layer, sub = layer or "OVERLAY", sub or 6
-            local f = CreateFrame("Frame", nil, parent)
+            local f = frame or CreateFrame("Frame", nil, parent)
             local l = Half(f, layer, sub, "LEFT", h)
             local r = Half(f, layer, sub, "RIGHT", h)
             local mid = f:CreateTexture(nil, layer, nil, sub)
@@ -2135,8 +2136,8 @@ local function BuildSidebar()
             return f
         end
         -- A count in a pill, sized to its text. pill._text is the font string.
-        function EllesmereUI.MakeCountPill(parent, h, size, fill, textColor)
-            local p = EllesmereUI.MakePill(parent, h)
+        function EllesmereUI.MakeCountPill(parent, h, size, fill, textColor, frame)
+            local p = EllesmereUI.MakePill(parent, h, nil, nil, frame)
             p:SetFill(fill[1], fill[2], fill[3], fill[4])
             local fs = MakeFont(p, size, nil, textColor[1], textColor[2], textColor[3], textColor[4])
             fs:SetPoint("CENTER", p, "CENTER", 0, 0)

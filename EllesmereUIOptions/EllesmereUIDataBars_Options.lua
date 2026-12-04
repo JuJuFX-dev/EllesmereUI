@@ -546,6 +546,7 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     item._rest = Rest
                     item._lbl = iLbl
+                    item._edit = editBtn
 
                     local function InlineBtnEnter(btnSelf)
                         btnSelf:SetAlpha(1)
@@ -673,10 +674,60 @@ initFrame:SetScript("OnEvent", function(self)
                 if nm == nil then nm = "" end
                 item._lbl:SetText(nm)
                 item._rest()
+                -- Compare Profiles: the bar's differing rows (or "only in") as a
+                -- pill left of the inline buttons; the row keeps it for later opens.
+                local cmpNote = EllesmereUI.CompareMenuNote
+                    and EllesmereUI.CompareMenuNote("EllesmereUIDataBars", PAGE_DATABARS, b.id)
+                if cmpNote then
+                    if not item._cmpPill then
+                        item._cmpPill = EllesmereUI.DropdownNotePill(item, cmpNote)
+                        item._cmpPill:SetPoint("RIGHT", item._edit, "LEFT", -4, 0)
+                    else
+                        item._cmpPill:SetCount(cmpNote)
+                    end
+                    item._cmpPill:Show()
+                    item._lbl:SetPoint("RIGHT", item._cmpPill, "LEFT", -4, 0)
+                elseif item._cmpPill then
+                    item._cmpPill:Hide()
+                    item._lbl:SetPoint("RIGHT", item._edit, "LEFT", -4, 0)
+                end
                 item:Show()
                 mH = mH + ITEM_H
             end
             for idx = #bars + 1, #rows do rows[idx]:Hide() end
+
+            -- Compare Profiles: B's bars missing in A, greyed, not selectable.
+            local cmpExtras = EllesmereUI.CompareMenuExtras
+                and EllesmereUI.CompareMenuExtras("EllesmereUIDataBars", PAGE_DATABARS) or {}
+            menu._cmpRows = menu._cmpRows or {}
+            local cmpRows = menu._cmpRows
+            for i, e in ipairs(cmpExtras) do
+                local row = cmpRows[i]
+                if not row then
+                    row = CreateFrame("Frame", nil, menu)
+                    row:SetHeight(ITEM_H)
+                    row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                    local lbl = EllesmereUI.MakeFont(row, 11, nil, tDimR, tDimG, tDimB, tDimA * 0.4)
+                    lbl:SetJustifyH("LEFT")
+                    lbl:SetWordWrap(false)
+                    lbl:SetMaxLines(1)
+                    lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
+                    local pill = EllesmereUI.DropdownNotePill(row, e.note)
+                    pill:SetAlpha(0.6)
+                    pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+                    lbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                    row._lbl, row._pill = lbl, pill
+                    cmpRows[i] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, -mH)
+                row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -1, -mH)
+                row._lbl:SetText(e.text or "")
+                row._pill:SetCount(e.note)
+                row:Show()
+                mH = mH + ITEM_H
+            end
+            for i = #cmpExtras + 1, #cmpRows do cmpRows[i]:Hide() end
 
             local div = menu._div
             if #bars > 0 then
@@ -722,6 +773,10 @@ initFrame:SetScript("OnEvent", function(self)
             if ddMenu and ddMenu:IsShown() then ddMenu:Hide() else BuildBarMenu() end
         end)
         ddBtn:HookScript("OnHide", function() if _edbMenus.bar then _edbMenus.bar:Hide() end end)
+        -- Compare Profiles closes the menu when its notes go stale (rows are applied on every open).
+        ddBtn._invalidateMenu = function() if _edbMenus.bar then _edbMenus.bar:Hide() end end
+        ddBtn._compareMenuOpen = function() return _edbMenus.bar ~= nil and _edbMenus.bar:IsShown() end
+        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn) end
 
         -- "+ New Bar" (toggles the template card strip)
         local newBtn = CreateFrame("Button", nil, hdr)
@@ -4132,6 +4187,10 @@ initFrame:SetScript("OnEvent", function(self)
                 identity = function(id)
                     local b = ns.GetBar(id)
                     return b and (tostring(id) .. ":" .. tostring(b.name)) or nil
+                end,
+                label = function(id)
+                    local b = ns.GetBar(id)
+                    return b and tostring(b.name or id) or nil
                 end,
             }
         end,

@@ -1225,7 +1225,7 @@ end
 -------------------------------------------------------------------------------
 -- An entry of a selector that exists in A only counts as one row.
 local function OnlyInA()
-    return 1, { Lf("Only in '%1$s'", S.aName or "?") }
+    return 1, { Lf("Only in '%1$s'", S.aName or "?") }, true
 end
 
 local function CountRows(cfgs, folder, page)
@@ -1253,21 +1253,52 @@ local function CollectCfgs(frame, out)
     end
 end
 
+-- Entries of a selector that exist in B only, by the rule of UnderBKey
+-- (same key, same identity): { key, text } each, nil without a selector.
+-- B's list is read under B; A's selection is put back after (reading the
+-- CDM variants clamps the shared bar index to B's bar count).
+local function OnlyInBEntries(folder, page)
+    local PV = EllesmereUI.PageVariants
+    local va = PV and PV(folder, page)
+    if not (va and va.keys) then return nil end
+    local idA = {}
+    for _, k in ipairs(va.keys) do idA[k] = va.identity and va.identity(k) or true end
+    local out = {}
+    UnderB(function()
+        local vb = PV(folder, page)
+        if not (vb and vb.keys) then return end
+        for _, k in ipairs(vb.keys) do
+            local idB = vb.identity and vb.identity(k) or true
+            -- label nil: an entry the menu never lists (CDM's ghost bar).
+            local text
+            if vb.label then text = vb.label(k) else text = tostring(k) end
+            if idA[k] ~= idB and text then
+                out[#out + 1] = { key = k, text = text }
+            end
+        end
+    end)
+    if va.restore then pcall(va.restore) elseif va.currentKey ~= nil then pcall(va.setter, va.currentKey) end
+    return out
+end
+
 -- One selector entry's count; the page holds the sum of its entries.
 -- keys: the selector's entries now; an entry not counted yet (a cached
 -- page whose module allows no hidden build) is listed in r.uncounted until
--- the player selects it (the live walk counts it then).
-local function SetVariant(folder, page, key, n, labels)
+-- the player selects it (the live walk counts it then). onlyA: the entry
+-- exists in A only. Entries in B only count one each (r.onlyB, read again
+-- when A's entries change).
+local function SetVariant(folder, page, key, n, labels, onlyA)
     local pages = S.rows[folder]
     if not pages then pages = {}; S.rows[folder] = pages end
     local r = pages[page]
     if not (r and r.variants) then r = { variants = {} }; pages[page] = r end
-    r.variants[key] = { n = n, labels = labels }
+    r.variants[key] = { n = n, labels = labels, onlyA = onlyA or nil }
     local PV = EllesmereUI.PageVariants
     local v = PV and PV(folder, page)
     local keys = v and v.keys or {}
-    local sum, all, unc = 0, {}, {}
+    local sum, all, unc, sig = 0, {}, {}, {}
     for _, k in ipairs(keys) do
+        sig[#sig + 1] = tostring(k) .. FS .. tostring(v.identity and v.identity(k))
         local e = r.variants[k]
         if e then
             sum = sum + e.n
@@ -1276,8 +1307,76 @@ local function SetVariant(folder, page, key, n, labels)
             unc[#unc + 1] = k
         end
     end
+    sig = table.concat(sig, PS)
+    if r.onlyBSig ~= sig then
+        r.onlyB, r.onlyBSig = OnlyInBEntries(folder, page) or {}, sig
+    end
+    for _, e in ipairs(r.onlyB) do
+        sum = sum + 1
+        all[#all + 1] = Lf("%1$s (only in '%2$s')", e.text, S.bName or "?")
+    end
     r.n, r.labels, r.uncounted = sum, all, unc
 end
+
+-------------------------------------------------------------------------------
+--  Selector menus: a note pill per entry (its differing rows, or "only in
+--  <A>") and greyed entries at the end for B's entries missing in A. UF and
+--  Action Bars pass their dropdown button to CompareSelectorMenu (the options
+--  ride on ddBtn._menuOpts, EllesmereUI_Widgets.lua BuildDropdownMenu); CDM and
+--  Data Bars build their own menus and ask CompareMenuNote/CompareMenuExtras.
+--  Every tracked button's _invalidateMenu runs at Start, End and pass end.
+-------------------------------------------------------------------------------
+local function ShortName(name)
+    name = tostring(name or "?")
+    if #name <= 14 then return name end
+    -- Cut on a whole UTF-8 character.
+    return (name:sub(1, 13):gsub("[\192-\255][\128-\191]*$", "")) .. "..."
+end
+
+local function MenuNote(folder, page, key)
+    if not (S.active and S.passDone) then return nil end
+    local r = S.rows[folder] and S.rows[folder][page]
+    local e = r and r.variants and r.variants[key]
+    if not e then return nil end
+    if e.onlyA then return Lf("only in %1$s", ShortName(S.aName)) end
+    if e.n > 0 then return tostring(e.n) end
+    return nil
+end
+
+local function MenuExtras(folder, page)
+    if not (S.active and S.passDone) then return nil end
+    local r = S.rows[folder] and S.rows[folder][page]
+    if not (r and r.onlyB and #r.onlyB > 0) then return nil end
+    local out, note = {}, Lf("only in %1$s", ShortName(S.bName))
+    for i, e in ipairs(r.onlyB) do out[i] = { text = e.text, note = note } end
+    return out
+end
+
+local menuButtons = setmetatable({}, { __mode = "k" })
+
+-- all: End (every menu, an open one closes); otherwise an open menu is left
+-- as it is and shows the new state at its next open.
+local function InvalidateMenus(all)
+    for btn in pairs(menuButtons) do
+        local open = btn._ddMenu and btn._ddMenu:IsShown()
+        if btn._compareMenuOpen then open = btn._compareMenuOpen() end
+        if btn._invalidateMenu and (all or not open) then pcall(btn._invalidateMenu) end
+    end
+end
+
+-- A BuildDropdownControl selector: options for the menu, tracked.
+function EllesmereUI.CompareSelectorMenu(ddBtn, folder, page)
+    ddBtn._menuOpts = {
+        notePill = function(key) return MenuNote(folder, page, key) end,
+        extraItems = function() return MenuExtras(folder, page) end,
+    }
+    menuButtons[ddBtn] = true
+end
+-- A module's own menu: btn._invalidateMenu closes it (it is built on every
+-- open), btn._compareMenuOpen tells whether it is open.
+function EllesmereUI.CompareTrackMenu(btn) menuButtons[btn] = true end
+EllesmereUI.CompareMenuNote = MenuNote
+EllesmereUI.CompareMenuExtras = MenuExtras
 
 local function OnPassPage(token, folder, page, key, cfgs, entry)
     if token ~= S.token then return end
@@ -1288,7 +1387,7 @@ local function OnPassPage(token, folder, page, key, cfgs, entry)
         if entry.wrapper then CollectCfgs(entry.wrapper, cfgs) end
     end
     cfgs = cfgs or {}
-    local n, labels = CountRows(cfgs, folder, page)
+    local n, labels, onlyA = CountRows(cfgs, folder, page)
     CoverReads(cfgs)
     if key == nil then
         local pages = S.rows[folder]
@@ -1296,7 +1395,7 @@ local function OnPassPage(token, folder, page, key, cfgs, entry)
         pages[page] = { n = n, labels = labels }
         return
     end
-    SetVariant(folder, page, key, n, labels)
+    SetVariant(folder, page, key, n, labels, onlyA)
 end
 
 -- Frames whose position differs, per POSITION_KEYS subtree (one per entry
@@ -1422,6 +1521,7 @@ local function RunPass(only)
         S.cancelPass = nil
         S.passDone = true
         PushCounts()
+        InvalidateMenus()
         RequestWalk()
         local nextOne = next(passQueue)
         if nextOne then passQueue[nextOne] = nil; RunPass(nextOne) end
@@ -1537,7 +1637,7 @@ local function Walk()
     -- selected entry's count, and the page sum follows.
     if S.passDone and module and page then
         if selKey ~= nil then
-            SetVariant(module, page, selKey, pageN, labels)
+            SetVariant(module, page, selKey, pageN, labels, S.onlyInA)
         else
             local pages = S.rows[module]
             if not pages then pages = {}; S.rows[module] = pages end
@@ -1721,6 +1821,7 @@ End = function(keep)
     coveredCache = nil
     for region in pairs(marked) do HideMark(region) end
     if previewHint then previewHint:Hide() end
+    InvalidateMenus(true)
     -- A restart keeps the strip in place (no layout jump) until Start shows it.
     if not keep then
         if banner then
@@ -1780,6 +1881,7 @@ Start = function(bName, keep)
             if not StillValid() then End(); return end
             ComputeRootRaw()
             S.active = true
+            InvalidateMenus()
             S.filterPending = S.onlyDiff
             if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(true) end
             RunPass()
