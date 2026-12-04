@@ -1108,7 +1108,7 @@ local function BuildSidebar()
         -- once clicked. VideoGuides owns all gating (its per-account seen map);
         -- nil-guarded for standalone builds.
         if EllesmereUI.VideoGuides and EllesmereUI.VideoGuides.AttachTip then
-            EllesmereUI.VideoGuides.AttachTip(btn, "unlock_mode", {
+            btn._vgTip = EllesmereUI.VideoGuides.AttachTip(btn, "unlock_mode", {
                 tooltip = "Video Guide: Unlock Mode",
                 x = -12,
             })
@@ -2097,40 +2097,40 @@ local function BuildSidebar()
     -- labels = { [page] = { row name, ... } }, extra = { line, ... } }. nil
     -- clears every row and tab.
     do
-        -- A pill: two half circles (masked halves, no overlap, so a
-        -- translucent fill stays even) and the strip between them. h should
-        -- be even. pill:SetFill(r, g, b, a); pill:SetPillWidth(w), w >= h.
-        -- frame: optional, a frame to dress as the pill (a pooled one).
-        local PILL_MASK = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\circle_mask.tga"
-        local function Half(f, layer, sub, side, h)
-            local t = f:CreateTexture(nil, layer, nil, sub)
-            t:SetPoint("TOP" .. side, f, "TOP" .. side, 0, 0)
-            t:SetSize(h / 2, h)
-            local m = f:CreateMaskTexture()
-            m:SetTexture(PILL_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-            m:SetPoint("TOP" .. side, f, "TOP" .. side, 0, 0)
-            m:SetSize(h, h)
-            t:AddMaskTexture(m)
-            return t
+        -- Compare colour (amber, the house status amber): pills, marks, ghosts.
+        EllesmereUI.COMPARE_RGB = { 0.88, 0.69, 0.31 }
+        -- A pill: the house pill art (EllesmereUI.SetPillArt) on a pixel layer,
+        -- so its round ends stay crisp at every Window Scale; a pill as wide as
+        -- it is tall is a circle. pill:SetFill(r, g, b, a); pill:SetPillWidth(w),
+        -- w >= h. Content goes on pill._top (above the art). frame: optional, a
+        -- frame to dress as the pill (a pooled one).
+        local function PillFit(L, k)
+            local hp = math.floor(L.parent:GetHeight() * k + 0.5)
+            if hp ~= L.hp then
+                L.hp = hp
+                EllesmereUI.SetPillArt(L.tex, hp)
+            end
+        end
+        local function PillLevel(f)
+            local lv = f:GetFrameLevel()
+            f._pxL._frame:SetFrameLevel(lv + 1)
+            f._top:SetFrameLevel(lv + 2)
         end
         function EllesmereUI.MakePill(parent, h, layer, sub, frame)
-            layer, sub = layer or "OVERLAY", sub or 6
             local f = frame or CreateFrame("Frame", nil, parent)
-            local l = Half(f, layer, sub, "LEFT", h)
-            local r = Half(f, layer, sub, "RIGHT", h)
-            local mid = f:CreateTexture(nil, layer, nil, sub)
-            mid:SetPoint("TOPLEFT", f, "TOPLEFT", h / 2, 0)
-            mid:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -h / 2, 0)
-            f:SetSize(h, h)
-            mid:Hide()
-            function f:SetFill(R, G, B, A)
-                l:SetColorTexture(R, G, B, A); r:SetColorTexture(R, G, B, A)
-                mid:SetColorTexture(R, G, B, A)
-            end
+            local L = EllesmereUI.MakePixelLayer(f, PillFit)
+            L.tex = L._frame:CreateTexture(nil, layer or "ARTWORK", nil, sub or 1)
+            L.tex:SetAllPoints(L._frame)
+            local top = CreateFrame("Frame", nil, f)
+            top:SetAllPoints(f)
+            f._pxL, f._top = L, top
+            PillLevel(f)
+            hooksecurefunc(f, "SetFrameLevel", PillLevel)
+            PanelPP.Size(f, h, h)
+            function f:SetFill(R, G, B, A) L.tex:SetVertexColor(R, G, B, A or 1) end
             function f:SetPillWidth(w)
-                w = math.max(h, math.floor(w + 0.5))
-                f:SetWidth(w)
-                mid:SetShown(w > h)
+                PanelPP.Width(f, math.max(h, math.floor(w + 0.5)))
+                L:Fit()
             end
             return f
         end
@@ -2138,21 +2138,59 @@ local function BuildSidebar()
         function EllesmereUI.MakeCountPill(parent, h, size, fill, textColor, frame)
             local p = EllesmereUI.MakePill(parent, h, nil, nil, frame)
             p:SetFill(fill[1], fill[2], fill[3], fill[4])
-            local fs = MakeFont(p, size, nil, textColor[1], textColor[2], textColor[3], textColor[4])
-            fs:SetPoint("CENTER", p, "CENTER", 0, 0)
+            local fs = MakeFont(p._top, size, nil, textColor[1], textColor[2], textColor[3], textColor[4])
+            fs:SetAllPoints(p._top)
+            fs:SetJustifyH("CENTER")
+            fs:SetJustifyV("MIDDLE")
             p._text = fs
             function p:SetCount(text)
                 fs:SetText(text)
-                p:SetPillWidth((fs:GetStringWidth() or 0) + 8)
+                p:SetPillWidth((fs:GetUnboundedStringWidth() or 0) + h * 0.7)
             end
             return p
+        end
+        -- Struck through: a value or entry that exists only in the active
+        -- profile. Red, faded text with a 1 px line over the drawn text.
+        -- SetStrike(fs, false) removes the line and restores the colour.
+        EllesmereUI.STRIKE_TEXT = { 0.90, 0.33, 0.29, 0.6 }
+        function EllesmereUI.SetStrike(fs, on)
+            local ln = fs._euiStrike
+            if not on then
+                if ln and ln:IsShown() then
+                    ln:Hide()
+                    local c = fs._euiStrikeWas
+                    if c then fs:SetTextColor(c[1], c[2], c[3], c[4]) end
+                end
+                return
+            end
+            if not ln then
+                ln = fs:GetParent():CreateTexture(nil, "OVERLAY", nil, 7)
+                fs._euiStrike = ln
+            end
+            if not ln:IsShown() then fs._euiStrikeWas = { fs:GetTextColor() } end
+            local c = EllesmereUI.STRIKE_TEXT
+            fs:SetTextColor(c[1], c[2], c[3], c[4])
+            ln:SetColorTexture(c[1], c[2], c[3], 0.85)
+            local w, box = fs:GetUnboundedStringWidth() or 0, fs:GetWidth() or 0
+            if box > 1 and w > box then w = box end
+            local j = fs:GetJustifyH()
+            local pt = (j == "RIGHT" or j == "CENTER") and j or "LEFT"
+            ln:ClearAllPoints()
+            ln:SetPoint(pt, fs, pt, 0, 0)
+            ln:SetSize(math.max(1, w), PanelPP.mult or 1)
+            ln:Show()
+        end
+        -- The count pill of the sidebar, tabs and menus: amber text on a soft amber fill.
+        function EllesmereUI.MakeCompareCountPill(parent, frame)
+            local c = EllesmereUI.COMPARE_RGB
+            return EllesmereUI.MakeCountPill(parent, 18, 11, { c[1], c[2], c[3], 0.2 }, { c[1], c[2], c[3], 1 }, frame)
         end
         local function TabLabel(folder, page)
             return EllesmereUI.L(EUI_NS.GetTabLabel(folder, page))
         end
         local function SidebarTip(folder, d)
             local cfg = modules[folder]
-            local lines = { "|cffffffff" .. EllesmereUI.L(cfg and cfg.title or folder) .. "|r" }
+            local lines = { "|cffffffff" .. (d.title or EllesmereUI.L(cfg and cfg.title or folder)) .. "|r" }
             local order = cfg and cfg.pages or {}
             for _, page in ipairs(order) do
                 local n = d.pages and d.pages[page]
@@ -2184,8 +2222,8 @@ local function BuildSidebar()
             local n = d and d.pages and d.pages[btn._name] or 0
             local fs = btn._cmpCount
             if n > 0 and not fs then
-                fs = EllesmereUI.MakeCountPill(btn, 14, 10, { 0.18, 0.91, 0.82, 0.18 }, { 0.18, 0.91, 0.82, 1 })
-                fs:SetPoint("LEFT", btn._label, "RIGHT", 4, 2)
+                fs = EllesmereUI.MakeCompareCountPill(btn)
+                fs:SetPoint("LEFT", btn._label, "RIGHT", 5, 1)
                 btn._cmpCount = fs
             end
             if fs then
@@ -2196,18 +2234,16 @@ local function BuildSidebar()
         end
         EllesmereUI.SetCompareCounts = function(counts, details)
             EUI_NS._cmpDetails = counts and details or nil
-            for folder, btn in pairs(sidebarButtons) do
+            -- "_EUIUnlock": the Unlock Mode row (positions and anchors).
+            local function ApplyRow(folder, btn)
                 local n = counts and counts[folder] or 0
                 local d = details and details[folder]
                 local fs = btn._cmpCount
+                local tip = btn._vgTip
                 local rightEdge = btn._syncBtn or btn._pwrBtn or btn._dlIcon
+                    or (tip and tip:IsShown() and tip) or nil
                 if n > 0 and not fs then
-                    fs = EllesmereUI.MakeCountPill(btn, 16, 10, { 0.18, 0.91, 0.82, 0.18 }, { 0.18, 0.91, 0.82, 1 })
-                    if rightEdge then
-                        fs:SetPoint("RIGHT", rightEdge, "LEFT", -4, 0)
-                    else
-                        fs:SetPoint("RIGHT", btn, "RIGHT", -12, 0)
-                    end
+                    fs = EllesmereUI.MakeCompareCountPill(btn)
                     btn._cmpCount = fs
                     -- Hover area over the count: motion only, clicks reach the row.
                     local hit = CreateFrame("Frame", nil, btn)
@@ -2227,6 +2263,12 @@ local function BuildSidebar()
                 end
                 if fs then
                     local on = n > 0
+                    fs:ClearAllPoints()
+                    if rightEdge then
+                        fs:SetPoint("RIGHT", rightEdge, "LEFT", -4, 0)
+                    else
+                        fs:SetPoint("RIGHT", btn, "RIGHT", -12, 0)
+                    end
                     if on then fs:SetCount(tostring(n)) end
                     fs:SetShown(on)
                     btn._cmpHit:SetShown(on)
@@ -2241,6 +2283,8 @@ local function BuildSidebar()
                     end
                 end
             end
+            for folder, btn in pairs(sidebarButtons) do ApplyRow(folder, btn) end
+            if EllesmereUI._unlockSidebarBtn then ApplyRow("_EUIUnlock", EllesmereUI._unlockSidebarBtn) end
             for _, tbtn in ipairs(tabBar and tabBar._tabButtons or {}) do EUI_NS.ApplyTabCompare(tbtn) end
         end
     end

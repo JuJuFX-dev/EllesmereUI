@@ -2808,7 +2808,12 @@ initFrame:SetScript("OnEvent", function(self)
         local y = yOffset
         local _, h
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = _displayHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (dropdown + preview)
@@ -2893,6 +2898,7 @@ initFrame:SetScript("OnEvent", function(self)
             return _displayHeaderBaseH + hintH
         end
         EllesmereUI:SetContentHeader(_displayHeaderBuilder)
+        if keepLive then _displayHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3077,7 +3083,12 @@ initFrame:SetScript("OnEvent", function(self)
         local y = yOffset
         local _, h
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = _miniHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (dropdown + preview)
@@ -3130,6 +3141,7 @@ initFrame:SetScript("OnEvent", function(self)
             return _miniHeaderBaseH
         end
         EllesmereUI:SetContentHeader(_miniHeaderBuilder)
+        if keepLive then _miniHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3208,7 +3220,12 @@ initFrame:SetScript("OnEvent", function(self)
         local W = EllesmereUI.Widgets
         local y = yOffset
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = ns._bossHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (preview only, no dropdown)
@@ -3233,6 +3250,7 @@ initFrame:SetScript("OnEvent", function(self)
             return math.abs(fy)
         end
         EllesmereUI:SetContentHeader(ns._bossHeaderBuilder)
+        if keepLive then ns._bossHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3478,6 +3496,9 @@ initFrame:SetScript("OnEvent", function(self)
             end
             return nil
         end,
+        -- Another unit of the cached page may be built hidden: that build keeps
+        -- the live preview and header builders (keepLive in the page builders).
+        comparePrebuildCached = true,
         onPageCacheRestore = function(pageName)
             local textCheck = ns._ufTextChecks and ns._ufTextChecks[pageName]
             if textCheck and textCheck() then

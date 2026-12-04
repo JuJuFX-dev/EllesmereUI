@@ -542,6 +542,7 @@ initFrame:SetScript("OnEvent", function(self)
                         delBtn:SetAlpha(0.75)
                         editBtn:SetAlpha(0.75)
                         iLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                        if item._cmpStrike then EllesmereUI.SetStrike(iLbl, true) end
                         if item._isSel then iHl:SetAlpha(selA) else iHl:SetAlpha(0) end
                     end
                     item._rest = Rest
@@ -673,6 +674,10 @@ initFrame:SetScript("OnEvent", function(self)
                 local nm = b.name
                 if nm == nil then nm = "" end
                 item._lbl:SetText(nm)
+                -- A bar only in the active profile: struck through (red, faded).
+                item._cmpStrike = EllesmereUI.CompareMenuStrike
+                    and EllesmereUI.CompareMenuStrike("EllesmereUIDataBars", PAGE_DATABARS, b.id) or nil
+                if not item._cmpStrike and EllesmereUI.SetStrike then EllesmereUI.SetStrike(item._lbl, false) end
                 item._rest()
                 -- Compare Profiles: the bar's differing rows (or "only in") as a
                 -- pill left of the inline buttons; the row keeps it for later opens.
@@ -4191,12 +4196,6 @@ initFrame:SetScript("OnEvent", function(self)
                 label = function(id)
                     local b = ns.GetBar(id)
                     return b and tostring(b.name or id) or nil
-                end,
-                -- Where the bar's table sits in the profile (bars are an array).
-                entryPath = function(id)
-                    for i, b in ipairs(bars) do
-                        if b.id == id then return { "bars", i } end
-                    end
                 end,
             }
         end,
