@@ -603,6 +603,7 @@ end
 --  options page pool it rides on the region like SetSlotMark's marks (hidden
 --  at the region's reset, re-levelled at its next dress).
 -------------------------------------------------------------------------------
+local ShowCard, HideCard   -- forward (the table card, below)
 local function EnsureMark(region)
     local m = region._euiCmpMark
     if m then
@@ -627,13 +628,11 @@ local function EnsureMark(region)
     badge:SetPoint("TOPRIGHT", m, "TOPRIGHT", -4, -3)
     badge:SetScript("OnEnter", function()
         badge:SetFill(CMP_R, CMP_G, CMP_B, 1)
-        if m._card and EllesmereUI.ShowWidgetTooltip then
-            EllesmereUI.ShowWidgetTooltip(badge, m._card, { footer = m._cardFoot })
-        end
+        if m._diffs then ShowCard(badge, m._title, m._diffs) end
     end)
     badge:SetScript("OnLeave", function()
         badge:SetFill(CMP_R, CMP_G, CMP_B, 0.9)
-        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+        HideCard()
     end)
     badge:SetMouseClickEnabled(false)
     m._tint, m._count = tint, badge
@@ -684,13 +683,92 @@ end
 -- diffs: { { part, a, b }, ... } in the slot's accessor order.
 local function ShowMark(region, title, diffs)
     local m = EnsureMark(region)
-    m._diffs = diffs
+    m._diffs, m._title = diffs, title
     m._count:SetCount(tostring(#diffs))
     m._card = CardText(title, diffs)
     m._cardFoot = Lf("'%1$s' is the active profile.", S.aName or "?")
     m._tint:Show()
     m:Show()
     marked[region] = true
+end
+
+-- The badge's card: a table (setting | A | B) in the house tooltip look
+-- (MakeTooltipLook / PaintTooltipLook), under the badge. Its own frame: the
+-- widget tooltip holds one text block. Built once, cells pooled; parented to
+-- the panel body so it follows the Window Scale.
+local card, cardCells, cardFoot = nil, {}, nil
+local CARD_PAD, CARD_GAP, CARD_ROW = 8, 14, 15
+
+local function CardCell(i)
+    local fs = cardCells[i]
+    if not fs then
+        fs = EllesmereUI.MakeFont(card, 11, nil, 1, 1, 1, 0.85)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        cardCells[i] = fs
+    end
+    return fs
+end
+
+ShowCard = function(owner, title, diffs)
+    if not card then
+        card = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
+        card:SetFrameStrata("TOOLTIP")
+        card:SetFrameLevel(200)
+        EllesmereUI.MakeTooltipLook(card)
+        cardFoot = EllesmereUI.MakeFont(card, 9, nil, 1, 1, 1, 0.5)
+        cardFoot:SetJustifyH("LEFT")
+    end
+    -- rows: the title, the header, one per setting
+    local rows = { { title or "", "", "" }, { L("Setting"), S.aName or "A", S.bName or "B" } }
+    for i = 1, #diffs do
+        local d = diffs[i]
+        rows[#rows + 1] = { tostring(d.part or ""), tostring(d.a or ""), tostring(d.b or "") }
+    end
+    local colW, n = { 0, 0, 0 }, 0
+    for r = 1, #rows do
+        for c = 1, 3 do
+            n = n + 1
+            local fs = CardCell(n)
+            fs:SetText((rows[r][c]:gsub("|", "||")))
+            if r == 1 then fs:SetTextColor(1, 1, 1, 1)
+            elseif r == 2 then fs:SetTextColor(1, 1, 1, 0.5)
+            elseif c == 3 then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+            else fs:SetTextColor(1, 1, 1, 0.85) end
+            -- the title spans the row: it does not widen the first column
+            if r > 1 then colW[c] = math.max(colW[c], math.min(fs:GetStringWidth() or 0, 160)) end
+        end
+    end
+    for i = n + 1, #cardCells do cardCells[i]:Hide() end
+    local x = { CARD_PAD, CARD_PAD + colW[1] + CARD_GAP, CARD_PAD + colW[1] + colW[2] + 2 * CARD_GAP }
+    local w = x[3] + colW[3] + CARD_PAD
+    n = 0
+    for r = 1, #rows do
+        local y = -CARD_PAD - (r - 1) * CARD_ROW - (r > 2 and 4 or 0)
+        for c = 1, 3 do
+            n = n + 1
+            local fs = cardCells[n]
+            fs:ClearAllPoints()
+            fs:SetPoint("TOPLEFT", card, "TOPLEFT", x[c], y)
+            if r == 1 then fs:SetWidth(0) else fs:SetWidth(colW[c] + 1) end
+            fs:SetShown(rows[r][c] ~= "")
+        end
+    end
+    local h = CARD_PAD + #rows * CARD_ROW + 4
+    cardFoot:ClearAllPoints()
+    cardFoot:SetPoint("TOPLEFT", card, "TOPLEFT", CARD_PAD, -h - 2)
+    cardFoot:SetText(Lf("'%1$s' is the active profile.", S.aName or "?"))
+    w = math.max(w, (cardCells[1]:GetStringWidth() or 0) + 2 * CARD_PAD, (cardFoot:GetStringWidth() or 0) + 2 * CARD_PAD)
+    card:SetSize(w, h + 14 + CARD_PAD)
+    card:ClearAllPoints()
+    card:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
+    card:SetClampedToScreen(true)
+    card:Show()
+    if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(card) end
+end
+
+HideCard = function()
+    if card then card:Hide() end
 end
 
 -------------------------------------------------------------------------------
