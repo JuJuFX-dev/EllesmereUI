@@ -614,36 +614,29 @@ local function EnsureMark(region)
     m:SetFrameLevel(region:GetFrameLevel() + 28)
     local tint = region:CreateTexture(nil, "BACKGROUND", nil, 7)
     tint:SetAllPoints()
-    tint:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.2)
+    tint:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.08)
     local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
     bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
     PP.Point(bar, "BOTTOMLEFT", m, "BOTTOMLEFT", 3, 5)
     PP.Width(bar, 2)
-    -- Badge: motion-only and click-through, as the gold override info badge
+    -- Badge: a round count (EllesmereUI.MakeCountPill, Panel), motion-only
+    -- and click-through, as the gold override info badge
     -- (EUI_SpecOverrides_Borders.lua); the slot's top-right corner is empty.
-    local badge = CreateFrame("Frame", nil, m)
-    PP.Size(badge, 16, 13)
-    PP.Point(badge, "TOPRIGHT", m, "TOPRIGHT", -4, -3)
-    local bbg = badge:CreateTexture(nil, "OVERLAY", nil, 6)
-    bbg:SetAllPoints()
-    bbg:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.9)
-    local count = badge:CreateFontString(nil, "OVERLAY", nil, 7)
-    count:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 10, "")
-    count:SetTextColor(0.02, 0.06, 0.06, 1)
-    count:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    local badge = EllesmereUI.MakeCountPill(m, 14, 10, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.02, 0.06, 0.06, 1 })
+    badge:SetPoint("TOPRIGHT", m, "TOPRIGHT", -4, -3)
     badge:SetScript("OnEnter", function()
-        bbg:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
+        badge:SetFill(CMP_R, CMP_G, CMP_B, 1)
         if m._card and EllesmereUI.ShowWidgetTooltip then
             EllesmereUI.ShowWidgetTooltip(badge, m._card, { footer = m._cardFoot })
         end
     end)
     badge:SetScript("OnLeave", function()
-        bbg:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.9)
+        badge:SetFill(CMP_R, CMP_G, CMP_B, 0.9)
         if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
     end)
     badge:SetMouseClickEnabled(false)
-    m._tint, m._count = tint, count
+    m._tint, m._count = tint, badge
     region._euiCmpMark = m
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(region) then
@@ -692,7 +685,7 @@ end
 local function ShowMark(region, title, diffs)
     local m = EnsureMark(region)
     m._diffs = diffs
-    m._count:SetText(tostring(#diffs))
+    m._count:SetCount(tostring(#diffs))
     m._card = CardText(title, diffs)
     m._cardFoot = Lf("'%1$s' is the active profile.", S.aName or "?")
     m._tint:Show()
@@ -754,19 +747,39 @@ local function UpdateShows()
     end
 end
 
+-- Only differences: a switch (a pill track with a round knob, teal while on)
+-- and its label; the whole width clicks. Not BuildToggleControl: that one
+-- reports a setting write and an undo step, and this writes no setting.
+local function BannerToggle(parent, text)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetHeight(24)
+    local track = EllesmereUI.MakePill(btn, 14)
+    track:SetPillWidth(28)
+    track:SetPoint("LEFT", btn, "LEFT", 0, 0)
+    local knob = EllesmereUI.MakePill(track, 10, "OVERLAY", 7)
+    btn._track, btn._knob = track, knob
+    local lbl = EllesmereUI.MakeFont(btn, 11, nil, 1, 1, 1, 0.9)
+    lbl:SetPoint("LEFT", track, "RIGHT", 7, 0)
+    lbl:SetText(text)
+    btn:SetWidth(28 + 7 + (lbl:GetStringWidth() or 90) + 2)
+    btn:SetScript("OnEnter", function() lbl:SetTextColor(1, 1, 1, 1) end)
+    btn:SetScript("OnLeave", function() lbl:SetTextColor(1, 1, 1, 0.9) end)
+    return btn
+end
+
 local function UpdateOnlyButton()
     local btn = banner and banner._only
     if not btn then return end
     local on = S.onlyDiff
-    btn._rest = on and { CMP_R, CMP_G, CMP_B, 0.8 } or { 1, 1, 1, 0.22 }
-    if btn._brd and btn._brd.SetColor then
-        local c = btn._rest
-        btn._brd:SetColor(c[1], c[2], c[3], c[4])
+    if on then
+        btn._track:SetFill(CMP_R, CMP_G, CMP_B, 0.55)
+        btn._knob:SetFill(1, 1, 1, 1)
+    else
+        btn._track:SetFill(0.2, 0.2, 0.22, 1)
+        btn._knob:SetFill(0.67, 0.67, 0.67, 1)
     end
-    if btn._bg and btn._bg.SetColorTexture then
-        if on then btn._bg:SetColorTexture(CMP_R * 0.25, CMP_G * 0.25, CMP_B * 0.25, 0.95)
-        else btn._bg:SetColorTexture(0.10, 0.10, 0.11, 0.9) end
-    end
+    btn._knob:ClearAllPoints()
+    btn._knob:SetPoint("LEFT", btn._track, "LEFT", on and 16 or 2, 0)
 end
 
 local function EnsureBanner()
@@ -825,8 +838,8 @@ local function EnsureBanner()
     end)
     banner._peek = peek
 
-    local only = BannerButton(banner, 130, L("Only differences"))
-    only:SetPoint("RIGHT", peek, "LEFT", -8, 0)
+    local only = BannerToggle(banner, L("Only differences"))
+    only:SetPoint("RIGHT", peek, "LEFT", -14, 0)
     only:SetScript("OnClick", function()
         S.onlyDiff = not S.onlyDiff
         UpdateOnlyButton()
@@ -1311,18 +1324,22 @@ local function Walk()
     UpdateBanner(false, pageN, ModuleRest(module, page), grayN)
 end
 
+local function WalkNow()
+    if not S.active then return end
+    local ok, err = pcall(Walk)
+    if not ok and err then
+        geterrorhandler()(err)
+        End()
+    end
+end
+
 local walkQueued = false
 RequestWalk = function()
     if not S.active or walkQueued then return end
     walkQueued = true
     C_Timer.After(0, function()
         walkQueued = false
-        if not S.active then return end
-        local ok, err = pcall(Walk)
-        if not ok and err then
-            geterrorhandler()(err)
-            End()
-        end
+        WalkNow()
     end)
 end
 
@@ -1368,11 +1385,14 @@ local function InstallHooks()
     hooked = true
     -- A page refresh follows writes that skip the widget setter (undo, redo,
     -- page reset): the shown module's raw count is recomputed too.
+    -- A built page with Only differences pending is walked in the same frame
+    -- (SelectPage and RefreshPage build synchronously): the rows it hides are
+    -- never drawn first.
     local function onPage()
         if not S.active then return end
         local module = EllesmereUI:GetActiveModule()
         if module and (S.copies[module] or ROOT_MODULES[module]) then S.dirty[module] = true end
-        RequestWalk()
+        if S.onlyDiff and S.filterPending then WalkNow() else RequestWalk() end
     end
     -- A new page: its "not compared" set is traced again, Only differences
     -- is applied to it, and modules written on a variant page count again.
