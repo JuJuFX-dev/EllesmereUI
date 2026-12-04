@@ -1,0 +1,975 @@
+if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
+-------------------------------------------------------------------------------
+--  EUI_Profiles_Compare.lua -- Compare Profiles: rows whose value differs in
+--  profile B (picked on the Profiles page) get a teal bar and a chip with B's
+--  value; a banner counts them, Hold to Peek shows B on the page.
+--  B is a throwaway copy per module folder. db.profile points at it only inside
+--  one synchronous call under pcall (UnderB) and is restored on every path: a
+--  swap that outlived the call would let logout, harvest or sync save B as A.
+-------------------------------------------------------------------------------
+local _, ns = ...
+local PP = EllesmereUI.PanelPP
+local L, Lf = EllesmereUI.L, EllesmereUI.Lf
+
+-- Marker colour: teal, set apart from the override gold, the conflict red, the
+-- default accent (#0CD29D) and the Mage class colour (#3FC7EB, the "Class
+-- Colored" accent). The left bar's shape is the main tell, not the hue.
+local CMP_R, CMP_G, CMP_B = 0.18, 0.91, 0.82
+
+local EPS = 1e-4
+
+-- Pages the mode does not mark: no per-profile module data, or data the
+-- override system keeps in account-wide stores (RF HoverCast).
+local EXCLUDED = {
+    ["_EUIProfiles"] = true,
+    ["_EUIPatchNotes"] = true,
+    ["_EUIGlobal"] = true,
+    ["_EUIAppearance"] = true,
+    ["EllesmereUIRaidFrames"] = { ["HoverCast"] = true },
+}
+
+-- Copy of PRIVATE_ADDON_KEYS (EllesmereUI_Profiles.lua, file-local there):
+-- per-character data parked in a profile, never compared.
+local PRIVATE_KEYS = {
+    ["EllesmereUIDataBars"] = { characters = true },
+    ["EllesmereUIQoL"]      = { chars = true },
+}
+
+local S = {
+    active = false,      -- mode on (banner shown, walks run)
+    token = 0,           -- bumps on every start/end; a stale build drops out
+    aName = nil, bName = nil,
+    aRoot = nil, bRoot = nil,   -- profile tables at start (replaced = mode ends)
+    copies = {},         -- folder -> B copy
+    raw = {},            -- folder -> { [fkey] = true } raw differences
+    rawN = {},           -- folder -> count
+    dirty = {},          -- folder -> true: raw diff to recompute
+    bGid = nil,          -- B's conditional group that would apply now
+    peeking = false,
+    swapped = nil,       -- db -> real profile while UnderB runs
+    pageCount = 0,
+}
+
+local FS, PS = "\31", "\30"   -- fkey separators, as EllesmereUI_SpecOverrides.lua
+
+local function Registry()
+    return EllesmereUI.Lite and EllesmereUI.Lite._dbRegistry
+end
+
+local function ProfilesDB()
+    return EllesmereUIDB and EllesmereUIDB.profiles
+end
+
+-------------------------------------------------------------------------------
+--  Value comparison (briefing 5a.3): numbers with a tolerance, colours as one
+--  leaf with a missing alpha read as 1, tables compared deep.
+-------------------------------------------------------------------------------
+local function IsColor(t)
+    return type(t) == "table" and type(t.r) == "number" and type(t.g) == "number"
+        and type(t.b) == "number"
+end
+
+local function Same(a, b)
+    if type(a) == "number" and type(b) == "number" then return math.abs(a - b) < EPS end
+    return a == b
+end
+
+local function SameDeep(a, b, depth)
+    if type(a) ~= "table" or type(b) ~= "table" then return Same(a, b) end
+    if IsColor(a) and IsColor(b) then
+        return Same(a.r, b.r) and Same(a.g, b.g) and Same(a.b, b.b) and Same(a.a or 1, b.a or 1)
+    end
+    depth = (depth or 0) + 1
+    if depth > 20 then return true end
+    for k, v in pairs(a) do
+        if not SameDeep(v, b[k], depth) then return false end
+    end
+    for k, v in pairs(b) do
+        if a[k] == nil and v ~= nil then return false end
+    end
+    return true
+end
+
+-- Raw difference of two module tables (both filled with defaults): every
+-- differing leaf as an fkey (folder FS seg PS seg ...), colours as one leaf.
+-- Keys starting with "_" are internal markers and are skipped.
+local function RawWalk(a, b, folder, prefix, out, depth)
+    if depth > 30 then return end
+    local seen = {}
+    for pass = 1, 2 do
+        local t = (pass == 1) and a or b
+        if type(t) == "table" then
+            for k in pairs(t) do
+                if not seen[k] and not (type(k) == "string" and k:sub(1, 1) == "_") then
+                    seen[k] = true
+                    local va = type(a) == "table" and a[k] or nil
+                    local vb = type(b) == "table" and b[k] or nil
+                    local path = prefix and (prefix .. PS .. tostring(k)) or tostring(k)
+                    if IsColor(va) or IsColor(vb) then
+                        if not (IsColor(va) and IsColor(vb) and SameDeep(va, vb)) then
+                            out[folder .. FS .. path] = true
+                        end
+                    elseif type(va) == "table" and type(vb) == "table" then
+                        RawWalk(va, vb, folder, path, out, depth + 1)
+                    elseif type(va) == "table" or type(vb) == "table" then
+                        out[folder .. FS .. path] = true
+                    elseif not Same(va, vb) then
+                        out[folder .. FS .. path] = true
+                    end
+                end
+            end
+        end
+    end
+end
+
+-------------------------------------------------------------------------------
+--  B copies, one per module folder
+-------------------------------------------------------------------------------
+local function LiveProfileOf(folder)
+    local reg = Registry()
+    if not reg then return nil end
+    for _, db in ipairs(reg) do
+        if db.folder == folder and type(db.profile) == "table" then return db.profile end
+    end
+    return nil
+end
+
+-- B as the game would load it: B's stored table, or for a module synced
+-- between A and B what B would get on the next switch (A plus B's excluded
+-- keys, as EllesmereUI.SyncModuleToProfiles builds it), then every default of
+-- the folder's dbs filled in.
+local function BuildCopy(folder)
+    local Lite = EllesmereUI.Lite
+    local DeepCopy, Merge = Lite and Lite.DeepCopy, Lite and Lite.DeepMergeDefaults
+    local profiles = ProfilesDB()
+    if not (DeepCopy and Merge and profiles) then return nil end
+    local bProf = profiles[S.bName]
+    local stored = bProf and bProf.addons and bProf.addons[folder]
+    local copy = type(stored) == "table" and DeepCopy(stored) or {}
+
+    local sm = EllesmereUIDB.syncedModules
+    local targets = sm and sm[folder]
+    local live = LiveProfileOf(folder)
+    if type(targets) == "table" and targets[S.aName] and targets[S.bName] and live
+       and EllesmereUI._SelectiveOverlay then
+        local exclusions = EllesmereUI._syncExclusions and EllesmereUI._syncExclusions[folder]
+        local exFn = EllesmereUI._SyncExclusionsWithOverrides
+        local aProf = profiles[S.aName]
+        if exFn and aProf then
+            local ok, m = pcall(exFn, folder, exclusions, aProf, bProf)
+            if ok and m then exclusions = m end
+        end
+        if exclusions and next(exclusions) then
+            EllesmereUI._SelectiveOverlay(live, copy, exclusions, DeepCopy)
+        else
+            copy = DeepCopy(live)
+        end
+    end
+
+    for _, db in ipairs(Registry()) do
+        if db.folder == folder and type(db._profileDefaults) == "table" then
+            Merge(copy, db._profileDefaults)
+        end
+    end
+    return copy
+end
+
+-- B's spec and conditional overrides for the current spec and context, laid
+-- over its copy (B was saved in the state of its last spec and conditional).
+-- Same walk as the core's WriteLive: a missing numeric segment is an array
+-- entry B does not have, so nothing is created for it; a deletion marker on a
+-- key with a registered default is skipped, as the apply sites do.
+local function SegKey(t, seg)
+    if t[seg] ~= nil then return seg end
+    local n = tonumber(seg)
+    if n ~= nil and t[n] ~= nil then return n end
+    return seg
+end
+
+local function Segments(path)
+    local segs = {}
+    for seg in (path .. PS):gmatch("(.-)" .. PS) do segs[#segs + 1] = seg end
+    return segs
+end
+
+local function HasDefault(folder, segs)
+    for _, db in ipairs(Registry()) do
+        local t = db.folder == folder and db._profileDefaults
+        for i = 1, #segs do
+            if type(t) ~= "table" then t = nil; break end
+            t = t[SegKey(t, segs[i])]
+        end
+        if t ~= nil then return true end
+    end
+    return false
+end
+
+local function SetPath(copy, folder, path, v)
+    local segs = Segments(path)
+    local t = copy
+    for i = 1, #segs - 1 do
+        local k = SegKey(t, segs[i])
+        if type(t[k]) ~= "table" then
+            if v == nil or tonumber(segs[i]) ~= nil then return end
+            t[k] = {}
+        end
+        t = t[k]
+    end
+    if v == nil and HasDefault(folder, segs) then return end
+    local k = SegKey(t, segs[#segs])
+    if t[k] == nil and v ~= nil and type(k) == "string" and tonumber(k) then k = tonumber(k) end
+    t[k] = v
+end
+
+local function ApplyOverrides(folder)
+    local Peek = EllesmereUI.SpecOverrides_PeekEffectiveValues
+    local copy = S.copies[folder]
+    if not (Peek and copy and S.bRoot) then return end
+    local ok, map = pcall(Peek, folder, S.bRoot, S.bGid)
+    if not ok or type(map) ~= "table" then return end
+    local NIL = EllesmereUI.SPECOV_NIL
+    local prefix = folder .. FS
+    for fkey, v in pairs(map) do
+        if fkey:sub(1, #prefix) == prefix then
+            if v == NIL then v = nil end
+            SetPath(copy, folder, fkey:sub(#prefix + 1), v)
+        end
+    end
+end
+
+-- The conditional group B would apply in the current context: B's own groups
+-- on the same ladder, its Dark Mode tier reading the B copies (UnderB).
+local UnderB   -- forward
+local function ResolveBGid()
+    local groups = S.bRoot and S.bRoot.condOverrideGroups
+    if type(groups) ~= "table" or #groups == 0 or not EllesmereUI.Conditions_ActiveGroup then
+        return nil
+    end
+    local gid
+    UnderB(function()
+        local g = EllesmereUI.Conditions_ActiveGroup(groups)
+        gid = g and g.id
+    end)
+    return gid
+end
+
+local function ComputeRaw(folder)
+    local a, b = LiveProfileOf(folder), S.copies[folder]
+    local out = {}
+    if a and b then
+        local skip = PRIVATE_KEYS[folder]
+        if skip then
+            local a2, b2 = {}, {}
+            for k, v in pairs(a) do if not skip[k] then a2[k] = v end end
+            for k, v in pairs(b) do if not skip[k] then b2[k] = v end end
+            a, b = a2, b2
+        end
+        RawWalk(a, b, folder, nil, out, 0)
+    end
+    local n = 0
+    for _ in pairs(out) do n = n + 1 end
+    S.raw[folder], S.rawN[folder] = out, n
+end
+
+-------------------------------------------------------------------------------
+--  The swap. fn runs with every db.profile of a copied folder pointing at its
+--  B copy; the real tables are put back on every path before UnderB returns.
+--  No nesting, and never while the gold walk's trace holds the profiles
+--  (that one is synchronous too, so the two never overlap).
+-------------------------------------------------------------------------------
+UnderB = function(fn, ...)
+    local reg = Registry()
+    if S.swapped or not reg then return false end
+    local saved = {}
+    S.swapped = saved
+    for _, db in ipairs(reg) do
+        local c = db.folder and S.copies[db.folder]
+        if c and type(db.profile) == "table" then
+            saved[db] = db.profile
+            db.profile = c
+        end
+    end
+    local ok, err = pcall(fn, ...)
+    for db, real in pairs(saved) do db.profile = real end
+    S.swapped = nil
+    if not ok and err then geterrorhandler()(err) end
+    return ok, err
+end
+
+-------------------------------------------------------------------------------
+--  Row values and the chip text (briefing 5a.4)
+-------------------------------------------------------------------------------
+local function Pack(ok, ...)
+    if not ok then return nil end
+    return { n = select("#", ...), ... }
+end
+
+local function ReadAccessor(acc)
+    if not acc.getValue then return nil end
+    return Pack(pcall(acc.getValue))
+end
+
+local function SamePacked(x, y)
+    if not (x and y) then return true end   -- a getter failed: not comparable
+    local n = math.max(x.n, y.n)
+    for i = 1, n do
+        if not SameDeep(x[i], y[i]) then return false end
+    end
+    return true
+end
+
+local function FmtNumber(v)
+    if math.abs(v - math.floor(v + 0.5)) < EPS then
+        return tostring(math.floor(v + 0.5))
+    end
+    local s = string.format("%.2f", v):gsub("0+$", ""):gsub("%.$", "")
+    return s
+end
+
+local function ColorOf(p)
+    if not p then return nil end
+    if IsColor(p[1]) then return p[1].r, p[1].g, p[1].b end
+    if type(p[1]) == "number" and type(p[2]) == "number" and type(p[3]) == "number" then
+        return p[1], p[2], p[3]
+    end
+    return nil
+end
+
+-- Chip text for B's value of one accessor; colour accessors return the rgb.
+local function ChipText(acc, p)
+    if not p then return nil end
+    local t = acc.type
+    if t == "colorpicker" or IsColor(p[1]) then
+        local r, g, b = ColorOf(p)
+        if r then
+            local text = string.format("#%02x%02x%02x", r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5)
+            local a = IsColor(p[1]) and p[1].a or p[4]
+            if type(a) == "number" and a < 1 - EPS then
+                text = text .. " " .. math.floor(a * 100 + 0.5) .. "%"
+            end
+            return text, r, g, b
+        end
+    end
+    local v = p[1]
+    -- Pixel sliders show screen pixels; their capture getter reads the saved
+    -- coordinate units (PixelizeSliderCfg converts only the control).
+    if t == "slider" and acc.pixel and type(v) == "number" then
+        local gamePP = EllesmereUI.PP
+        if gamePP and gamePP.ToPixels then v = gamePP.ToPixels(v) end
+    end
+    if t == "dropdown" and acc.values ~= nil then
+        local values, order = acc.values, acc.order
+        if type(values) == "function" then
+            local ok, r = pcall(values); values = ok and r or nil
+        end
+        if type(order) == "function" then
+            local ok, r = pcall(order); order = ok and r or nil
+        end
+        local WI = EllesmereUI._widgetInternals
+        if type(values) == "table" and WI and WI.DDResolveLabel then
+            local ok, label = pcall(WI.DDResolveLabel, values, type(order) == "table" and order or {}, v)
+            if ok and label ~= nil then return tostring(label) end
+        end
+    end
+    if type(v) == "boolean" then return v and L("On") or L("Off") end
+    if type(v) == "number" then return FmtNumber(v) end
+    if type(v) == "string" then
+        if #v > 24 then v = v:sub(1, 23) .. "..." end
+        return v
+    end
+    if v == nil then return L("(not set)") end
+    return "{...}"
+end
+
+-------------------------------------------------------------------------------
+--  The marker: a 2px teal bar inside the slot's left edge plus a chip with
+--  B's value in its top-right corner. Its own frame field (_euiCmpMark), one
+--  level under the gold override border so both stay visible. On a region of
+--  the options page pool it rides on the region like SetSlotMark's marks
+--  (hidden at the region's reset, re-levelled at its next dress).
+-------------------------------------------------------------------------------
+local function EnsureMark(region)
+    local m = region._euiCmpMark
+    if m then
+        if m._stale then m._stale = nil; m:SetFrameLevel(region:GetFrameLevel() + 28) end
+        return m
+    end
+    m = CreateFrame("Frame", nil, region)
+    m:SetAllPoints()
+    m:SetFrameLevel(region:GetFrameLevel() + 28)
+    local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
+    bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
+    PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
+    PP.Point(bar, "BOTTOMLEFT", m, "BOTTOMLEFT", 3, 5)
+    PP.Width(bar, 2)
+    local chip = m:CreateFontString(nil, "OVERLAY")
+    chip:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 10, "")
+    chip:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+    chip:SetJustifyH("RIGHT")
+    chip:SetWordWrap(false)
+    PP.Point(chip, "TOPRIGHT", m, "TOPRIGHT", -14, -2)
+    local sw = m:CreateTexture(nil, "OVERLAY", nil, 7)
+    PP.Size(sw, 8, 8)
+    PP.Point(sw, "RIGHT", chip, "LEFT", -3, 0)
+    m._chip, m._swatch = chip, sw
+    region._euiCmpMark = m
+    local Pool = EllesmereUI._Pool
+    if Pool and Pool.Gen and Pool.Gen(region) then
+        Pool.Attach(region, m, "_euiCmpMark", function(h) h._stale = true end)
+    end
+    return m
+end
+
+-- Every region with a shown mark, so the end of the mode clears cached
+-- (hidden) pages too, not only the one on screen.
+local marked = setmetatable({}, { __mode = "k" })
+
+local function HideMark(region)
+    local m = region._euiCmpMark
+    if m then m:Hide() end
+    marked[region] = nil
+end
+
+local function ShowMark(region, text, r, g, b)
+    local m = EnsureMark(region)
+    m._chip:SetText(text and (L("B:") .. " " .. text) or "")
+    if r then
+        m._swatch:SetColorTexture(r, g, b, 1)
+        m._swatch:Show()
+    else
+        m._swatch:Hide()
+    end
+    m:Show()
+    marked[region] = true
+end
+
+-------------------------------------------------------------------------------
+--  Banner: a copy of the spec-override edit banner (EnsureEditBanner in
+--  EUI_SpecOverrides_Session.lua), teal instead of gold, with Hold to Peek
+--  and Close. Both banners never show together: the mode ends when an edit
+--  session starts.
+-------------------------------------------------------------------------------
+local banner, bannerText, bannerStatus, bannerHint
+local End, RequestWalk, Start   -- forward
+
+local function BannerButton(parent, w, text)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(w, 24)
+    local bg = EllesmereUI.SolidTex(btn, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
+    bg:SetAllPoints()
+    local brd = EllesmereUI.MakeRoundedBorder(btn, 1, 1, 1, 0.22, bg)
+    local lbl = EllesmereUI.MakeFont(btn, 11, nil, 1, 1, 1, 0.9)
+    lbl:SetPoint("CENTER")
+    lbl:SetText(text)
+    btn:SetScript("OnEnter", function() if brd and brd.SetColor then brd:SetColor(CMP_R, CMP_G, CMP_B, 0.8) end end)
+    btn:SetScript("OnLeave", function() if brd and brd.SetColor then brd:SetColor(1, 1, 1, 0.22) end end)
+    btn._lbl = lbl
+    return btn
+end
+
+local StartPeek, StopPeek   -- forward
+
+local function EnsureBanner()
+    if banner then return banner end
+    local root = EllesmereUI._panelBody or UIParent
+    banner = CreateFrame("Frame", nil, root)
+    banner:SetSize(680, 58)
+    banner:SetPoint("BOTTOM", _G.EllesmereUIClickArea or root, "TOP", 0, 0)
+    banner:SetClampedToScreen(true)
+    banner:SetFrameStrata("DIALOG")
+    local bg = banner:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.05, 0.05, 0.06, 0.92)
+    EllesmereUI.MakeRoundedBorder(banner, CMP_R, CMP_G, CMP_B, 0.7, bg)
+    bannerText = banner:CreateFontString(nil, "OVERLAY")
+    bannerText:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 13, "")
+    bannerText:SetPoint("TOPLEFT", banner, "TOPLEFT", 16, -8)
+    bannerText:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+    bannerStatus = banner:CreateFontString(nil, "OVERLAY")
+    bannerStatus:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 11, "")
+    bannerStatus:SetPoint("TOPLEFT", bannerText, "BOTTOMLEFT", 0, -4)
+    bannerStatus:SetPoint("RIGHT", banner, "RIGHT", -200, 0)
+    bannerStatus:SetJustifyH("LEFT")
+    bannerStatus:SetWordWrap(false)
+    bannerStatus:SetTextColor(1, 1, 1, 0.75)
+    bannerHint = banner:CreateFontString(nil, "OVERLAY")
+    bannerHint:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 10, "")
+    bannerHint:SetPoint("BOTTOMLEFT", banner, "BOTTOMLEFT", 16, 7)
+    bannerHint:SetPoint("RIGHT", banner, "RIGHT", -200, 0)
+    bannerHint:SetJustifyH("LEFT")
+    bannerHint:SetWordWrap(false)
+    bannerHint:SetTextColor(1, 1, 1, 0.45)
+    bannerHint:SetText(L("Fonts, shared colors and positions are not compared."))
+
+    local close = BannerButton(banner, 74, L("Close"))
+    close:SetPoint("RIGHT", banner, "RIGHT", -12, 0)
+    close:SetScript("OnClick", function() End() end)
+
+    -- Press and hold: the page shows B while the button is down. Every
+    -- release path (mouse up anywhere, the banner hiding) shows A again.
+    local peek = BannerButton(banner, 96, L("Hold to Peek"))
+    peek:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    peek:SetScript("OnMouseDown", function() StartPeek() end)
+    peek:SetScript("OnMouseUp", function() StopPeek() end)
+    peek:SetScript("OnHide", function() StopPeek() end)
+    peek:HookScript("OnEnter", function(self)
+        if EllesmereUI.ShowWidgetTooltip then
+            EllesmereUI.ShowWidgetTooltip(self, L("Shows the other profile's values on this page while held. Nothing is changed."))
+        end
+    end)
+    peek:HookScript("OnLeave", function()
+        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+    end)
+    banner._peek = peek
+    banner:Hide()
+    return banner
+end
+
+local function UpdateBanner(excluded, pageN, restN)
+    if not banner then return end
+    bannerText:SetText(Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?"))
+    local s
+    if excluded then
+        s = L("Pick a module in the sidebar to compare its settings.")
+    elseif restN then
+        s = Lf("%1$d rows differ on this page, %2$d more settings in this module.", pageN, restN)
+    else
+        s = Lf("%1$d rows differ on this page.", pageN)
+    end
+    bannerStatus:SetText(s)
+    if banner._peek then banner._peek:SetShown(not excluded) end
+end
+
+-------------------------------------------------------------------------------
+--  The walk
+-------------------------------------------------------------------------------
+local function IsExcludedPage()
+    local module = EllesmereUI:GetActiveModule()
+    local ex = module and EXCLUDED[module]
+    if ex == true then return true end
+    if type(ex) == "table" then
+        local page = EllesmereUI:GetActivePage()
+        return (page and ex[page]) and true or false
+    end
+    return false
+end
+
+-- Visible slots with a capture cfg, in walk order; every other visible frame
+-- loses a stale marker on the way (pooled regions change use).
+local function CollectSlots(frame, out, forceOff)
+    local cfg = frame._captureCfg
+    if cfg and not cfg.noCapture and not forceOff then
+        out[#out + 1] = frame
+    elseif frame._euiCmpMark then
+        HideMark(frame)
+    end
+    local kids = { frame:GetChildren() }
+    for i = 1, #kids do
+        local kid = kids[i]
+        if kid:IsShown() then CollectSlots(kid, out, forceOff) end
+    end
+end
+
+local function Accessors(cfg)
+    return cfg.accessors or { cfg }
+end
+
+local function ReadAll(slots)
+    local vals = {}
+    for i = 1, #slots do
+        local accs = Accessors(slots[i]._captureCfg)
+        local row = {}
+        for j = 1, #accs do row[j] = ReadAccessor(accs[j]) end
+        vals[i] = row
+    end
+    return vals
+end
+
+-- Raw differences of the shown module not read by any shown slot (needs the
+-- public SlotReads; nil without it, the banner then counts the page only).
+-- The keys the shown slots read change only with the page or the selection
+-- (a forced refresh); the set is kept until then, not rebuilt every walk.
+local coveredCache = nil
+local function RestCount(slots)
+    local SlotReads = EllesmereUI.SpecOverrides_SlotReads
+    local module = EllesmereUI:GetActiveModule()
+    local raw = module and S.raw[module]
+    if not (SlotReads and raw) then return nil end
+    local covered = coveredCache
+    if not covered then
+        covered = {}
+        coveredCache = covered
+        for i = 1, #slots do
+            local reads = SlotReads(slots[i]._captureCfg)
+            for fkey in pairs(reads) do
+                covered[fkey] = true
+                -- colour leaves are one raw entry above their r/g/b reads
+                local parent = fkey:match("^(.*)" .. PS .. "[rgba]$")
+                if parent then covered[parent] = true end
+            end
+        end
+    end
+    local n = 0
+    for fkey in pairs(raw) do
+        if not covered[fkey] then n = n + 1 end
+    end
+    return n
+end
+
+-- Sidebar counts: raw differences per module, rows or not (EllesmereUI_Panel.lua).
+local function PushCounts(clear)
+    local fn = EllesmereUI.SetSidebarCompareCounts
+    if fn then fn((not clear) and S.rawN or nil) end
+end
+
+local function SessionActive()
+    return EllesmereUI.SpecOverrides_EditSessionActive
+        and EllesmereUI.SpecOverrides_EditSessionActive() or false
+end
+
+-- Profiles switched, deleted, renamed or replaced under the mode: it ends.
+local function StillValid()
+    local profiles = ProfilesDB()
+    if not profiles then return false end
+    if (EllesmereUIDB.activeProfile or "Default") ~= S.aName then return false end
+    if profiles[S.aName] ~= S.aRoot or profiles[S.bName] ~= S.bRoot then return false end
+    return S.bRoot ~= nil
+end
+
+local function Walk()
+    local root = _G.EllesmereUIFrame
+    if not (root and root:IsShown()) then return end
+    if not StillValid() or SessionActive() then End(); return end
+
+    -- A slider drag writes every frame: the recount waits for the drag end
+    -- (its page refresh marks the module dirty again).
+    local recount = next(S.dirty) ~= nil and not EllesmereUI._sliderDragging
+    if recount then
+        for folder in pairs(S.dirty) do
+            local sm = EllesmereUIDB.syncedModules
+            local t = sm and sm[folder]
+            if type(t) == "table" and t[S.aName] and t[S.bName] then
+                S.copies[folder] = BuildCopy(folder)
+                ApplyOverrides(folder)
+            end
+            if S.copies[folder] then ComputeRaw(folder) end
+        end
+        wipe(S.dirty)
+        PushCounts()
+    end
+
+    local excluded = IsExcludedPage()
+    local slots = {}
+    CollectSlots(root, slots, excluded)
+    if excluded then
+        for i = 1, #slots do HideMark(slots[i]) end
+        UpdateBanner(true)
+        return
+    end
+
+    local aVals = ReadAll(slots)
+    local bVals
+    UnderB(function() bVals = ReadAll(slots) end)
+
+    local pageN = 0
+    for i = 1, #slots do
+        local region = slots[i]
+        local accs = Accessors(region._captureCfg)
+        local diffAcc, diffVal
+        if bVals then
+            for j = 1, #accs do
+                if not SamePacked(aVals[i][j], bVals[i][j]) then
+                    diffAcc, diffVal = accs[j], bVals[i][j]
+                    break
+                end
+            end
+        end
+        if diffAcc then
+            pageN = pageN + 1
+            local text, r, g, b = ChipText(diffAcc, diffVal)
+            ShowMark(region, text, r, g, b)
+        else
+            HideMark(region)
+        end
+    end
+    S.pageCount = pageN
+    UpdateBanner(false, pageN, RestCount(slots))
+end
+
+local walkQueued = false
+RequestWalk = function()
+    if not S.active or walkQueued then return end
+    walkQueued = true
+    C_Timer.After(0, function()
+        walkQueued = false
+        if not S.active then return end
+        local ok, err = pcall(Walk)
+        if not ok and err then
+            geterrorhandler()(err)
+            End()
+        end
+    end)
+end
+
+-------------------------------------------------------------------------------
+--  Peek: one synchronous re-read of the page's widgets under B (RefreshPage's
+--  fast path, never the forced rebuild), then the real profiles are back
+--  while the widgets keep showing B. Release re-reads them under A.
+-------------------------------------------------------------------------------
+local function CanFastRefresh()
+    local list = EllesmereUI._widgetRefreshList
+    return type(list) == "table" and #list > 0
+end
+
+-- One pcall per widget: a refresher that cannot read B's data leaves that
+-- one widget on A instead of skipping the rest of the page.
+local function RefreshWidgetsQuietly()
+    local list = EllesmereUI._widgetRefreshList
+    for i = 1, #list do pcall(list[i]) end
+end
+
+StartPeek = function()
+    if not S.active or S.peeking or IsExcludedPage() or not CanFastRefresh() then return end
+    S.peeking = true
+    local ok = UnderB(RefreshWidgetsQuietly)
+    if not ok then StopPeek() end
+end
+
+StopPeek = function()
+    if not S.peeking then return end
+    S.peeking = false
+    if CanFastRefresh() then EllesmereUI:RefreshPage() end
+end
+
+-------------------------------------------------------------------------------
+--  Hooks, installed on the first start; every one is a no-op while the mode
+--  is off.
+-------------------------------------------------------------------------------
+local hooked = false
+local function InstallHooks()
+    if hooked then return end
+    hooked = true
+    -- A page refresh follows writes that skip the widget setter (undo, redo,
+    -- page reset): the shown module's raw count is recomputed too.
+    local function onPage()
+        if not S.active then return end
+        local module = EllesmereUI:GetActiveModule()
+        if module and S.copies[module] then S.dirty[module] = true end
+        RequestWalk()
+    end
+    local function onNewPage() coveredCache = nil; onPage() end
+    if EllesmereUI.SelectModule then hooksecurefunc(EllesmereUI, "SelectModule", onNewPage) end
+    if EllesmereUI.SelectPage then hooksecurefunc(EllesmereUI, "SelectPage", onNewPage) end
+    if EllesmereUI.RefreshPage then
+        hooksecurefunc(EllesmereUI, "RefreshPage", function(_, force)
+            if force then coveredCache = nil end
+            onPage()
+        end)
+    end
+    -- B's copy holds B's overrides for the spec and conditional of the start:
+    -- a spec change or a conditional flip builds it again.
+    local restartQueued = false
+    local function RequestRestart()
+        if not S.active or restartQueued then return end
+        restartQueued = true
+        C_Timer.After(0, function()
+            restartQueued = false
+            if S.active and S.bName then Start(S.bName) end
+        end)
+    end
+    if EllesmereUI.SpecOverrides_Apply then
+        hooksecurefunc(EllesmereUI, "SpecOverrides_Apply", RequestRestart)
+    end
+    if EllesmereUI.SpecOverrides_CondTransition then
+        hooksecurefunc(EllesmereUI, "SpecOverrides_CondTransition", RequestRestart)
+    end
+    -- A slider drag writes without a page refresh: every widget write
+    -- re-marks, and the written module's raw count is recomputed.
+    if EllesmereUI._NotifySettingWrite then
+        hooksecurefunc(EllesmereUI, "_NotifySettingWrite", function()
+            if not S.active then return end
+            local module = EllesmereUI:GetActiveModule()
+            if module and S.copies[module] then S.dirty[module] = true end
+            RequestWalk()
+        end)
+    end
+    if EllesmereUI.SwitchProfile then
+        hooksecurefunc(EllesmereUI, "SwitchProfile", function() if S.active then End() end end)
+    end
+    if EllesmereUI.DeleteProfile then
+        hooksecurefunc(EllesmereUI, "DeleteProfile", function(name)
+            if S.active and (name == S.bName or name == S.aName) then End() end
+        end)
+    end
+    if EllesmereUI.RenameProfile then
+        hooksecurefunc(EllesmereUI, "RenameProfile", function(old)
+            if S.active and (old == S.bName or old == S.aName) then End() end
+        end)
+    end
+    -- Unconditional: a start still building (S.active not yet set) ends too.
+    EllesmereUI:RegisterOnHide(function() End() end)
+end
+
+-------------------------------------------------------------------------------
+--  Start / End
+-------------------------------------------------------------------------------
+End = function()
+    local wasPeeking = S.peeking
+    S.peeking = false
+    S.active = false
+    S.token = S.token + 1
+    wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
+    S.aRoot, S.bRoot, S.bGid = nil, nil, nil
+    if banner then banner:Hide() end
+    PushCounts(true)
+    coveredCache = nil
+    for region in pairs(marked) do HideMark(region) end
+    if wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
+end
+
+Start = function(bName)
+    local profiles = ProfilesDB()
+    local aName = EllesmereUIDB and (EllesmereUIDB.activeProfile or "Default")
+    if not (profiles and aName and bName and profiles[bName]) or bName == aName then return end
+    if SessionActive() then return end
+    if S.active then End() end
+    InstallHooks()
+    S.token = S.token + 1
+    local token = S.token
+    S.aName, S.bName = aName, bName
+    S.aRoot, S.bRoot = profiles[aName], profiles[bName]
+
+    local folders, seen = {}, {}
+    for _, db in ipairs(Registry() or {}) do
+        if db.folder and not seen[db.folder] and type(db.profile) == "table" then
+            seen[db.folder] = true
+            folders[#folders + 1] = db.folder
+        end
+    end
+    -- Pass 1 builds every copy; pass 2 needs them all (B's Dark Mode tier
+    -- reads several modules) to resolve B's conditional, then lays B's
+    -- overrides over each copy and counts the raw differences.
+    local build, finish = {}, {}
+    for i = 1, #folders do
+        local folder = folders[i]
+        build[i] = function()
+            if token ~= S.token then return end
+            S.copies[folder] = BuildCopy(folder)
+        end
+        finish[i] = function()
+            if token ~= S.token then return end
+            ApplyOverrides(folder)
+            ComputeRaw(folder)
+        end
+    end
+    EllesmereUI.RunBudgeted(build, 8, function()
+        if token ~= S.token then return end
+        S.bGid = ResolveBGid()
+        EllesmereUI.RunBudgeted(finish, 8, function()
+            if token ~= S.token then return end
+            if not StillValid() then End(); return end
+            S.active = true
+            PushCounts()
+            EnsureBanner():Show()
+            UpdateBanner(IsExcludedPage(), 0)
+            RequestWalk()
+        end)
+    end)
+end
+
+-------------------------------------------------------------------------------
+--  Picker popup: "Compare '<active>' with [profile]" plus Start. Built once.
+-------------------------------------------------------------------------------
+local picker, pickerChoice
+-- The dropdown's lists, refilled on every open (the profile list changes).
+local pickValues, pickKeys = { _noLoc = true }, {}
+
+-- On the shared popup shell (dimmer, Escape, popup scale), as the New
+-- Profile popup in EUI_Profiles_Options.lua. picker is the popup frame;
+-- picker._close hides its dimmer.
+local function BuildPicker()
+    local Close
+    local dimmer, f = EllesmereUI.BuildPopupShell("EUIProfileCompare", {
+        w = 420, h = 170, bump = 1.15,
+        onEscape = function() Close() end,
+        onDimmerDown = function() Close() end,
+    })
+    dimmer:Hide()
+    Close = function() dimmer:Hide() end
+    f._dimmer, f._close = dimmer, Close
+    local title = EllesmereUI.MakeFont(f, 15, nil, 1, 1, 1, 1)
+    PP.Point(title, "TOP", f, "TOP", 0, -18)
+    title:SetText(L("Compare Profiles"))
+    local msg = EllesmereUI.MakeFont(f, 12, nil, 1, 1, 1, 0.7)
+    PP.Point(msg, "TOP", title, "BOTTOM", 0, -10)
+    PP.Width(msg, 380)
+    msg:SetJustifyH("CENTER")
+    f._msg = msg
+
+    local start = BannerButton(f, 120, L("Start"))
+    PP.Point(start, "BOTTOMLEFT", f, "BOTTOM", 8, 16)
+    start:SetScript("OnClick", function()
+        if not pickerChoice then return end
+        local b = pickerChoice
+        Close()
+        Start(b)
+    end)
+    f._start = start
+    local cancel = BannerButton(f, 120, L("Cancel"))
+    PP.Point(cancel, "BOTTOMRIGHT", f, "BOTTOM", -8, 16)
+    cancel:SetScript("OnClick", function() Close() end)
+    EllesmereUI:RegisterOnHide(function() Close() end)
+    return f
+end
+
+local function SetStartEnabled(on)
+    if not picker then return end
+    picker._start:SetAlpha(on and 1 or 0.3)
+    picker._start:EnableMouse(on)
+end
+
+local function OpenPicker()
+    local order, profiles = EllesmereUI.GetProfileList()
+    local aName = EllesmereUI.GetActiveProfileName()
+    for k in pairs(pickValues) do if k ~= "_noLoc" then pickValues[k] = nil end end
+    wipe(pickKeys)
+    for _, name in ipairs(order or {}) do
+        if name ~= aName and profiles and profiles[name] then
+            pickValues[name] = name
+            pickKeys[#pickKeys + 1] = name
+        end
+    end
+    if #pickKeys == 0 then
+        EllesmereUI:ShowConfirmPopup({
+            title = L("Compare Profiles"),
+            message = L("Create a second profile first."),
+            confirmText = L("OK"),
+            hideCancel = true,
+            onConfirm = function() end,
+        })
+        return
+    end
+    if SessionActive() then return end
+    picker = picker or BuildPicker()
+    pickerChoice = nil
+    picker._msg:SetText(Lf("Compare '%1$s' with:", aName))
+    if not picker._dd then
+        local dd, ddLbl = EllesmereUI.BuildDropdownControl(picker, 240, picker:GetFrameLevel() + 5,
+            pickValues, pickKeys,
+            function() return pickerChoice end,
+            function(v) pickerChoice = v; SetStartEnabled(true) end)
+        PP.Point(dd, "TOP", picker._msg, "BOTTOM", 0, -14)
+        picker._dd, picker._ddLbl = dd, ddLbl
+    elseif picker._dd._invalidateMenu then
+        picker._dd._invalidateMenu()
+    end
+    if picker._ddLbl then picker._ddLbl:SetText(L("Choose a profile")) end
+    SetStartEnabled(false)
+    picker._dimmer:Show()
+end
+
+EllesmereUI.NewInternals(ns, "_profileCompare", {
+    OpenPicker = OpenPicker,
+    IsActive = function() return S.active end,
+    End = function() if S.active then End() end end,
+})

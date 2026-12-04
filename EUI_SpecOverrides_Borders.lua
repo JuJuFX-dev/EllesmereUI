@@ -734,4 +734,5 @@ I.CurrentContext, I.DiffProfiles = CurrentContext, DiffProfiles
 I.IsExcludedContext, I.RequestGoldWalk = IsExcludedContext, RequestGoldWalk
 I.SnapshotProfiles, I.UpdateEditLocks = SnapshotProfiles, UpdateEditLocks
 I.SlotReads = SlotReads
+EllesmereUI.SpecOverrides_SlotReads = SlotReads
 I.broken = false
