@@ -2058,7 +2058,7 @@ local function BuildSidebar()
     -- come from the next RefreshSidebarStates).
     EUI_NS.CreateSidebarGroupHeader = CreateGroupHeader
     EUI_NS.CreateSidebarChildRow    = CreateAddonChildRow
-    -- The two functions below are public: a local pairs means setfenv on them
+    -- The three functions below are public: a local pairs means setfenv on them
     -- cannot swap in one that is handed the private button table.
     local pairs = pairs
     -- Lock/unlock excluded modules during an override editing session: their settings cannot be
@@ -2086,6 +2086,37 @@ local function BuildSidebar()
                         btn._icon:SetDesaturated(false)
                         btn._icon:SetAlpha(NAV_ENABLED_ICON_A)
                     end
+                end
+            end
+        end
+    end
+    -- Compare Profiles (EllesmereUIOptions/EUI_Profiles_Compare.lua): the number
+    -- of differences per module, a small teal count left of the row's right-side
+    -- icons (the label's own right anchor); the label ends at the count while it
+    -- shows. counts = { [folder] = n }; nil clears every row.
+    EllesmereUI.SetSidebarCompareCounts = function(counts)
+        for folder, btn in pairs(sidebarButtons) do
+            local n = counts and counts[folder] or 0
+            local fs = btn._cmpCount
+            local rightEdge = btn._syncBtn or btn._pwrBtn or btn._dlIcon
+            if n > 0 and not fs then
+                fs = MakeFont(btn, 11, nil, 0.18, 0.91, 0.82, 1)
+                if rightEdge then
+                    fs:SetPoint("RIGHT", rightEdge, "LEFT", -4, 0)
+                else
+                    fs:SetPoint("RIGHT", btn, "RIGHT", -12, 0)
+                end
+                btn._cmpCount = fs
+            end
+            if fs then
+                local on = n > 0
+                fs:SetText(on and tostring(n) or "")
+                fs:SetShown(on)
+                local label = btn._label
+                if label and on then
+                    label:SetPoint("RIGHT", fs, "LEFT", -6, 0)
+                elseif label and rightEdge then
+                    label:SetPoint("RIGHT", rightEdge, "LEFT", -6, 0)
                 end
             end
         end

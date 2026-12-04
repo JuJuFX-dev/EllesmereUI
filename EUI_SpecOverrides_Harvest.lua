@@ -960,11 +960,30 @@ end
 --- decoded conceptually BEFORE the table-type skip, so sentinel deletions
 --- always resolve. Returns (flatMap fkey->value or nil, specSrc, condSrc).
 --- ZERO writes, no store creation, safe from any module at any time.
-function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder)
+--- root (optional): another profile's root table (Compare Profiles): its own
+--- spec and conditional stores are read instead of the active profile's, gid
+--- names its applied conditional group (nil = none), and no source names are
+--- returned. Without root the result is unchanged.
+function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid)
     if not folder then return nil end
     local specID = CurrentSpecID()
     local out, specSrc, condSrc
-    local store = GetStore()
+    local store, owning, holds = GetStore(), EntryOwning, SpecHolds
+    if root then
+        store = root.specOverrides
+        local idx = {}
+        for _, entry in ipairs(store or {}) do
+            for fkey in pairs(entry.values and entry.values.default or {}) do
+                idx[fkey] = entry
+            end
+        end
+        owning = function(fkey) return idx[fkey] end
+        holds = function(fkey, sid)
+            local e = sid and idx[fkey]
+            local m = e and e.values[sid]
+            return m ~= nil and m[fkey] ~= nil
+        end
+    end
     if store and specID then
         for _, entry in ipairs(store) do
             local m = entry.values[specID] or entry.values.default
@@ -976,7 +995,7 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder)
                     if v == NIL_SENT or type(v) ~= "table" then
                         out = out or {}
                         out[fkey] = v
-                        if not specSrc and m ~= entry.values.default
+                        if not root and not specSrc and m ~= entry.values.default
                            and m[fkey] ~= nil then
                             local g = EllesmereUI.SpecOverrides_OwningGroupFor(specID)
                             specSrc = (g and (g.name or g.label))
@@ -989,10 +1008,13 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder)
     end
     local C = EllesmereUI._CondOv
     if C and C.GetStore then
-        local cstore = C.GetStore()
+        local cstore
+        if root then cstore = root.condOverrides else cstore = C.GetStore() end
         if cstore and #cstore > 0 then
-            local gid = EllesmereUI.Conditions_AppliedGid
-                and EllesmereUI.Conditions_AppliedGid() or nil
+            if not root then
+                gid = EllesmereUI.Conditions_AppliedGid
+                    and EllesmereUI.Conditions_AppliedGid() or nil
+            end
             for _, entry in ipairs(cstore) do
                 local map = gid and entry.values[gid] or nil
                 for fkey, def in pairs(entry.values.default) do
@@ -1000,11 +1022,11 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder)
                     -- only where the real spec holds none of its own (the rule
                     -- with the panel closed: Cond.SpecWins also answers for the
                     -- view open now, which this resolver ignores).
-                    local tracked = EntryOwning(fkey)
+                    local tracked = owning(fkey)
                     if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey)
                        and SplitFKey(fkey) == folder
                        and (not tracked or (map and map[fkey] ~= nil
-                           and not SpecHolds(fkey, specID))) then
+                           and not holds(fkey, specID))) then
                         local v = def
                         local fromCond = false
                         if map and map[fkey] ~= nil then
@@ -1014,7 +1036,7 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder)
                         if v == NIL_SENT or type(v) ~= "table" then
                             out = out or {}
                             out[fkey] = v
-                            if fromCond and not condSrc then
+                            if fromCond and not root and not condSrc then
                                 local cg = EllesmereUI.Conditions_GroupById
                                     and EllesmereUI.Conditions_GroupById(gid)
                                 condSrc = cg and (cg.name or cg.label)
