@@ -759,6 +759,8 @@ local function SnapshotUnlockLayout()
     end
     return snap
 end
+-- Read-only; Compare Profiles counts the active profile's live links with it.
+EllesmereUI._SnapshotUnlockLayout = SnapshotUnlockLayout
 
 --- Stamp-on-first-touch: a profile with NO unlockLayout snapshot gets one
 --- recorded the moment it is activated, sourced from the current (baseline-
