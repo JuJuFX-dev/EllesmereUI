@@ -3468,10 +3468,13 @@ initFrame:SetScript("OnEvent", function(self)
         -- default leaves other units' settings unsearchable until picked live. Both
         -- unit lists are small and fixed, so build once per unit rather than collapsing to representative shapes.
         getPrebuildVariants = function(pageName)
+            -- label: the unit's menu name (Compare Profiles' selector card).
             if pageName == PAGE_DISPLAY then
-                return { setter = EllesmereUI._setUnitFrameUnit, keys = unitOrder, currentKey = optState.selectedUnit }
+                return { setter = EllesmereUI._setUnitFrameUnit, keys = unitOrder, currentKey = optState.selectedUnit,
+                    label = function(u) return EllesmereUI.L(unitLabels[u] or u) end }
             elseif pageName == PAGE_MINI then
-                return { setter = EllesmereUI._setMiniUnit, keys = miniUnitOrder, currentKey = selectedMiniUnit }
+                return { setter = EllesmereUI._setMiniUnit, keys = miniUnitOrder, currentKey = selectedMiniUnit,
+                    label = function(u) return EllesmereUI.L(miniUnitLabels[u] or u) end }
             end
             return nil
         end,

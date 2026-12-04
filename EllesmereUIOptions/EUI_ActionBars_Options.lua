@@ -961,7 +961,8 @@ initFrame:SetScript("OnEvent", function(self)
         -- selector. The search index never builds Bar Display hidden.
         getPrebuildVariants = function(pageName, allInstances)
             if pageName ~= PAGE_DISPLAY or not allInstances then return nil end
-            return { setter = EllesmereUI._setActionBarKey, keys = barOrder, currentKey = SelectedKey() }
+            return { setter = EllesmereUI._setActionBarKey, keys = barOrder, currentKey = SelectedKey(),
+                label = function(k) return EllesmereUI.L(barLabels[k] or k) end }
         end,
         -- Another bar of the cached page may be built hidden: the live-only
         -- parts of BuildBarDisplayPage are skipped there.

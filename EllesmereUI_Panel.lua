@@ -2091,12 +2091,11 @@ local function BuildSidebar()
         end
     end
     -- Compare Profiles (EUI_Profiles_Compare.lua): rows that differ per module,
-    -- a teal count left of the row's right-side icons (the label then ends at
-    -- it) with a tooltip by tab; the same call numbers the tabs (ApplyTabCompare).
+    -- a teal count pill left of the row's right-side icons (the label then ends
+    -- at it) with a tooltip by tab; the same call numbers the tabs (ApplyTabCompare).
     -- counts = { [folder] = n }; details[folder] = { pages = { [page] = n },
-    -- labels = { [page] = { row name, ... } }, others = n (stored settings no
-    -- row reads), extra = { line, ... }, plus = true (a "+" for differences
-    -- that are not rows) }. nil clears every row and tab.
+    -- labels = { [page] = { row name, ... } }, extra = { line, ... } }. nil
+    -- clears every row and tab.
     do
         -- A pill: two half circles (masked halves, no overlap, so a
         -- translucent fill stays even) and the strip between them. h should
@@ -2159,9 +2158,6 @@ local function BuildSidebar()
                 local n = d.pages and d.pages[page]
                 if n and n > 0 then lines[#lines + 1] = TabLabel(folder, page) .. ": " .. n end
             end
-            if d.others and d.others > 0 then
-                lines[#lines + 1] = EllesmereUI.Lf("+ %1$d stored settings with no row here (other bars or selections, lists)", d.others)
-            end
             for _, line in ipairs(d.extra or {}) do lines[#lines + 1] = line end
             return table.concat(lines, "\n")
         end
@@ -2203,11 +2199,10 @@ local function BuildSidebar()
             for folder, btn in pairs(sidebarButtons) do
                 local n = counts and counts[folder] or 0
                 local d = details and details[folder]
-                local plus = d and d.plus or false
                 local fs = btn._cmpCount
                 local rightEdge = btn._syncBtn or btn._pwrBtn or btn._dlIcon
-                if (n > 0 or plus) and not fs then
-                    fs = MakeFont(btn, 11, nil, 0.18, 0.91, 0.82, 1)
+                if n > 0 and not fs then
+                    fs = EllesmereUI.MakeCountPill(btn, 16, 10, { 0.18, 0.91, 0.82, 0.18 }, { 0.18, 0.91, 0.82, 1 })
                     if rightEdge then
                         fs:SetPoint("RIGHT", rightEdge, "LEFT", -4, 0)
                     else
@@ -2231,8 +2226,8 @@ local function BuildSidebar()
                     btn._cmpHit = hit
                 end
                 if fs then
-                    local on = n > 0 or plus
-                    fs:SetText(on and ((n > 0 and tostring(n) or "") .. (plus and "+" or "")) or "")
+                    local on = n > 0
+                    if on then fs:SetCount(tostring(n)) end
                     fs:SetShown(on)
                     btn._cmpHit:SetShown(on)
                     btn._cmpTip = on and d and SidebarTip(folder, d) or nil

@@ -73,6 +73,11 @@ local S = {
     rows = {},           -- folder -> page -> { n, labels[, variants] } (row counts)
     passDirty = {},      -- folder -> true: written to, count its pages again
     covered = {},        -- folder -> { [fkey] = true }: stored keys some walked row reads
+    coveredBy = {},      -- folder -> owner id -> { page, key, keys = { [fkey] = true } }
+    restCache = {},      -- folder -> RestMap result (gen = restGen)
+    restGen = 0,         -- bumped when covered keys or raw differences change
+    entryRest = {},      -- folder -> owner id -> { n, names }: lists of an array entry (EntryRest)
+    entryRoots = {},     -- folder -> { [fkey prefix] = true }: arrays compared per entry
     passDone = false,    -- the first row pass has finished
     cancelPass = nil,    -- stops the running row pass
     swapped = nil,       -- db -> real profile while UnderB runs
@@ -361,6 +366,7 @@ local function ComputeRaw(folder)
         end
     end
     CountRaw(folder, out)
+    S.restGen = S.restGen + 1
 end
 
 -- B's profile-root data as the game would load it on a switch. Fonts: B's
@@ -739,7 +745,8 @@ local function CardCell(i)
     return fs
 end
 
-ShowCard = function(owner, title, diffs)
+-- header: the column names (default Setting | A | B).
+ShowCard = function(owner, title, diffs, header)
     if not card then
         card = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
         card:SetFrameStrata("TOOLTIP")
@@ -749,7 +756,7 @@ ShowCard = function(owner, title, diffs)
         cardFoot:SetJustifyH("LEFT")
     end
     -- rows: the title, the header, one per setting
-    local rows = { { title or "", "", "" }, { L("Setting"), S.aName or "A", S.bName or "B" } }
+    local rows = { { title or "", "", "" }, header or { L("Setting"), S.aName or "A", S.bName or "B" } }
     for i = 1, #diffs do
         local d = diffs[i]
         rows[#rows + 1] = { tostring(d.part or ""), tostring(d.a or ""), tostring(d.b or "") }
@@ -1061,7 +1068,9 @@ local function AnchorNames(raw)
     return names
 end
 
-local function UpdateBanner(excluded, pageN, restN, grayN)
+-- lists: names of the stored lists without a row that differ on this page
+-- (RestMap); they are in pageN and named after the count.
+local function UpdateBanner(excluded, pageN, restN, grayN, lists)
     if not banner then return end
     UpdateShows()
     local s
@@ -1082,6 +1091,9 @@ local function UpdateBanner(excluded, pageN, restN, grayN)
         s = Lf("%1$d rows differ here, %2$d more elsewhere in this module.", pageN, restN)
     else
         s = Lf("%1$d rows differ on this page.", pageN)
+    end
+    if lists and #lists > 0 and not excluded and not S.onlyInA then
+        s = s .. "  " .. Lf("Stored without a row: %1$s", table.concat(lists, ", "))
     end
     if grayN and grayN > 0 then
         s = s .. "  " .. Lf("%1$d rows not compared.", grayN)
@@ -1173,10 +1185,20 @@ local function RowDiffs(cfg, aRow, bRow)
 end
 
 -- The stored keys a set of rows reads (one trace for all of them), added to
--- S.covered per module: what the sidebar's "+" leaves out.
-local function CoverReads(cfgs)
+-- S.covered per module, and per owner (the page and selector entry the rows
+-- are on) for RestMap.
+local function CoverReads(cfgs, ownerFolder, page, key)
     local SlotReads = EllesmereUI.SpecOverrides_SlotReads
     if not SlotReads or #cfgs == 0 then return end
+    local owned
+    if ownerFolder and page then
+        local by = S.coveredBy[ownerFolder]
+        if not by then by = {}; S.coveredBy[ownerFolder] = by end
+        local oid = page .. PS .. tostring(key)
+        owned = by[oid]
+        if not owned then owned = { page = page, key = key, keys = {} }; by[oid] = owned end
+    end
+    S.restGen = S.restGen + 1
     local accs = {}
     for i = 1, #cfgs do
         local list = Accessors(cfgs[i])
@@ -1191,6 +1213,10 @@ local function CoverReads(cfgs)
             -- colour leaves are one raw entry above their r/g/b reads
             local parent = fkey:match("^(.*)" .. PS .. "[rgba]$")
             if parent then set[parent] = true end
+            if owned and folder == ownerFolder then
+                owned.keys[fkey] = true
+                if parent then owned.keys[parent] = true end
+            end
         end
     end
 end
@@ -1199,7 +1225,7 @@ end
 -- needs the public SlotReads. Kept until the page or the selection changes
 -- (a forced refresh), not rebuilt every walk.
 local coveredCache = nil
-local function SlotInfo(slots)
+local function SlotInfo(slots, module, page, key)
     local SlotReads = EllesmereUI.SpecOverrides_SlotReads
     if not SlotReads then return nil end
     if not coveredCache then
@@ -1210,9 +1236,177 @@ local function SlotInfo(slots)
             cfgs[i] = cfg
             if next(SlotReads(cfg)) == nil then noReads[cfg] = true end
         end
-        CoverReads(cfgs)
+        CoverReads(cfgs, module, page, key)
     end
     return coveredCache
+end
+
+-------------------------------------------------------------------------------
+--  Stored differences no row reads (lists), mapped to the page whose rows
+--  read most keys under the deepest read path above them. A top-level path
+--  read by several pages maps nowhere; a key with no read path above it is
+--  not counted. Each group (segment below that path) counts one row there.
+-------------------------------------------------------------------------------
+local PARENT = "^(.*)" .. PS .. "[^" .. PS .. "]*$"
+local NO_REST = { n = 0, names = {} }
+
+local function RestMap(folder)
+    local c = S.restCache[folder]
+    if c and c.gen == S.restGen then return c end
+    c = { gen = S.restGen, owners = {} }
+    S.restCache[folder] = c
+    local raw, set, by = S.raw[folder], S.covered[folder], S.coveredBy[folder]
+    if not (raw and by) then return c end
+    local pos = POSITION_KEYS[folder]
+    local roots = S.entryRoots[folder]
+    local pre = {}   -- read path -> owner id -> keys read under it
+    for oid, rec in pairs(by) do
+        for fkey in pairs(rec.keys) do
+            local p = fkey
+            while p do
+                local t = pre[p]
+                if not t then t = {}; pre[p] = t end
+                t[oid] = (t[oid] or 0) + 1
+                p = p:match(PARENT)
+            end
+        end
+    end
+    local topPat = "^[^" .. FS .. "]+" .. FS .. "([^" .. PS .. "]+)"
+    local segPat = "^([^" .. PS .. "]+)"
+    for fkey in pairs(raw) do
+        local top = fkey:match(topPat)
+        local inRoot = false
+        if roots then
+            local q = fkey:match(PARENT)
+            while q and not inRoot do inRoot = roots[q] or false; q = q:match(PARENT) end
+        end
+        if not (set and set[fkey]) and not (pos and top and pos[top]) and not inRoot then
+            local p = fkey:match(PARENT)
+            while p do
+                local t = pre[p]
+                if t then
+                    local best, bn, owners = nil, -1, 0
+                    for oid, n in pairs(t) do
+                        owners = owners + 1
+                        if n > bn or (n == bn and oid < best) then best, bn = oid, n end
+                    end
+                    if p:find(PS, 1, true) or owners == 1 then
+                        local group = fkey:sub(#p + 2):match(segPat)
+                        local o = c.owners[best]
+                        if not o then
+                            o = { page = by[best].page, key = by[best].key, n = 0, names = {}, seen = {} }
+                            c.owners[best] = o
+                        end
+                        if group and not o.seen[group] then
+                            o.seen[group] = true
+                            o.n = o.n + 1
+                            o.names[#o.names + 1] = group
+                        end
+                    end
+                    break
+                end
+                p = p:match(PARENT)
+            end
+        end
+    end
+    for _, o in pairs(c.owners) do table.sort(o.names) end
+    return c
+end
+
+-- One page's (or selector entry's) mapped groups: { n, names }.
+local function RestOf(folder, page, key)
+    if not (folder and page) then return NO_REST end
+    local oid = page .. PS .. tostring(key)
+    local er = S.entryRest[folder]
+    if er and er[oid] then return er[oid] end
+    return RestMap(folder).owners[oid] or NO_REST
+end
+
+-- A page's mapped groups over all its entries: n, labels.
+local function RestSum(folder, page)
+    local n, labels = 0, {}
+    local function add(o)
+        n = n + o.n
+        for i = 1, #o.names do labels[#labels + 1] = Lf("%1$s (stored, no row)", o.names[i]) end
+    end
+    for _, o in pairs(RestMap(folder).owners) do
+        if o.page == page then add(o) end
+    end
+    for _, o in pairs(S.entryRest[folder] or {}) do
+        if o.page == page then add(o) end
+    end
+    return n, labels
+end
+
+-- A selector whose entries sit in an array (CDM bars, Data Bars: the
+-- variants' entryPath(key)): the raw walk pairs them by index, so their
+-- row-less fields are compared here entry by entry, A's entry against B's
+-- entry with the same key. Each first-level field of the entry that no row
+-- of this entry reads and that differs is one group. The array itself is
+-- left out of RestMap (S.entryRoots). An entry in A only has none.
+local function TableAt(root, path)
+    local t = root
+    for _, seg in ipairs(path) do
+        if type(t) ~= "table" then return nil end
+        t = t[seg]
+    end
+    return t
+end
+
+local function EntryRest(folder, page, key, inB)
+    local PV = EllesmereUI.PageVariants
+    local va = PV and PV(folder, page)
+    if not (va and va.entryPath) or key == nil then return end
+    local pathA = va.entryPath(key)
+    if not pathA then return end
+    local oid = page .. PS .. tostring(key)
+    local er = S.entryRest[folder]
+    if not er then er = {}; S.entryRest[folder] = er end
+    local segs = {}
+    for i = 1, #pathA do segs[i] = tostring(pathA[i]) end
+    local prefix = folder .. FS .. table.concat(segs, PS)
+    local roots = S.entryRoots[folder]
+    if not roots then roots = {}; S.entryRoots[folder] = roots end
+    local rootKey = prefix:match(PARENT)
+    if rootKey and not roots[rootKey] then roots[rootKey] = true; S.restGen = S.restGen + 1 end
+    local o = { page = page, key = key, n = 0, names = {} }
+    er[oid] = o
+    if inB == false then return end
+    local pathB
+    UnderB(function()
+        local vb = PV(folder, page)
+        pathB = vb and vb.entryPath and vb.entryPath(key)
+    end)
+    if va.restore then pcall(va.restore) elseif va.currentKey ~= nil then pcall(va.setter, va.currentKey) end
+    local a = TableAt(LiveProfileOf(folder), pathA)
+    local b = pathB and TableAt(S.copies[folder], pathB)
+    if type(a) ~= "table" or type(b) ~= "table" then return end
+    local read = {}
+    local by = S.coveredBy[folder]
+    local rec = by and by[oid]
+    local cut = #prefix + 2
+    for fkey in pairs(rec and rec.keys or {}) do
+        if fkey:sub(1, #prefix + 1) == prefix .. PS then
+            local seg = fkey:sub(cut):match("^([^" .. PS .. "]+)")
+            if seg then read[seg] = true end
+        end
+    end
+    local seen = {}
+    for pass = 1, 2 do
+        for k in pairs(pass == 1 and a or b) do
+            local ks = tostring(k)
+            if not seen[ks] and not read[ks] and not (type(k) == "string" and k:sub(1, 1) == "_") then
+                seen[ks] = true
+                local out = {}
+                RawWalk({ v = a[k] }, { v = b[k] }, folder, nil, out, 0)
+                if next(out) then
+                    o.n = o.n + 1
+                    o.names[#o.names + 1] = ks
+                end
+            end
+        end
+    end
+    table.sort(o.names)
 end
 
 -------------------------------------------------------------------------------
@@ -1339,7 +1533,8 @@ local function MenuNote(folder, page, key)
     local e = r and r.variants and r.variants[key]
     if not e then return nil end
     if e.onlyA then return Lf("only in %1$s", ShortName(S.aName)) end
-    if e.n > 0 then return tostring(e.n) end
+    local n = e.n + RestOf(folder, page, key).n
+    if n > 0 then return tostring(n) end
     return nil
 end
 
@@ -1357,11 +1552,102 @@ local menuButtons = setmetatable({}, { __mode = "k" })
 -- all: End (every menu, an open one closes); otherwise an open menu is left
 -- as it is and shows the new state at its next open.
 local function InvalidateMenus(all)
-    for btn in pairs(menuButtons) do
-        local open = btn._ddMenu and btn._ddMenu:IsShown()
-        if btn._compareMenuOpen then open = btn._compareMenuOpen() end
-        if btn._invalidateMenu and (all or not open) then pcall(btn._invalidateMenu) end
+    for btn, info in pairs(menuButtons) do
+        if btn._cmpSel == info then
+            local open = btn._ddMenu and btn._ddMenu:IsShown()
+            if btn._compareMenuOpen then open = btn._compareMenuOpen() end
+            if btn._invalidateMenu and (all or not open) then pcall(btn._invalidateMenu) end
+        end
     end
+end
+
+-- A selector page's entries for the badge card and the sidebar tooltip:
+-- { text, n (rows + lists; nil: not counted yet), only = profile name }.
+local function SelectorEntries(folder, page)
+    local r = S.rows[folder] and S.rows[folder][page]
+    if not (r and r.variants) then return nil end
+    local PV = EllesmereUI.PageVariants
+    local v = PV and PV(folder, page)
+    if not (v and v.keys) then return nil end
+    local out = {}
+    for _, k in ipairs(v.keys) do
+        local text
+        if v.label then text = v.label(k) else text = tostring(k) end
+        if text then   -- nil: an entry the menu never lists
+            local e = r.variants[k]
+            if e and e.onlyA then
+                out[#out + 1] = { text = text, n = 1, only = S.aName }
+            elseif e then
+                out[#out + 1] = { text = text, n = e.n + RestOf(folder, page, k).n }
+            else
+                out[#out + 1] = { text = text }
+            end
+        end
+    end
+    for _, e in ipairs(r.onlyB or {}) do out[#out + 1] = { text = e.text, n = 1, only = S.bName } end
+    return out
+end
+
+-- The selector's badge: a count of differing entries at the dropdown
+-- button's top right corner, motion only; its card lists them (entry | rows
+-- | only in). On a pooled button it rides on the button as the row marks do.
+local function SelectorBadge(btn)
+    local b = btn._euiCmpSel
+    if b then
+        if b._stale then b._stale = nil; b:SetFrameLevel(btn:GetFrameLevel() + 6) end
+        return b
+    end
+    b = EllesmereUI.MakeCountPill(btn, 16, 10, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.02, 0.06, 0.06, 1 })
+    b:SetPoint("CENTER", btn, "TOPRIGHT", -2, -1)
+    b:SetFrameLevel(btn:GetFrameLevel() + 6)
+    b:SetScript("OnEnter", function()
+        b:SetFill(CMP_R, CMP_G, CMP_B, 1)
+        if b._rows then ShowCard(b, b._title, b._rows, { L("Entry"), L("Rows"), L("Only in") }) end
+    end)
+    b:SetScript("OnLeave", function()
+        b:SetFill(CMP_R, CMP_G, CMP_B, 0.9)
+        HideCard()
+    end)
+    b:SetMouseClickEnabled(false)
+    btn._euiCmpSel = b
+    local Pool = EllesmereUI._Pool
+    if Pool and Pool.Gen and Pool.Gen(btn) then
+        Pool.Attach(btn, b, "_euiCmpSel", function(h) h._stale = true; h._rows = nil end)
+    end
+    return b
+end
+
+-- Every tracked selector still dressed as one (btn._cmpSel, a Lua key the
+-- options pool clears when the button is dressed for something else).
+local function UpdateSelectorBadges()
+    for btn, info in pairs(menuButtons) do
+        if btn._cmpSel == info then
+            local entries = S.active and S.passDone and SelectorEntries(info.folder, info.page)
+            local n, rows = 0, {}
+            for _, e in ipairs(entries or {}) do
+                if e.n == nil or e.n > 0 then
+                    if e.n then n = n + 1 end
+                    local cnt = e.n and (e.only and "-" or tostring(e.n)) or L("not counted yet")
+                    rows[#rows + 1] = { part = e.text, a = cnt, b = e.only or "" }
+                end
+            end
+            if n > 0 then
+                local b = SelectorBadge(btn)
+                b:SetCount(tostring(n))
+                b._rows, b._title = rows, Lf("%1$d entries differ", n)
+                b:Show()
+            elseif btn._euiCmpSel then
+                btn._euiCmpSel:Hide()
+                btn._euiCmpSel._rows = nil
+            end
+        end
+    end
+end
+
+local function Track(btn, folder, page)
+    local info = { folder = folder, page = page }
+    btn._cmpSel = info
+    menuButtons[btn] = info
 end
 
 -- A BuildDropdownControl selector: options for the menu, tracked.
@@ -1370,11 +1656,15 @@ function EllesmereUI.CompareSelectorMenu(ddBtn, folder, page)
         notePill = function(key) return MenuNote(folder, page, key) end,
         extraItems = function() return MenuExtras(folder, page) end,
     }
-    menuButtons[ddBtn] = true
+    Track(ddBtn, folder, page)
+    UpdateSelectorBadges()
 end
 -- A module's own menu: btn._invalidateMenu closes it (it is built on every
 -- open), btn._compareMenuOpen tells whether it is open.
-function EllesmereUI.CompareTrackMenu(btn) menuButtons[btn] = true end
+function EllesmereUI.CompareTrackMenu(btn, folder, page)
+    Track(btn, folder, page)
+    UpdateSelectorBadges()
+end
 EllesmereUI.CompareMenuNote = MenuNote
 EllesmereUI.CompareMenuExtras = MenuExtras
 
@@ -1388,7 +1678,8 @@ local function OnPassPage(token, folder, page, key, cfgs, entry)
     end
     cfgs = cfgs or {}
     local n, labels, onlyA = CountRows(cfgs, folder, page)
-    CoverReads(cfgs)
+    CoverReads(cfgs, folder, page, key)
+    EntryRest(folder, page, key, not onlyA)
     if key == nil then
         local pages = S.rows[folder]
         if not pages then pages = {}; S.rows[folder] = pages end
@@ -1415,20 +1706,6 @@ local function PositionCount(folder)
     return n
 end
 
--- Stored differences of a module that no walked row reads (positions have
--- their own line).
-local function OthersCount(folder)
-    local raw, set, pos = S.raw[folder], S.covered[folder], POSITION_KEYS[folder]
-    if not raw then return 0 end
-    local n = 0
-    local topPat = "^[^" .. FS .. "]+" .. FS .. "([^" .. PS .. "]+)"
-    for fkey in pairs(raw) do
-        local top = fkey:match(topPat)
-        if not (set and set[fkey]) and not (pos and top and pos[top]) then n = n + 1 end
-    end
-    return n
-end
-
 -- Sidebar and tab counts (EllesmereUI_Panel.lua): rows per module and page,
 -- their names for the tooltips, and the lines rows cannot show (positions,
 -- Unlock Mode anchors). Nothing until the first pass has finished.
@@ -1443,13 +1720,35 @@ local function PushCounts(clear)
     for folder, pages in pairs(S.rows) do
         local n, pn, pl = 0, {}, {}
         for page, r in pairs(pages) do
-            if r.n and r.n > 0 then
-                n = n + r.n
-                pn[page], pl[page] = r.n, r.labels
+            local rn, rl = RestSum(folder, page)
+            local total = (r.n or 0) + rn
+            if total > 0 then
+                n = n + total
+                local labels = {}
+                for i = 1, #(r.labels or {}) do labels[#labels + 1] = r.labels[i] end
+                for i = 1, #rl do labels[#labels + 1] = rl[i] end
+                pn[page], pl[page] = total, labels
             end
         end
         counts[folder] = n
         details[folder] = { pages = pn, labels = pl }
+    end
+    -- Per selector entry (the sidebar tooltip lists them under the tabs).
+    for folder, pages in pairs(S.rows) do
+        for page, r in pairs(pages) do
+            if r.variants then
+                local parts = SelectorEntries(folder, page)
+                local line = {}
+                for _, e in ipairs(parts or {}) do
+                    if e.n and e.n > 0 then line[#line + 1] = e.text .. ": " .. e.n end
+                end
+                if #line > 0 then
+                    local d = details[folder]
+                    d.extra = d.extra or {}
+                    d.extra[#d.extra + 1] = L(page) .. " - " .. table.concat(line, ", ")
+                end
+            end
+        end
     end
     -- Selector entries of a cached page that could not be built hidden.
     for folder, pages in pairs(S.rows) do
@@ -1462,17 +1761,6 @@ local function PushCounts(clear)
             end
         end
     end
-    for folder in pairs(S.raw) do
-        if not ROOT_MODULES[folder] then
-            local o = OthersCount(folder)
-            if o > 0 then
-                local d = details[folder] or { pages = {}, labels = {} }
-                details[folder] = d
-                d.others, d.plus = o, true
-                counts[folder] = counts[folder] or 0
-            end
-        end
-    end
     for folder in pairs(POSITION_KEYS) do
         local m = PositionCount(folder)
         if m > 0 then
@@ -1480,7 +1768,6 @@ local function PushCounts(clear)
             details[folder] = d
             d.extra = d.extra or {}
             d.extra[#d.extra + 1] = Lf("Positions differ for %1$d frames (Unlock Mode).", m)
-            d.plus = true
             counts[folder] = counts[folder] or 0
         end
     end
@@ -1493,6 +1780,7 @@ local function PushCounts(clear)
                 or Lf("%1$d Unlock Mode layout differences.", gN) } }
     end
     fn(counts, details)
+    UpdateSelectorBadges()
 end
 
 -- Rows that differ in the shown module outside the shown page.
@@ -1501,7 +1789,7 @@ local function ModuleRest(module, page)
     if not (S.passDone and pages) then return nil end
     local n = 0
     for p, r in pairs(pages) do
-        if p ~= page and r.n then n = n + r.n end
+        if p ~= page then n = n + (r.n or 0) + RestSum(module, p) end
     end
     return n
 end
@@ -1611,7 +1899,8 @@ local function Walk()
     S.onlyInA = inB == false
     -- Appearance rows also read profile-root data, which the swap reaches but
     -- the trace cannot see: no "not compared" count there.
-    local info = (not ROOT_MODULES[module]) and SlotInfo(slots) or nil
+    local info = (not ROOT_MODULES[module]) and SlotInfo(slots, module, page, selKey) or nil
+    if selKey ~= nil then EntryRest(module, page, selKey, inB) end
     local noReads = info and info.noReads
 
     local pageN, grayN, labels = 0, 0, {}
@@ -1633,6 +1922,8 @@ local function Walk()
     -- An entry in A only: no marks, it counts as one row (the strip says so).
     if S.onlyInA then pageN, labels = OnlyInA() end
     S.pageCount = pageN
+    -- Lists without a row mapped to this entry (RestMap): named on the strip.
+    local rest = (S.passDone and not S.onlyInA) and RestOf(module, page, selKey) or NO_REST
     -- The page on screen replaces its pass count; on a selector page the
     -- selected entry's count, and the page sum follows.
     if S.passDone and module and page then
@@ -1653,7 +1944,7 @@ local function Walk()
             EllesmereUI.SetInlineRowFilter(S.onlyDiff and RowShowsDiff or nil)
         end
     end
-    UpdateBanner(false, pageN, ModuleRest(module, page), grayN)
+    UpdateBanner(false, pageN + rest.n, ModuleRest(module, page), grayN, rest.names)
 end
 
 local function WalkNow()
@@ -1816,12 +2107,14 @@ End = function(keep)
     if S.cancelPass then S.cancelPass(); S.cancelPass = nil end
     S.passDone, S.filterPending = false, false
     wipe(S.rows); wipe(S.passDirty); wipe(passQueue); wipe(S.covered)
+    wipe(S.coveredBy); wipe(S.restCache); wipe(S.entryRest); wipe(S.entryRoots)
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
     S.aRoot, S.bRoot, S.bGid, S.root = nil, nil, nil, nil
     coveredCache = nil
     for region in pairs(marked) do HideMark(region) end
     if previewHint then previewHint:Hide() end
     InvalidateMenus(true)
+    UpdateSelectorBadges()
     -- A restart keeps the strip in place (no layout jump) until Start shows it.
     if not keep then
         if banner then

@@ -776,7 +776,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Compare Profiles closes the menu when its notes go stale (rows are applied on every open).
         ddBtn._invalidateMenu = function() if _edbMenus.bar then _edbMenus.bar:Hide() end end
         ddBtn._compareMenuOpen = function() return _edbMenus.bar ~= nil and _edbMenus.bar:IsShown() end
-        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn) end
+        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn, "EllesmereUIDataBars", PAGE_DATABARS) end
 
         -- "+ New Bar" (toggles the template card strip)
         local newBtn = CreateFrame("Button", nil, hdr)
@@ -4191,6 +4191,12 @@ initFrame:SetScript("OnEvent", function(self)
                 label = function(id)
                     local b = ns.GetBar(id)
                     return b and tostring(b.name or id) or nil
+                end,
+                -- Where the bar's table sits in the profile (bars are an array).
+                entryPath = function(id)
+                    for i, b in ipairs(bars) do
+                        if b.id == id then return { "bars", i } end
+                    end
                 end,
             }
         end,

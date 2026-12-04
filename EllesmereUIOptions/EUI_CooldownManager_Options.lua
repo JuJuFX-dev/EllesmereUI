@@ -2409,6 +2409,12 @@ initFrame:SetScript("OnEvent", function(self)
                         end
                     end
                 end or nil,
+                -- Where the bar's table sits in the profile (bars are an array).
+                entryPath = allInstances and function(key)
+                    for i, b in ipairs(bars) do
+                        if b.key == key then return { "cdmBars", "bars", i } end
+                    end
+                end or nil,
             }
         end,
         onPageCacheRestore = function(pageName)
