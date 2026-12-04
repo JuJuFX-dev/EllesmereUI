@@ -2815,7 +2815,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         -- Compare Profiles (EUI_Profiles_Compare.lua): picks the other profile,
         -- then marks differing rows on the real pages. Fourth, so actionCards[3]
         -- stays the Backups card.
-        { icon = MEDIA .. "icons\\filter.png",
+        { icon = MEDIA .. "icons\\eui-compare.png",
           title = EllesmereUI.L("Compare Profiles"), desc = EllesmereUI.L("See where two profiles differ."),
           onClick = function()
               local PC = ns._profileCompare
