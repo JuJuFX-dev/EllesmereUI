@@ -1236,7 +1236,7 @@ end
 -- Visible slots with a capture cfg, in walk order; every other visible frame
 -- loses a stale marker on the way (pooled regions change use).
 local function CollectSlots(frame, out, forceOff)
-    local cfg = frame._captureCfg
+    local cfg = frame._captureCfg or frame._cmpCfg
     if cfg and not cfg.noCapture and not forceOff then
         out[#out + 1] = frame
     elseif frame._euiCmpMark then
@@ -1279,6 +1279,14 @@ local function RowTitle(cfg)
     return L(cfg.text or (accs[1] and accs[1].text) or "Setting")
 end
 
+-- acc.cmpGone(v): the value shows nothing (a Nameplates text position set
+-- to Remove), so it counts as missing like nil.
+local function GoneIn(acc, v)
+    if v == nil or not acc.cmpGone then return false end
+    local ok, gone = pcall(acc.cmpGone, v)
+    return ok and gone == true
+end
+
 -- The settings of one row that differ ({ part, a, b } in accessor order), or nil.
 local function RowDiffs(cfg, aRow, bRow)
     local accs = Accessors(cfg)
@@ -1290,11 +1298,12 @@ local function RowDiffs(cfg, aRow, bRow)
             -- colour values also hand the card their rgb (its swatch)
             local ta, ar, ag, ab = ChipText(acc, aRow[j])
             local tb, br, bg, bb = ChipText(acc, bRow[j])
+            local av, bv = aRow[j][1], bRow[j][1]
             diffs[#diffs + 1] = {
                 part = L(acc.text or cfg.text or "Value"),
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
                 b = tb or "?", bR = br, bG = bg, bB = bb,
-                bGone = bRow[j][1] == nil and aRow[j][1] ~= nil,
+                bGone = (bv == nil and av ~= nil) or (GoneIn(acc, bv) and not GoneIn(acc, av)),
             }
         end
     end
@@ -1331,7 +1340,7 @@ local function CountRows(cfgs, folder, page)
 end
 
 local function CollectCfgs(frame, out)
-    local cfg = frame._captureCfg
+    local cfg = frame._captureCfg or frame._cmpCfg
     if cfg and not cfg.noCapture then out[#out + 1] = cfg end
     local kids = { frame:GetChildren() }
     for i = 1, #kids do
@@ -1812,7 +1821,7 @@ local function Walk()
     end
 
     local cfgs = {}
-    for i = 1, #slots do cfgs[i] = slots[i]._captureCfg end
+    for i = 1, #slots do cfgs[i] = slots[i]._captureCfg or slots[i]._cmpCfg end
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local aVals = ReadCfgs(cfgs)
     local bVals

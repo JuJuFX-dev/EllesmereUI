@@ -2776,6 +2776,8 @@ local function BuildDisplayLayout(parent, y, ctx)
         return { type="dropdown", text=s.label, undoDeep=true, undoCogShallow=true, values=values, order=textElementOrder,
           getValue=get,
           setValue=function(v) TextSlotSetValue(s.key, v) end,
+          -- Compare Profiles: a position that shows nothing in the other profile
+          cmpGone = function(v) return not KNOWN[v] end,
           disabledValues = (s.key == "textSlotLeft" or s.key == "textSlotRight") and COMBO_VS_CENTER_NAME or nil }
     end
     local addOpen   -- the Add Text Slot menu's toggle, once its row is built
@@ -2805,6 +2807,18 @@ local function BuildDisplayLayout(parent, y, ctx)
         textFirstRow = textFirstRow or row
         local rgn = row[side]
         if c == addCfg then
+            -- Compare Profiles (never Spec Overrides): the positions this
+            -- profile leaves free; the other profile's texts there mark this row.
+            local accs = {}
+            for i = 1, #ns.NPO_TEXT_SLOTS do
+                local s = ns.NPO_TEXT_SLOTS[i]
+                if not IsAssigned(s.key) then
+                    accs[#accs + 1] = { type = "dropdown", text = s.label, values = textElementValues,
+                        order = textElementOrder,
+                        getValue = function() local v = DBVal(s.key); return KNOWN[v] and v or nil end }
+                end
+            end
+            rgn._cmpCfg = #accs > 0 and { type = "multi", text = "Core Text Positions", accessors = accs } or nil
             if not EllesmereUI._prebuilding then
                 addFrame = rgn._control
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width = 220, order = POS_ORDER,
