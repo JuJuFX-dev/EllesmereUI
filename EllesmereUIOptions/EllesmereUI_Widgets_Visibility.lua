@@ -706,16 +706,7 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
     -- before the merge.
     leftRgn._captureCfg = {
         type = "dropdown", text = opts.label or "Visibility",
-        getValue = function()
-            local s = opts.getStore()
-            if not s then return "always" end
-            -- Both are read on purpose, and unconditionally: the gold walk traces what a
-            -- getter READS, so a row whose override lives in either key has to touch both
-            -- or it never marks itself as overridden. The override wins as the value,
-            -- being the effective one this is meant to report.
-            local ov, base = s.visibilityOverride, s[legacyKey]
-            return ov or base or "always"
-        end,
+        getValue = EllesmereUI._VisCaptureGetter(opts),
         setValue = function(v)
             local s = opts.getStore()
             if not s then return end
@@ -758,6 +749,21 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
 
 end
 
+-- The visibility slot's capture getter: the effective scalar mode.
+function EllesmereUI._VisCaptureGetter(opts)
+    local legacyKey = opts.legacyKey or "visibility"
+    return function()
+        local s = opts.getStore()
+        if not s then return "always" end
+        -- Both are read on purpose, and unconditionally: the gold walk traces what a
+        -- getter READS, so a row whose override lives in either key has to touch both
+        -- or it never marks itself as overridden. The override wins as the value,
+        -- being the effective one this is meant to report.
+        local ov, base = s.visibilityOverride, s[legacyKey]
+        return ov or base or "always"
+    end
+end
+
 function EllesmereUI.BuildVisibilityRow(W, parent, y, opts, rightCfg)
     -- The placeholder slot the checklist replaces; W:DualRow only knows plain widgets.
     local function Slot(o)
@@ -788,7 +794,20 @@ function EllesmereUI.BuildVisibilityRow(W, parent, y, opts, rightCfg)
 
     -- Search pre-build: the row is an absorber, so the chrome below would throw. The
     -- row's labels were already indexed by the factory stubs; nothing here registers.
-    if EllesmereUI._prebuilding then return row, h end
+    -- Compare Profiles' row pass reads the real getter in place of the placeholder
+    -- (it never writes, so no setter is needed there).
+    if EllesmereUI._prebuilding then
+        local cap = EllesmereUI._PrebuildCapture
+        if cap then
+            local function Real(o)
+                return { type = "dropdown", text = o.label or "Visibility",
+                         getValue = EllesmereUI._VisCaptureGetter(o), setValue = function() end }
+            end
+            cap(leftCfg and row._rightRegion or row._leftRegion, Real(opts), true)
+            if rightVis and not leftCfg then cap(row._rightRegion, Real(rightVis), true) end
+        end
+        return row, h
+    end
 
     EllesmereUI.AttachVisibilityChecklist(leftCfg and row._rightRegion or row._leftRegion, opts)
     if rightVis and not leftCfg then

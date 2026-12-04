@@ -582,7 +582,33 @@ end
 local function BuildInlineCog(rgn, opts)
     -- No-op until the optional EllesmereUI_GlobalSearch.lua defines it.
     local searchKey = EllesmereUI._RegisterCogSearch and EllesmereUI._RegisterCogSearch(rgn, opts)
-    if EllesmereUI._prebuilding then return end
+    if EllesmereUI._prebuilding then
+        -- Compare Profiles' row pass: the rows BuildCogPopup's capture adds to
+        -- captureRegion (EllesmereUI_Widgets_CogPopup.lua, same row rules).
+        local cap = EllesmereUI._PrebuildCapture
+        if cap and opts.captureRegion then
+            local rows = opts.rows
+            if opts.sections then
+                rows = {}
+                for _, sec in ipairs(opts.sections) do
+                    for _, row in ipairs(sec.rows) do rows[#rows + 1] = row end
+                end
+            end
+            local function Capture(row)
+                cap(opts.captureRegion, { type = row.type, text = row.label, getValue = row.get, setValue = row.set,
+                    min = row.min, max = row.max, step = row.step, values = row.values, order = row.order })
+            end
+            for _, row in ipairs(rows or {}) do
+                if row.captureRows and not row.noCapture then
+                    for _, cr in ipairs(row.captureRows) do Capture(cr) end
+                elseif row.get and row.set and not row.noCapture and row.type ~= "button"
+                   and row.type ~= "reorder" and row.type ~= "reordercheck" then
+                    Capture(row)
+                end
+            end
+        end
+        return
+    end
     -- A disabled cog with no tooltip of its own explains itself with its host control's requirement.
     local tipSrc = (opts.disabled and not opts.disabledTooltip) and rgn._cfg or opts
     if opts.disabled and not (tipSrc and tipSrc.disabledTooltip) and EllesmereUI.IsDevModeActive() then
@@ -1226,7 +1252,21 @@ EllesmereUI.INLINE_SWATCH_SIZE = 21
 local function BuildInlineSwatches(region, swatches, opts)
     EllesmereUI._RegisterGradientSearch(region, swatches)
     -- Hidden search pre-build: swatches index nothing more and the pre-built page is never shown, so none are built (its regions are stand-ins with no frame to build on).
-    if EllesmereUI._prebuilding then return end
+    if EllesmereUI._prebuilding then
+        -- Compare Profiles' row pass: the settings the swatches would add to the slot, in build order (no-op otherwise).
+        local cap = EllesmereUI._PrebuildCapture
+        if cap then
+            for i = #swatches, 1, -1 do
+                local sc = swatches[i]
+                if sc.gradientPicker and EllesmereUI._GradientCaptureAccessors then
+                    for _, acc in ipairs(EllesmereUI._GradientCaptureAccessors(sc)) do cap(region, acc) end
+                elseif sc.getValue and sc.setValue then
+                    cap(region, { type = "colorpicker", hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue })
+                end
+            end
+        end
+        return
+    end
     opts = opts or {}
     local level = region:GetFrameLevel() + 3
     local anchorTo = region._lastInline or region._control
