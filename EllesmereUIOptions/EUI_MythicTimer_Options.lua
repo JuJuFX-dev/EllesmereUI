@@ -1343,6 +1343,14 @@ initFrame:SetScript("OnEvent", function(self)
         if ns.TFB_Refresh then ns.TFB_Refresh() end
         PvRepaint(tfbPv)
     end
+    -- Compare Profiles' peek repaints the shown header sample under the other
+    -- profile, never the runtime bars (each repaint skips a hidden header).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIMythicTimer = function()
+        PvRepaint(tsbPv)
+        PvRepaint(tfbPv)
+        if ns._KT_PreviewRepaint then ns._KT_PreviewRepaint() end
+    end
 
     -- Where to Show labels, keyed by the content keys of ns.MTWhere: one
     -- table for every Where to Show list of the module (Targeted Spell Bars,

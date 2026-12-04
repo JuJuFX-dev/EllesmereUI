@@ -1735,6 +1735,18 @@ initFrame:SetScript("OnEvent", function(self)
         return ...
     end
 
+    -- Compare Profiles' peek repaints the previews under the other profile:
+    -- the Debuff Manager's panel replica, and a shown raid or party preview
+    -- (overlay or real), which only repaints, never starts (both refuse combat).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIRaidFrames = function()
+        if EllesmereUI:GetActivePage() == PAGE_DM then
+            if ns.DMP_RefreshPreview then ns.DMP_RefreshPreview() end
+        elseif (ns._raidPvActive or ns._partyPvActive) and ns.PvRefresh then
+            ns.PvRefresh()
+        end
+    end
+
     EllesmereUI:RegisterModule("EllesmereUIRaidFrames", {
         title       = "Raid & Party Frames",
         description = "Configure raid and party frame appearance and behavior.",

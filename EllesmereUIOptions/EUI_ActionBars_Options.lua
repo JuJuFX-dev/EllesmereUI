@@ -297,6 +297,18 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
     end
+    -- Compare Profiles' peek repaints the header preview under the other
+    -- profile, with the header height (XP Bar: its own repaint, XPBarPage).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIActionBars = function()
+        local page = EllesmereUI:GetActivePage()
+        if page == PAGE_DISPLAY then
+            UpdatePreviewAndResize()
+        elseif page == PAGE_XPBAR then
+            local repaint = ns._dataBarPreview and ns._dataBarPreview.XPBar
+            if repaint then repaint() end
+        end
+    end
 
     EllesmereUI:RegisterOnShow(UpdatePreview)
 

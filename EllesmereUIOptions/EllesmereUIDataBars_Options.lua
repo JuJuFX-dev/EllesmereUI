@@ -4158,6 +4158,14 @@ initFrame:SetScript("OnEvent", function(self)
         _edbStripRelayout()
     end
 
+    -- Compare Profiles' peek builds the header strip again under the other
+    -- profile: its segments come from the build, as for a header-only change.
+    -- The build tracks its selector again (CompareTrackMenu).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIDataBars = function()
+        if EllesmereUI:GetActivePage() == PAGE_DATABARS then HeaderOnly() end
+    end
+
     ---------------------------------------------------------------------------
     --  Module registration
     ---------------------------------------------------------------------------

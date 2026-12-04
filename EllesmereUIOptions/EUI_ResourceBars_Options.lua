@@ -5870,6 +5870,22 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
+    -- Compare Profiles' peek repaints the open page's header preview under
+    -- the other profile (the Display preview sizes the header itself).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIResourceBars = function()
+        local page, env = EllesmereUI:GetActivePage(), ns._ERB_OptEnv
+        if page == PAGE_DISPLAY then
+            UpdatePreviewHeader()
+        elseif page == PAGE_CASTBAR then
+            UpdateCastBarPreview()
+        elseif page == PAGE_GCD and env and env.UpdateGCDPreview then
+            env.UpdateGCDPreview()
+        elseif page == PAGE_TOTEM and env and env.UpdateTotemPreview then
+            env.UpdateTotemPreview()
+        end
+    end
+
     -- Register the module
     EllesmereUI:RegisterModule("EllesmereUIResourceBars", {
         title       = "Resource Bars",

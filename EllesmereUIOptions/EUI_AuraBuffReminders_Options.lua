@@ -409,6 +409,12 @@ initFrame:SetScript("OnEvent", function(self)
         if FOREVER then return end  -- no preview header on WoW Forever
         EllesmereUI:SetContentHeader(_previewHeaderBuilder)
     end
+    -- Compare Profiles' peek builds the preview header again under the other
+    -- profile: which reminders show is decided by the build, as the setters'.
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIAuraBuffReminders = function()
+        if EllesmereUI:GetActivePage() == PAGE_REMINDERS then RebuildPreviewHeader() end
+    end
 
     --- Lightweight relayout: reposition existing preview icons without
     --- tearing down and rebuilding the header (avoids scroll jumps).

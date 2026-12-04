@@ -747,6 +747,13 @@ initFrame:SetScript("OnEvent", function(self)
         return y
     end
 
+    -- Compare Profiles' peek repaints the own-listing header preview under
+    -- the other profile (it skips itself while hidden, sizes the header).
+    EUI._comparePreview = EUI._comparePreview or {}
+    EUI._comparePreview[ADDON_NAME] = function()
+        if ns.OwnListPreviewPaint then ns.OwnListPreviewPaint() end
+    end
+
     EUI:RegisterModule(ADDON_NAME, {
         title       = "Group Finder",
         description = EUI.IS_FOREVER and "Group list and search filters in the Looking For Group window."

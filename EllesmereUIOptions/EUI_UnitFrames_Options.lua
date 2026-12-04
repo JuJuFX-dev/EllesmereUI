@@ -1273,6 +1273,8 @@ initFrame:SetScript("OnEvent", function(self)
         for k, pv in pairs(allPreviews) do
             if pv and pv._pvUnit == k and pv.Update then pv:Update() end
         end
+        -- The Player Aura Bars page's preview box (it skips a box that left).
+        if ns.PAB_RepaintPreview then ns.PAB_RepaintPreview() end
     end
 
     local function ReloadAndUpdate()

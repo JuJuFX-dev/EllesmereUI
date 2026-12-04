@@ -5513,6 +5513,15 @@ initFrame:SetScript("OnEvent", function(self)
         if ns.EDR_RepaintSample then ns.EDR_RepaintSample() end
     end
     EllesmereUI:RegisterOnShow(CatchUpPreviews)
+    -- Compare Profiles' peek repaints the Skyriding sample under the other
+    -- profile. The tooltip, popup and chat bubble samples read settings the
+    -- peek does not swap (account root, profile record), so they keep A.
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIBlizzardSkin = function()
+        if ns.EDR_RepaintSample then ns.EDR_RepaintSample() end
+    end
+    EllesmereUI._comparePreviewPages = EllesmereUI._comparePreviewPages or {}
+    EllesmereUI._comparePreviewPages.EllesmereUIBlizzardSkin = { [PAGE_DRAGONRIDING] = true }
     EllesmereUI:RegisterOnCollapse(function(on)
         if not on then CatchUpPreviews() end
     end)

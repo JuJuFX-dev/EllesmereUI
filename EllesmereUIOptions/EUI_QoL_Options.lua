@@ -2575,6 +2575,13 @@ initFrame:SetScript("OnEvent", function(self)
     for _, term in ipairs({ "loot", "loot roll", "roll", "need", "greed", "item level", "item quality", "timer", "bop", "boe", "pass", "winner", "roll count" }) do
         searchTerms[#searchTerms + 1] = term
     end
+    -- Compare Profiles' peek repaints the Loot Rolls header sample under the
+    -- other profile (it skips itself while hidden). Never the on-screen samples.
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIQoL = function()
+        local lr = EllesmereUI._LootRolls
+        if lr and lr.RefreshPreview then lr.RefreshPreview() end
+    end
     EllesmereUI:RegisterModule("EllesmereUIQoL", {
         title       = "Quality of Life",
         description = "Quality of life features and custom cursor.",
