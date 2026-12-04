@@ -963,8 +963,10 @@ end
 --- root (optional): another profile's root table (Compare Profiles): its own
 --- spec and conditional stores are read instead of the active profile's, gid
 --- names its applied conditional group (nil = none), and no source names are
---- returned. Without root the result is unchanged.
-function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid)
+--- returned. defaultView (with root): what Default Editing Mode shows instead
+--- (WriteDefaultValues): every spec entry's default, the conditional only on
+--- fkeys the spec store does not track. Without root the result is unchanged.
+function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid, defaultView)
     if not folder then return nil end
     local specID = CurrentSpecID()
     local out, specSrc, condSrc
@@ -984,9 +986,10 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid)
             return m ~= nil and m[fkey] ~= nil
         end
     end
-    if store and specID then
+    local dv = root and defaultView
+    if store and (specID or dv) then
         for _, entry in ipairs(store) do
-            local m = entry.values[specID] or entry.values.default
+            local m = (not dv and entry.values[specID]) or entry.values.default
             for fkey, def in pairs(entry.values.default) do
                 if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey)
                    and SplitFKey(fkey) == folder then
@@ -1025,7 +1028,7 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid)
                     local tracked = owning(fkey)
                     if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey)
                        and SplitFKey(fkey) == folder
-                       and (not tracked or (map and map[fkey] ~= nil
+                       and (not tracked or (not dv and map and map[fkey] ~= nil
                            and not holds(fkey, specID))) then
                         local v = def
                         local fromCond = false

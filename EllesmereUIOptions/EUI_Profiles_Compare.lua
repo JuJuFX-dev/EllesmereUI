@@ -49,6 +49,7 @@ local S = {
     rawN = {},           -- folder -> count
     dirty = {},          -- folder -> true: raw diff to recompute
     bGid = nil,          -- B's conditional group that would apply now
+    view = false,        -- A was in Default Editing Mode at the start: B is read the same way
     root = nil,          -- B's profile-root data swapped in by UnderB (BuildRootCopies)
     peeking = false,
     swapped = nil,       -- db -> real profile while UnderB runs
@@ -231,7 +232,7 @@ local function ApplyOverrides(folder)
     local Peek = EllesmereUI.SpecOverrides_PeekEffectiveValues
     local copy = S.copies[folder]
     if not (Peek and copy and S.bRoot) then return end
-    local ok, map = pcall(Peek, folder, S.bRoot, S.bGid)
+    local ok, map = pcall(Peek, folder, S.bRoot, S.bGid, S.view)
     if not ok or type(map) ~= "table" then return end
     local NIL = EllesmereUI.SPECOV_NIL
     local prefix = folder .. FS
@@ -800,6 +801,11 @@ end
 
 -- B's copies hold B's overrides for the spec and conditional of the start:
 -- a spec change or a conditional flip builds them again.
+local function ViewActive()
+    return EllesmereUI.SpecOverrides_ViewActive
+        and EllesmereUI.SpecOverrides_ViewActive() or false
+end
+
 local restartQueued = false
 local function RequestRestart()
     if not S.active or restartQueued then return end
@@ -841,6 +847,9 @@ local function Walk()
     end
     -- Every walk: rows the sidebar built anew since the last push get theirs.
     PushCounts()
+    -- Entering or leaving Default Editing Mode changes what A shows: B is
+    -- resolved again for the new view.
+    if ViewActive() ~= S.view then RequestRestart() end
 
     local excluded = IsExcludedPage()
     local slots = {}
@@ -1046,6 +1055,8 @@ Start = function(bName)
     EllesmereUI.RunBudgeted(build, 8, function()
         if token ~= S.token then return end
         S.bGid = ResolveBGid()
+        S.view = EllesmereUI.SpecOverrides_ViewActive
+            and EllesmereUI.SpecOverrides_ViewActive() or false
         BuildRootCopies()
         EllesmereUI.RunBudgeted(finish, 8, function()
             if token ~= S.token then return end
