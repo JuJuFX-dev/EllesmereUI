@@ -1794,6 +1794,9 @@ initFrame:SetScript("OnEvent", function(self)
             optState._cdmPreview:Update()
         end
     end
+    -- Compare Profiles' peek repaints the header preview under the other profile.
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUICooldownManager = UpdateCDMPreview
 
     local function UpdateCDMPreviewAndResize()
         UpdateCDMPreview()

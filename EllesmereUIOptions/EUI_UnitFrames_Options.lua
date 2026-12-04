@@ -1266,6 +1266,14 @@ initFrame:SetScript("OnEvent", function(self)
         -- Sync in-game boss preview fake debuffs with live edits (location, simple display, size).
         if ns.RefreshBossPreviewDebuffs then ns.RefreshBossPreviewDebuffs() end
     end
+    -- Compare Profiles' peek repaints the panel previews under the other
+    -- profile (never the in-game boss preview).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIUnitFrames = function()
+        for k, pv in pairs(allPreviews) do
+            if pv and pv._pvUnit == k and pv.Update then pv:Update() end
+        end
+    end
 
     local function ReloadAndUpdate()
         -- Resolve at call time: ns.ReloadFrames is wrapped after this file's setup

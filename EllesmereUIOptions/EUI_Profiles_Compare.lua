@@ -863,10 +863,13 @@ local function RowShowsDiff(member)
     return false
 end
 
--- Modules whose content-header preview re-reads through the widget refresh
--- list, so a peek shows B there too. Empty until checked in game per module:
--- the hint never claims B for a preview that keeps A.
-local PEEK_PREVIEW = {}
+-- Modules whose options file registers a panel preview repaint
+-- (EllesmereUI._comparePreview[folder]): a peek shows B there too. The hint
+-- never claims B for a preview that keeps A.
+local function PreviewRepaint(module)
+    local t = EllesmereUI._comparePreview
+    return t and module and t[module] or nil
+end
 
 local function UpdatePreviewHint()
     if not previewHint then return end
@@ -875,7 +878,7 @@ local function UpdatePreviewHint()
         previewHint:Hide()
         return
     end
-    local onB = S.peeking and PEEK_PREVIEW[EllesmereUI:GetActiveModule() or ""]
+    local onB = S.peeking and PreviewRepaint(EllesmereUI:GetActiveModule()) and true
     previewHint._name = onB and S.bName or S.aName or "?"
     previewHint._text:SetText(Lf("Preview: %1$s", previewHint._name))
     previewHint._text:SetTextColor(onB and CMP_R or 1, onB and CMP_G or 1, onB and CMP_B or 1, onB and 1 or 0.8)
@@ -1760,6 +1763,8 @@ end
 local function RefreshWidgetsQuietly()
     local list = EllesmereUI._widgetRefreshList
     for i = 1, #list do pcall(list[i]) end
+    local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
+    if repaint then pcall(repaint) end
 end
 
 StartPeek = function()
@@ -1775,6 +1780,8 @@ StopPeek = function()
     S.peeking = false
     UpdateShows()
     if CanFastRefresh() then EllesmereUI:RefreshPage() end
+    local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
+    if repaint then pcall(repaint) end
 end
 
 -------------------------------------------------------------------------------
@@ -1996,7 +2003,7 @@ do
         tag:SetMouseMotionEnabled(true)
         tag:SetPoint("TOPLEFT", g, "TOPLEFT", 3, -3)
         local fs = tag:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(EllesmereUI.EXPRESSWAY or STANDARD_TEXT_FONT, 10, "OUTLINE")
+        fs:SetFont(EllesmereUI.EXPRESSWAY or STANDARD_TEXT_FONT, 12, "OUTLINE")
         fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
         fs:SetWordWrap(false)
         fs:SetPoint("TOPLEFT")
@@ -2013,9 +2020,9 @@ do
         f:SetFrameLevel(m:GetFrameLevel() + 4)
         f:SetPoint("BOTTOMLEFT", m, "BOTTOMLEFT", 2, 2)
         f:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -2, 2)
-        f:SetHeight(12)
+        f:SetHeight(14)
         local fs = f:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(EllesmereUI.EXPRESSWAY or STANDARD_TEXT_FONT, 9, "OUTLINE")
+        fs:SetFont(EllesmereUI.EXPRESSWAY or STANDARD_TEXT_FONT, 11, "OUTLINE")
         fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
         fs:SetWordWrap(false)
         fs:SetAllPoints()
@@ -2037,10 +2044,12 @@ do
             local bL = aL
             if bT.anchors then bL = bT.anchors[key] end
             if aL or bL then
-                -- Linked in A or B: the link owns the spot, no ghost.
+                -- Linked in A or B: a label. Not linked in B: B's own stored
+                -- point is where it sits there, so the ghost shows it too.
                 if not SameLink(aL, bL) then
                     text = bL and Lf("%1$s: anchored to %2$s", S.bName or "?", Label(bL.target))
                         or Lf("%s: not anchored", S.bName or "?")
+                    if not bL and bT.pos[key] then place = bT.pos[key] end
                 end
             else
                 local b = bT.pos[key]
@@ -2086,7 +2095,7 @@ do
         g._line:SetThickness(math.max(1, 1.5 * Px(g) / (EllesmereUI.PP and EllesmereUI.PP.mult or 1)))
         Dashes(g, w, h)
         g._tag._fs:SetText(S.bName or "")
-        g._tag:SetSize(math.min(w - 6, g._tag._fs:GetStringWidth() + 2), 12)
+        g._tag:SetSize(math.min(w - 6, g._tag._fs:GetStringWidth() + 2), 14)
         g:Show()
         -- Different stored points that land on the same spot: no ghost.
         local gx, gy = g:GetCenter()
@@ -2098,10 +2107,75 @@ do
         end
     end
 
+    -- A bar at the top of Unlock Mode: "Comparing A vs B" and Hold to Peek.
+    -- While held, the movers fade and the ghosts show at full alpha (they
+    -- ignore their mover's alpha); release puts each mover's alpha back.
+    -- Nothing moves, nothing is written. A child of the Unlock Mode frame:
+    -- it hides with it (combat suspend included), which releases the peek.
+    local bar, faded = nil, {}
+    local function PeekUnlock(on)
+        if on then
+            for _, g in pairs(ghosts) do
+                local m = g:GetParent()
+                if g:IsShown() and m and not faded[m] then
+                    faded[m] = m:GetAlpha()
+                    m:SetAlpha(0.25)
+                    g:SetIgnoreParentAlpha(true)
+                end
+            end
+        else
+            for m, a in pairs(faded) do m:SetAlpha(a) end
+            wipe(faded)
+            for _, g in pairs(ghosts) do g:SetIgnoreParentAlpha(false) end
+        end
+    end
+
+    local function EnsureBar(uf)
+        if bar then
+            if bar:GetParent() ~= uf then bar:SetParent(uf) end
+            return bar
+        end
+        bar = CreateFrame("Frame", nil, uf)
+        PP.Size(bar, 420, 44)
+        bar:SetPoint("TOP", UIParent, "TOP", 0, -72)
+        bar:SetFrameLevel(uf:GetFrameLevel() + 60)
+        local bg = bar:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.05, 0.06, 0.065, 0.92)
+        EllesmereUI.MakeRoundedBorder(bar, CMP_R, CMP_G, CMP_B, 0.7, bg)
+        local lbl = EllesmereUI.MakeFont(bar, 14, nil, CMP_R, CMP_G, CMP_B, 1)
+        lbl:SetPoint("LEFT", bar, "LEFT", 14, 0)
+        lbl:SetText(L("Comparing"))
+        local names = EllesmereUI.MakeFont(bar, 13, nil, 1, 1, 1, 0.85)
+        names:SetPoint("LEFT", lbl, "RIGHT", 10, 0)
+        names:SetPoint("RIGHT", bar, "RIGHT", -142, 0)
+        names:SetJustifyH("LEFT")
+        names:SetWordWrap(false)
+        bar._names = names
+        local peek = CreateFrame("Button", nil, bar)
+        PP.Size(peek, 120, 30)
+        PP.Point(peek, "RIGHT", bar, "RIGHT", -8, 0)
+        peek:SetFrameLevel(bar:GetFrameLevel() + 2)
+        EllesmereUI.MakeStyledButton(peek, L("Hold to Peek"), 13, EllesmereUI.WB_COLOURS)
+        peek:SetScript("OnMouseDown", function() PeekUnlock(true) end)
+        peek:SetScript("OnMouseUp", function() PeekUnlock(false) end)
+        peek:SetScript("OnHide", function() PeekUnlock(false) end)
+        return bar
+    end
+
+    local function ShowBar()
+        local uf = _G.EllesmereUnlockMode
+        if not (uf and S.active) then return end
+        local b = EnsureBar(uf)
+        b._names:SetText(Lf("%1$s  vs  %2$s", S.aName or "?", S.bName or "?"))
+        b:Show()
+    end
+
     function Ghosts.Sync()
         if not (bT and S.active) then return end
         local uf = _G.EllesmereUnlockMode
         if not uf then return end
+        ShowBar()
         local kids = { uf:GetChildren() }
         for i = 1, #kids do
             local m = kids[i]
@@ -2115,6 +2189,8 @@ do
 
     function Ghosts.Hide()
         bT = nil
+        PeekUnlock(false)
+        if bar then bar:Hide() end
         if ticker then ticker:Cancel(); ticker = nil end
         for _, g in pairs(ghosts) do g:Hide() end
         for _, l in pairs(labels) do l:Hide() end
@@ -2302,6 +2378,8 @@ End = function(keep)
         if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(false) end
     end
     if wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
+    local repaint = wasPeeking and PreviewRepaint(EllesmereUI:GetActiveModule())
+    if repaint then pcall(repaint) end
 end
 
 Start = function(bName, keep)
