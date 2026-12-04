@@ -495,8 +495,7 @@ end
 
 -- A dropdown row's note pill (_menuOpts.notePill / extraItems), on a pooled frame of the row.
 local function DDNotePill(row, text)
-    local pill = EllesmereUI.MakeCountPill(row, 16, 10, { 0.18, 0.91, 0.82, 0.18 }, { 0.18, 0.91, 0.82, 1 },
-        CreateFrame("Frame", nil, row))
+    local pill = EllesmereUI.MakeCompareCountPill(row, CreateFrame("Frame", nil, row))
     pill:SetFrameLevel(row:GetFrameLevel() + 1)
     pill:SetCount(text)
     return pill
@@ -999,6 +998,13 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
                 pill:SetPoint("RIGHT", item._icon or item, item._icon and "LEFT" or "RIGHT", item._icon and -4 or -8, 0)
                 iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
                 iLbl:SetWordWrap(false)
+            end
+            -- Optional .strike(key): the entry is struck through (red, faded).
+            if _menuOpts and _menuOpts.strike and _menuOpts.strike(key) and EllesmereUI.SetStrike then
+                local sc = EllesmereUI.STRIKE_TEXT
+                item._lblColor = sc
+                iLbl:SetTextColor(sc[1], sc[2], sc[3], sc[4])
+                EllesmereUI.SetStrike(iLbl, true)
             end
             local iHl = SolidTex(item, "ARTWORK", 1, 1, 1, 1); iHl:SetAlpha(0)
             iHl:SetAllPoints()

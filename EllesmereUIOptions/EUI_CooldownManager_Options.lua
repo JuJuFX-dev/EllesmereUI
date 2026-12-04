@@ -2409,14 +2409,11 @@ initFrame:SetScript("OnEvent", function(self)
                         end
                     end
                 end or nil,
-                -- Where the bar's table sits in the profile (bars are an array).
-                entryPath = allInstances and function(key)
-                    for i, b in ipairs(bars) do
-                        if b.key == key then return { "cdmBars", "bars", i } end
-                    end
-                end or nil,
             }
         end,
+        -- Another bar of the cached page may be built hidden: that build keeps
+        -- the live preview and header builder (keepLive in BuildCDMBarsPage).
+        comparePrebuildCached = true,
         onPageCacheRestore = function(pageName)
             -- Same flag management as buildPage
             if pageName ~= PAGE_BUFF_BARS and ns._tbbPlaceholderMode then

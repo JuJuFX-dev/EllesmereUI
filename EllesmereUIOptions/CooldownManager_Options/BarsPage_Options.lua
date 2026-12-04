@@ -538,7 +538,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     --  CONTENT HEADER  (dropdown + live preview)
     -------------------------------------------------------------------
     EllesmereUI:ClearContentHeader()
-    optState._cdmPreview = nil
+    -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps the
+    -- live preview and header builder: the page on screen and a later cache
+    -- restore use them.
+    local keepLive = EllesmereUI._comparePrebuild
+    local liveHeader = optState._cdmHeaderBuilder
+    if not keepLive then optState._cdmPreview = nil end
 
     optState._cdmHeaderBuilder = function(hdr, hdrW)
         local PAD = EllesmereUI.CONTENT_PAD or 10
@@ -963,6 +968,10 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     pill:SetPoint("RIGHT", editBtn or item, editBtn and "LEFT" or "RIGHT", editBtn and -4 or -8, 0)
                     iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
                 end
+                -- A bar only in the active profile: struck through (red, faded).
+                local cmpStrike = EllesmereUI.CompareMenuStrike
+                    and EllesmereUI.CompareMenuStrike("EllesmereUICooldownManager", "CDM Bars", b.key)
+                if cmpStrike then EllesmereUI.SetStrike(iLbl, true) end
 
                 item:SetScript("OnEnter", function()
                     iLbl:SetTextColor(1, 1, 1, 1)
@@ -974,6 +983,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     if delBtn and delBtn:IsMouseOver() then return end
                     if editBtn and editBtn:IsMouseOver() then return end
                     iLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                    if cmpStrike then EllesmereUI.SetStrike(iLbl, true) end
                     iHl:SetAlpha(idx == optState.selectedCDMBarIndex and selA or 0)
                     if delBtn then delBtn:SetAlpha(0.75) end
                     if editBtn then editBtn:SetAlpha(0.75) end
@@ -1122,6 +1132,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         return math.abs(fy)
     end
     EllesmereUI:SetContentHeader(optState._cdmHeaderBuilder)
+    if keepLive then optState._cdmHeaderBuilder = liveHeader end
 
     -- Refresh preview icons on mount/dismount (mountLive above): listening while this page
     -- shows, from now on and whenever it shows again. Skipped during a hidden search
