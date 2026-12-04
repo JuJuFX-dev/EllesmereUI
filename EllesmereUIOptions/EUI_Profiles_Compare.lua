@@ -1,8 +1,9 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EUI_Profiles_Compare.lua -- Compare Profiles: rows whose value differs in
---  profile B (picked on the Profiles page) get a teal bar and a chip with B's
---  value; a banner counts them, Hold to Peek shows B on the page.
+--  profile B (picked on the Profiles page) are tinted teal with a bar and a
+--  badge whose tooltip lists A's and B's values; a banner counts them, Hold
+--  to Peek shows B on the page, Only differences dims the rest.
 --  B is a throwaway copy per module folder. db.profile points at it only inside
 --  one synchronous call under pcall (UnderB) and is restored on every path: a
 --  swap that outlived the call would let logout, harvest or sync save B as A.
@@ -39,6 +40,19 @@ local PRIVATE_KEYS = {
     ["EllesmereUIQoL"]      = { chars = true },
 }
 
+-- Bookkeeping no row shows: an id counter, the bar picked in the menu, the
+-- spec whose bar glows the page edits.
+local INTERNAL_KEYS = {
+    ["EllesmereUIDataBars"]        = { nextBarId = true, selectedBarId = true },
+    ["EllesmereUICooldownManager"] = { activeSpecKey = true },
+}
+
+-- Position subtrees: their numbers are compared in whole screen pixels, so
+-- the sub-pixel drift a drag or a scale change leaves is not a difference.
+local POSITION_KEYS = {
+    ["EllesmereUICooldownManager"] = { cdmBarPositions = true },
+}
+
 local S = {
     active = false,      -- mode on (banner shown, walks run)
     token = 0,           -- bumps on every start/end; a stale build drops out
@@ -52,6 +66,7 @@ local S = {
     view = false,        -- A was in Default Editing Mode at the start: B is read the same way
     root = nil,          -- B's profile-root data swapped in by UnderB (BuildRootCopies)
     peeking = false,
+    onlyDiff = false,    -- Only differences: same rows dimmed (kept for the session)
     swapped = nil,       -- db -> real profile while UnderB runs
     pageCount = 0,
 }
@@ -80,7 +95,26 @@ local function Same(a, b)
     return a == b
 end
 
+-- An empty table and a missing one read the same everywhere (an empty list,
+-- no entries): not a difference.
+local function Blank(v)
+    return v == nil or (type(v) == "table" and next(v) == nil)
+end
+
+local function SamePixels(a, b)
+    local gamePP = EllesmereUI.PP
+    if gamePP and gamePP.ToPixels then
+        local ok, pa = pcall(gamePP.ToPixels, a)
+        local ok2, pb = pcall(gamePP.ToPixels, b)
+        if ok and ok2 and type(pa) == "number" and type(pb) == "number" then
+            return math.abs(pa - pb) < 1
+        end
+    end
+    return math.abs(a - b) < 0.5
+end
+
 local function SameDeep(a, b, depth)
+    if Blank(a) and Blank(b) then return true end
     if type(a) ~= "table" or type(b) ~= "table" then return Same(a, b) end
     if IsColor(a) and IsColor(b) then
         return Same(a.r, b.r) and Same(a.g, b.g) and Same(a.b, b.b) and Same(a.a or 1, b.a or 1)
@@ -98,9 +132,11 @@ end
 
 -- Raw difference of two module tables (both filled with defaults): every
 -- differing leaf as an fkey (folder FS seg PS seg ...), colours as one leaf.
--- Keys starting with "_" are internal markers and are skipped.
-local function RawWalk(a, b, folder, prefix, out, depth)
+-- Keys starting with "_" are internal markers and are skipped. px: numbers
+-- below are positions, compared in whole pixels (POSITION_KEYS).
+local function RawWalk(a, b, folder, prefix, out, depth, px)
     if depth > 30 then return end
+    local posKeys = (depth == 0 and not px) and POSITION_KEYS[folder] or nil
     local seen = {}
     for pass = 1, 2 do
         local t = (pass == 1) and a or b
@@ -112,14 +148,19 @@ local function RawWalk(a, b, folder, prefix, out, depth)
                     if type(a) == "table" then va = a[k] end
                     if type(b) == "table" then vb = b[k] end
                     local path = prefix and (prefix .. PS .. tostring(k)) or tostring(k)
-                    if IsColor(va) or IsColor(vb) then
+                    local kpx = px or (posKeys and posKeys[k]) or false
+                    if Blank(va) and Blank(vb) then
+                        -- nothing on either side
+                    elseif IsColor(va) or IsColor(vb) then
                         if not (IsColor(va) and IsColor(vb) and SameDeep(va, vb)) then
                             out[folder .. FS .. path] = true
                         end
                     elseif type(va) == "table" and type(vb) == "table" then
-                        RawWalk(va, vb, folder, path, out, depth + 1)
+                        RawWalk(va, vb, folder, path, out, depth + 1, kpx)
                     elseif type(va) == "table" or type(vb) == "table" then
                         out[folder .. FS .. path] = true
+                    elseif kpx and type(va) == "number" and type(vb) == "number" then
+                        if not SamePixels(va, vb) then out[folder .. FS .. path] = true end
                     elseif not Same(va, vb) then
                         out[folder .. FS .. path] = true
                     end
@@ -295,11 +336,15 @@ local function ComputeRaw(folder)
     local a, b = LiveProfileOf(folder), S.copies[folder]
     local out = {}
     if a and b then
-        local skip = PRIVATE_KEYS[folder]
-        if skip then
+        local skip, internal = PRIVATE_KEYS[folder], INTERNAL_KEYS[folder]
+        if skip or internal then
             local a2, b2 = {}, {}
-            for k, v in pairs(a) do if not skip[k] then a2[k] = v end end
-            for k, v in pairs(b) do if not skip[k] then b2[k] = v end end
+            for k, v in pairs(a) do
+                if not ((skip and skip[k]) or (internal and internal[k])) then a2[k] = v end
+            end
+            for k, v in pairs(b) do
+                if not ((skip and skip[k]) or (internal and internal[k])) then b2[k] = v end
+            end
             a, b = a2, b2
         end
         RawWalk(a, b, folder, nil, out, 0)
@@ -369,7 +414,7 @@ local function ComputeRootRaw()
         if snap and type(b.unlockLayout) == "table" then
             local ok, live = pcall(snap)
             if ok and type(live) == "table" then
-                RawWalk(live, b.unlockLayout, "_EUIGlobal", "unlockLayout", glob, 0)
+                RawWalk(live, b.unlockLayout, "_EUIGlobal", "unlockLayout", glob, 0, true)
             end
         end
     end
@@ -473,8 +518,9 @@ local function ColorOf(p)
     return nil
 end
 
--- Chip text for B's value of one accessor; colour accessors return the rgb.
-local function ChipText(acc, p)
+-- One accessor's value as its control shows it; colour accessors return the
+-- rgb. full: long strings are not cut (the text compared, not the text shown).
+local function ChipText(acc, p, full)
     if not p then return nil end
     local t = acc.type
     if t == "colorpicker" or IsColor(p[1]) then
@@ -519,19 +565,55 @@ local function ChipText(acc, p)
     end
     if type(v) == "number" then return FmtNumber(v) end
     if type(v) == "string" then
-        if #v > 24 then v = v:sub(1, 23) .. "..." end
+        if not full and #v > 24 then v = v:sub(1, 23) .. "..." end
         return v
     end
     if v == nil then return L("(not set)") end
     return "{...}"
 end
 
+-- A row differs only where its control would show something else: a slider
+-- value both sides round to the same box text, a pixel slider at the same
+-- screen pixel, a dropdown key both resolve to the same entry read as equal.
+-- Multi-value getters other than colours compare by value only.
+local function AccDiffers(acc, pa, pb)
+    if SamePacked(pa, pb) then return false end
+    local color = acc.type == "colorpicker" or IsColor(pa[1]) or IsColor(pb[1])
+    if color or (pa.n <= 1 and pb.n <= 1) then
+        local ta, tb = ChipText(acc, pa, true), ChipText(acc, pb, true)
+        if ta and ta == tb and ta ~= "{...}" then return false end
+    end
+    return true
+end
+
+-- Gradient settings join their slot as accessors of their own
+-- (EllesmereUI_Widgets_Gradient.lua: "Enable Gradient", "Gradient ...").
+-- With the gradient off in both profiles nothing of it shows: its colours,
+-- direction and end mode are not compared.
+local function GradientOffBoth(accs, aRow, bRow)
+    for j = 1, #accs do
+        if accs[j].text == "Enable Gradient" then
+            local pa, pb = aRow[j], bRow[j]
+            return (pa and pa[1] ~= true and pb and pb[1] ~= true) and true or false
+        end
+    end
+    return false
+end
+
+local function IsGradientPart(acc)
+    local t = acc.text
+    return type(t) == "string" and t:sub(1, 9) == "Gradient " and true or false
+end
+
 -------------------------------------------------------------------------------
---  The marker: a 2px teal bar inside the slot's left edge plus a chip with
---  B's value in its top-right corner. Its own frame field (_euiCmpMark), one
---  level under the gold override border so both stay visible. On a region of
---  the options page pool it rides on the region like SetSlotMark's marks
---  (hidden at the region's reset, re-levelled at its next dress).
+--  The marker: the slot tinted teal (0.2), a 2px teal bar inside its left
+--  edge, and a badge in its top-right corner with the number of differing
+--  settings. Hovering the badge lists each one with A's and B's value (the
+--  house widget tooltip). Its own frame field (_euiCmpMark), one level under
+--  the gold override border so both stay visible; the tint is a texture of
+--  the slot itself, so it sits under the slot's controls. On a region of the
+--  options page pool it rides on the region like SetSlotMark's marks (hidden
+--  at the region's reset, re-levelled at its next dress).
 -------------------------------------------------------------------------------
 local function EnsureMark(region)
     local m = region._euiCmpMark
@@ -542,25 +624,45 @@ local function EnsureMark(region)
     m = CreateFrame("Frame", nil, region)
     m:SetAllPoints()
     m:SetFrameLevel(region:GetFrameLevel() + 28)
+    local tint = region:CreateTexture(nil, "BACKGROUND", nil, 7)
+    tint:SetAllPoints()
+    tint:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.2)
     local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
     bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
     PP.Point(bar, "BOTTOMLEFT", m, "BOTTOMLEFT", 3, 5)
     PP.Width(bar, 2)
-    local chip = m:CreateFontString(nil, "OVERLAY")
-    chip:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 10, "")
-    chip:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
-    chip:SetJustifyH("RIGHT")
-    chip:SetWordWrap(false)
-    PP.Point(chip, "TOPRIGHT", m, "TOPRIGHT", -14, -2)
-    local sw = m:CreateTexture(nil, "OVERLAY", nil, 7)
-    PP.Size(sw, 8, 8)
-    PP.Point(sw, "RIGHT", chip, "LEFT", -3, 0)
-    m._chip, m._swatch = chip, sw
+    -- Badge: motion-only and click-through, as the gold override info badge
+    -- (EUI_SpecOverrides_Borders.lua); the slot's top-right corner is empty.
+    local badge = CreateFrame("Frame", nil, m)
+    PP.Size(badge, 16, 13)
+    PP.Point(badge, "TOPRIGHT", m, "TOPRIGHT", -4, -3)
+    local bbg = badge:CreateTexture(nil, "OVERLAY", nil, 6)
+    bbg:SetAllPoints()
+    bbg:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.9)
+    local count = badge:CreateFontString(nil, "OVERLAY", nil, 7)
+    count:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 10, "")
+    count:SetTextColor(0.02, 0.06, 0.06, 1)
+    count:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    badge:SetScript("OnEnter", function()
+        bbg:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
+        if m._card and EllesmereUI.ShowWidgetTooltip then
+            EllesmereUI.ShowWidgetTooltip(badge, m._card, { footer = m._cardFoot })
+        end
+    end)
+    badge:SetScript("OnLeave", function()
+        bbg:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.9)
+        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+    end)
+    badge:SetMouseClickEnabled(false)
+    m._tint, m._count = tint, count
     region._euiCmpMark = m
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(region) then
-        Pool.Attach(region, m, "_euiCmpMark", function(h) h._stale = true end)
+        Pool.Attach(region, m, "_euiCmpMark", function(h)
+            h._stale = true
+            if h._tint then h._tint:Hide() end
+        end)
     end
     return m
 end
@@ -571,30 +673,53 @@ local marked = setmetatable({}, { __mode = "k" })
 
 local function HideMark(region)
     local m = region._euiCmpMark
-    if m then m:Hide() end
+    if m then
+        m:Hide()
+        m._tint:Hide()
+        m._diffs = nil
+    end
     marked[region] = nil
 end
 
-local function ShowMark(region, text, r, g, b)
-    local m = EnsureMark(region)
-    m._chip:SetText(text and (L("B:") .. " " .. text) or "")
-    if r then
-        m._swatch:SetColorTexture(r, g, b, 1)
-        m._swatch:Show()
-    else
-        m._swatch:Hide()
+local GREY, TEAL = "|cffb4b4bc", "|cff2ee8d1"
+
+-- Card lines: the setting, then A's and B's value under each profile's name.
+-- A slot with one setting named like the slot skips the setting line.
+local function CardText(title, diffs)
+    local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
+    local lines = { "|cffffffff" .. esc(title) .. "|r" }
+    local aName, bName = esc(S.aName or "A"), esc(S.bName or "B")
+    for i = 1, #diffs do
+        local d = diffs[i]
+        if #diffs > 1 or d.part ~= title then
+            lines[#lines + 1] = esc(d.part)
+        end
+        lines[#lines + 1] = "   " .. GREY .. aName .. ":|r  " .. esc(d.a)
+        lines[#lines + 1] = "   " .. TEAL .. bName .. ":  " .. esc(d.b) .. "|r"
     end
+    return table.concat(lines, "\n")
+end
+
+-- diffs: { { part, a, b }, ... } in the slot's accessor order.
+local function ShowMark(region, title, diffs)
+    local m = EnsureMark(region)
+    m._diffs = diffs
+    m._count:SetText(tostring(#diffs))
+    m._card = CardText(title, diffs)
+    m._cardFoot = Lf("'%1$s' is the active profile.", S.aName or "?")
+    m._tint:Show()
     m:Show()
     marked[region] = true
 end
 
 -------------------------------------------------------------------------------
 --  Banner: a copy of the spec-override edit banner (EnsureEditBanner in
---  EUI_SpecOverrides_Session.lua), teal instead of gold, with Hold to Peek
---  and Close. Both banners never show together: the mode ends when an edit
---  session starts.
+--  EUI_SpecOverrides_Session.lua), teal instead of gold, with Only
+--  differences, Hold to Peek and Close. It names the profile the page shows
+--  (A, or B while peeking). Both banners never show together: the mode ends
+--  when an edit session starts.
 -------------------------------------------------------------------------------
-local banner, bannerText, bannerStatus, bannerHint
+local banner, bannerText, bannerShows, bannerStatus, bannerHint
 local End, RequestWalk, Start   -- forward
 
 local function BannerButton(parent, w, text)
@@ -606,19 +731,73 @@ local function BannerButton(parent, w, text)
     local lbl = EllesmereUI.MakeFont(btn, 11, nil, 1, 1, 1, 0.9)
     lbl:SetPoint("CENTER")
     lbl:SetText(text)
+    -- _rest: the border colour off hover (a toggle keeps teal while on).
+    btn._rest = { 1, 1, 1, 0.22 }
     btn:SetScript("OnEnter", function() if brd and brd.SetColor then brd:SetColor(CMP_R, CMP_G, CMP_B, 0.8) end end)
-    btn:SetScript("OnLeave", function() if brd and brd.SetColor then brd:SetColor(1, 1, 1, 0.22) end end)
-    btn._lbl = lbl
+    btn:SetScript("OnLeave", function()
+        local c = btn._rest
+        if brd and brd.SetColor then brd:SetColor(c[1], c[2], c[3], c[4]) end
+    end)
+    btn._lbl, btn._brd, btn._bg = lbl, brd, bg
     return btn
 end
 
 local StartPeek, StopPeek   -- forward
 
+-- Only differences: rows that do not differ are dimmed (their region's
+-- alpha, the value it had kept in dimmed and put back on every way out).
+local dimmed = setmetatable({}, { __mode = "k" })
+local DIM_ALPHA = 0.25
+
+local function Undim(region)
+    local a = dimmed[region]
+    if a then
+        dimmed[region] = nil
+        region:SetAlpha(a)
+    end
+end
+
+local function UndimAll()
+    for region in pairs(dimmed) do Undim(region) end
+end
+
+local function Dim(region)
+    if dimmed[region] then return end
+    dimmed[region] = region:GetAlpha()
+    region:SetAlpha(DIM_ALPHA)
+end
+
+local function UpdateShows()
+    if not bannerShows then return end
+    if S.peeking then
+        bannerShows:SetText(Lf("Page shows: %1$s", S.bName or "?"))
+        bannerShows:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+    else
+        bannerShows:SetText(Lf("Page shows: %1$s", S.aName or "?"))
+        bannerShows:SetTextColor(1, 1, 1, 0.85)
+    end
+end
+
+local function UpdateOnlyButton()
+    local btn = banner and banner._only
+    if not btn then return end
+    local on = S.onlyDiff
+    btn._rest = on and { CMP_R, CMP_G, CMP_B, 0.8 } or { 1, 1, 1, 0.22 }
+    if btn._brd and btn._brd.SetColor then
+        local c = btn._rest
+        btn._brd:SetColor(c[1], c[2], c[3], c[4])
+    end
+    if btn._bg and btn._bg.SetColorTexture then
+        if on then btn._bg:SetColorTexture(CMP_R * 0.25, CMP_G * 0.25, CMP_B * 0.25, 0.95)
+        else btn._bg:SetColorTexture(0.10, 0.10, 0.11, 0.9) end
+    end
+end
+
 local function EnsureBanner()
     if banner then return banner end
     local root = EllesmereUI._panelBody or UIParent
     banner = CreateFrame("Frame", nil, root)
-    banner:SetSize(680, 58)
+    banner:SetSize(800, 58)
     banner:SetPoint("BOTTOM", _G.EllesmereUIClickArea or root, "TOP", 0, 0)
     banner:SetClampedToScreen(true)
     banner:SetFrameStrata("DIALOG")
@@ -630,21 +809,24 @@ local function EnsureBanner()
     bannerText:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 13, "")
     bannerText:SetPoint("TOPLEFT", banner, "TOPLEFT", 16, -8)
     bannerText:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+    bannerShows = banner:CreateFontString(nil, "OVERLAY")
+    bannerShows:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 11, "")
+    bannerShows:SetPoint("LEFT", bannerText, "RIGHT", 14, 0)
     bannerStatus = banner:CreateFontString(nil, "OVERLAY")
     bannerStatus:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 11, "")
     bannerStatus:SetPoint("TOPLEFT", bannerText, "BOTTOMLEFT", 0, -4)
-    bannerStatus:SetPoint("RIGHT", banner, "RIGHT", -200, 0)
+    bannerStatus:SetPoint("RIGHT", banner, "RIGHT", -360, 0)
     bannerStatus:SetJustifyH("LEFT")
     bannerStatus:SetWordWrap(false)
     bannerStatus:SetTextColor(1, 1, 1, 0.75)
     bannerHint = banner:CreateFontString(nil, "OVERLAY")
     bannerHint:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 10, "")
     bannerHint:SetPoint("BOTTOMLEFT", banner, "BOTTOMLEFT", 16, 7)
-    bannerHint:SetPoint("RIGHT", banner, "RIGHT", -200, 0)
+    bannerHint:SetPoint("RIGHT", banner, "RIGHT", -360, 0)
     bannerHint:SetJustifyH("LEFT")
     bannerHint:SetWordWrap(false)
     bannerHint:SetTextColor(1, 1, 1, 0.45)
-    bannerHint:SetText(L("Positions and anchors are counted in the sidebar, not marked on rows."))
+    bannerHint:SetText(L("Hover a row's badge for both values. Positions count in the sidebar only."))
 
     local close = BannerButton(banner, 74, L("Close"))
     close:SetPoint("RIGHT", banner, "RIGHT", -12, 0)
@@ -666,22 +848,59 @@ local function EnsureBanner()
         if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
     end)
     banner._peek = peek
+
+    local only = BannerButton(banner, 130, L("Only differences"))
+    only:SetPoint("RIGHT", peek, "LEFT", -8, 0)
+    only:SetScript("OnClick", function()
+        S.onlyDiff = not S.onlyDiff
+        if not S.onlyDiff then UndimAll() end
+        UpdateOnlyButton()
+        RequestWalk()
+    end)
+    only:HookScript("OnEnter", function(self)
+        if EllesmereUI.ShowWidgetTooltip then
+            EllesmereUI.ShowWidgetTooltip(self, L("Dims every row that is the same in both profiles."))
+        end
+    end)
+    only:HookScript("OnLeave", function()
+        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+    end)
+    banner._only = only
+    UpdateOnlyButton()
     banner:Hide()
     return banner
+end
+
+-- Unlock Mode anchors that differ, by name (Global Settings counts them).
+local function AnchorNames(raw)
+    local names, seen = {}, {}
+    local pat = "^_EUIGlobal" .. FS .. "unlockLayout" .. PS .. "anchors" .. PS .. "([^" .. PS .. "]+)"
+    for fkey in pairs(raw or {}) do
+        local n = fkey:match(pat)
+        if n and not seen[n] then seen[n] = true; names[#names + 1] = n end
+    end
+    table.sort(names)
+    return names
 end
 
 local function UpdateBanner(excluded, pageN, restN, grayN)
     if not banner then return end
     bannerText:SetText(Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?"))
+    UpdateShows()
     local s
     local module = EllesmereUI:GetActiveModule()
     local rootN = excluded and module and ROOT_MODULES[module] and S.rawN[module] or 0
     if rootN > 0 then
-        s = Lf("%1$d anchor link differences, not marked on rows.", rootN)
+        local names = AnchorNames(S.raw[module])
+        if #names > 0 then
+            s = Lf("Unlock Mode anchors differ: %1$s", table.concat(names, ", "))
+        else
+            s = Lf("%1$d Unlock Mode layout differences.", rootN)
+        end
     elseif excluded then
         s = L("Pick a module in the sidebar to compare its settings.")
-    elseif restN then
-        s = Lf("%1$d rows differ on this page, %2$d more settings in this module.", pageN, restN)
+    elseif restN and restN > 0 then
+        s = Lf("%1$d rows differ here, %2$d more elsewhere in this module.", pageN, restN)
     else
         s = Lf("%1$d rows differ on this page.", pageN)
     end
@@ -690,6 +909,7 @@ local function UpdateBanner(excluded, pageN, restN, grayN)
     end
     bannerStatus:SetText(s)
     if banner._peek then banner._peek:SetShown(not excluded) end
+    if banner._only then banner._only:SetShown(not excluded) end
 end
 
 -------------------------------------------------------------------------------
@@ -712,8 +932,9 @@ local function CollectSlots(frame, out, forceOff)
     local cfg = frame._captureCfg
     if cfg and not cfg.noCapture and not forceOff then
         out[#out + 1] = frame
-    elseif frame._euiCmpMark then
-        HideMark(frame)
+    else
+        if frame._euiCmpMark then HideMark(frame) end
+        if dimmed[frame] then Undim(frame) end
     end
     local kids = { frame:GetChildren() }
     for i = 1, #kids do
@@ -855,7 +1076,7 @@ local function Walk()
     local slots = {}
     CollectSlots(root, slots, excluded)
     if excluded then
-        for i = 1, #slots do HideMark(slots[i]) end
+        for i = 1, #slots do HideMark(slots[i]); Undim(slots[i]) end
         UpdateBanner(true)
         return
     end
@@ -872,25 +1093,35 @@ local function Walk()
     local pageN, grayN = 0, 0
     for i = 1, #slots do
         local region = slots[i]
-        local accs = Accessors(region._captureCfg)
-        local diffAcc, diffVal
+        local cfg = region._captureCfg
+        local accs = Accessors(cfg)
+        local diffs
         if bVals then
+            local aRow, bRow = aVals[i], bVals[i]
+            local gradOff = GradientOffBoth(accs, aRow, bRow)
             for j = 1, #accs do
-                if not SamePacked(aVals[i][j], bVals[i][j]) then
-                    diffAcc, diffVal = accs[j], bVals[i][j]
-                    break
+                local acc = accs[j]
+                if not (gradOff and IsGradientPart(acc)) and AccDiffers(acc, aRow[j], bRow[j]) then
+                    diffs = diffs or {}
+                    diffs[#diffs + 1] = {
+                        part = L(acc.text or cfg.text or "Value"),
+                        a = ChipText(acc, aRow[j]) or "?",
+                        b = ChipText(acc, bRow[j]) or "?",
+                    }
                 end
             end
         end
-        if diffAcc then
+        if diffs then
             pageN = pageN + 1
-            local text, r, g, b = ChipText(diffAcc, diffVal)
-            ShowMark(region, text, r, g, b)
+            local title = cfg.text or (accs[1] and accs[1].text) or "Setting"
+            ShowMark(region, L(title), diffs)
+            Undim(region)
         else
             -- A row whose getters read nothing the swap reaches (account data,
             -- a CVar, a table kept from the page build): counted, not marked.
-            if noReads and noReads[region._captureCfg] then grayN = grayN + 1 end
+            if noReads and noReads[cfg] then grayN = grayN + 1 end
             HideMark(region)
+            if S.onlyDiff then Dim(region) else Undim(region) end
         end
     end
     S.pageCount = pageN
@@ -932,6 +1163,7 @@ end
 StartPeek = function()
     if not S.active or S.peeking or IsExcludedPage() or not CanFastRefresh() then return end
     S.peeking = true
+    UpdateShows()
     local ok = UnderB(RefreshWidgetsQuietly)
     if not ok then StopPeek() end
 end
@@ -939,6 +1171,7 @@ end
 StopPeek = function()
     if not S.peeking then return end
     S.peeking = false
+    UpdateShows()
     if CanFastRefresh() then EllesmereUI:RefreshPage() end
 end
 
@@ -1014,6 +1247,7 @@ End = function()
     PushCounts(true)
     coveredCache = nil
     for region in pairs(marked) do HideMark(region) end
+    UndimAll()
     if wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
 end
 
