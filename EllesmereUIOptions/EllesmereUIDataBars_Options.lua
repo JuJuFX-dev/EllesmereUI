@@ -4106,6 +4106,36 @@ initFrame:SetScript("OnEvent", function(self)
         buildPage   = function(pageName, parent, yOffset)
             return BuildDataBarsPage(pageName, parent, yOffset)
         end,
+        -- Compare Profiles only (allInstances): one variant per bar. The
+        -- selection lives in the profile: the setter writes the profile in
+        -- use (B's throwaway copy while B is read), restore puts back the
+        -- stored value as it was (nil included), and currentKey is the bar
+        -- the page shows, read without SelectedBar's fallback write.
+        -- identity: the same bar in both profiles needs id and name.
+        getPrebuildVariants = function(pageName, allInstances)
+            if pageName ~= PAGE_DATABARS or not allInstances then return nil end
+            local p = Profile()
+            local bars = p and p.bars
+            if not bars or #bars == 0 then return nil end
+            local keys = {}
+            for i = 1, #bars do keys[i] = bars[i].id end
+            local stored = p.selectedBarId
+            local shown = (stored and ns.GetBar(stored)) or bars[1]
+            return {
+                keys = keys,
+                currentKey = shown.id,
+                setter = function(id)
+                    local pr = Profile()
+                    if pr then pr.selectedBarId = id end
+                end,
+                restore = function() p.selectedBarId = stored end,
+                identity = function(id)
+                    local b = ns.GetBar(id)
+                    return b and (tostring(id) .. ":" .. tostring(b.name)) or nil
+                end,
+            }
+        end,
+        comparePrebuildCached = true,
         getHeaderBuilder = function(pageName)
             if pageName == PAGE_DATABARS then return _edbHeaderBuilder end
             return nil

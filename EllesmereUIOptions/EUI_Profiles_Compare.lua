@@ -67,6 +67,7 @@ local S = {
     view = false,        -- A was in Default Editing Mode at the start: B is read the same way
     root = nil,          -- B's profile-root data swapped in by UnderB (BuildRootCopies)
     peeking = false,
+    onlyInA = false,     -- the selected entry of the shown page exists in A only
     onlyDiff = false,    -- Only differences: same rows hidden (kept for the session)
     filterPending = false, -- the next walk applies or lifts that filter
     rows = {},           -- folder -> page -> { n, labels[, variants] } (row counts)
@@ -475,6 +476,34 @@ UnderB = function(fn, ...)
     end
     if not ok and err then geterrorhandler()(err) end
     return ok, err
+end
+
+-- A selector page (CDM bars, Data Bars, Action Bars, unit frames) is read
+-- under B with A's selection key, never with A's index or B's stored
+-- selection: the page's setter picks the same entry in B's copy, and A's
+-- selection is put back after (restore() where it is stored in the
+-- profile). Returns ok, inB (false: the entry exists in A only and fn did
+-- not run) and the key (nil on a page without a selector).
+local function UnderBKey(folder, page, fn)
+    local PV = EllesmereUI.PageVariants
+    local v = PV and folder and page and PV(folder, page)
+    local key = v and v.currentKey
+    if key == nil then return UnderB(fn), true, nil end
+    local idA = v.identity and v.identity(key)
+    local inB = false
+    local ok = UnderB(function()
+        local vb = PV(folder, page)
+        if not vb then return end
+        for _, k in ipairs(vb.keys) do
+            if k == key then inB = true; break end
+        end
+        if inB and vb.identity and vb.identity(key) ~= idA then inB = false end
+        if not inB then return end
+        vb.setter(key)
+        fn()
+    end)
+    if v.restore then pcall(v.restore) else pcall(v.setter, key) end
+    return ok, inB, key
 end
 
 -------------------------------------------------------------------------------
@@ -1047,6 +1076,8 @@ local function UpdateBanner(excluded, pageN, restN, grayN)
         end
     elseif excluded then
         s = L("Pick a module in the sidebar to compare its settings.")
+    elseif S.onlyInA then
+        s = Lf("This entry exists only in '%1$s'.", S.aName or "?")
     elseif restN and restN > 0 then
         s = Lf("%1$d rows differ here, %2$d more elsewhere in this module.", pageN, restN)
     else
@@ -1192,13 +1223,18 @@ end
 --  a page with selector variants keeps the sum of its variants. A write
 --  counts its module again at the next page change.
 -------------------------------------------------------------------------------
-local function CountRows(cfgs)
+-- An entry of a selector that exists in A only counts as one row.
+local function OnlyInA()
+    return 1, { Lf("Only in '%1$s'", S.aName or "?") }
+end
+
+local function CountRows(cfgs, folder, page)
     local n, labels = 0, {}
-    if #cfgs == 0 then return n, labels end
     local aVals = ReadCfgs(cfgs)
     local bVals
-    UnderB(function() bVals = ReadCfgs(cfgs) end)
-    if not bVals then return n, labels end
+    local _, inB = UnderBKey(folder, page, function() bVals = ReadCfgs(cfgs) end)
+    if inB == false then return OnlyInA() end
+    if #cfgs == 0 or not bVals then return n, labels end
     for i = 1, #cfgs do
         if RowDiffs(cfgs[i], aVals[i], bVals[i]) then
             n = n + 1
@@ -1217,6 +1253,32 @@ local function CollectCfgs(frame, out)
     end
 end
 
+-- One selector entry's count; the page holds the sum of its entries.
+-- keys: the selector's entries now; an entry not counted yet (a cached
+-- page whose module allows no hidden build) is listed in r.uncounted until
+-- the player selects it (the live walk counts it then).
+local function SetVariant(folder, page, key, n, labels)
+    local pages = S.rows[folder]
+    if not pages then pages = {}; S.rows[folder] = pages end
+    local r = pages[page]
+    if not (r and r.variants) then r = { variants = {} }; pages[page] = r end
+    r.variants[key] = { n = n, labels = labels }
+    local PV = EllesmereUI.PageVariants
+    local v = PV and PV(folder, page)
+    local keys = v and v.keys or {}
+    local sum, all, unc = 0, {}, {}
+    for _, k in ipairs(keys) do
+        local e = r.variants[k]
+        if e then
+            sum = sum + e.n
+            for i = 1, #e.labels do all[#all + 1] = e.labels[i] end
+        else
+            unc[#unc + 1] = k
+        end
+    end
+    r.n, r.labels, r.uncounted = sum, all, unc
+end
+
 local function OnPassPage(token, folder, page, key, cfgs, entry)
     if token ~= S.token then return end
     local ex = EXCLUDED[folder]
@@ -1226,23 +1288,15 @@ local function OnPassPage(token, folder, page, key, cfgs, entry)
         if entry.wrapper then CollectCfgs(entry.wrapper, cfgs) end
     end
     cfgs = cfgs or {}
-    local n, labels = CountRows(cfgs)
+    local n, labels = CountRows(cfgs, folder, page)
     CoverReads(cfgs)
-    local pages = S.rows[folder]
-    if not pages then pages = {}; S.rows[folder] = pages end
-    if entry or key == nil then
+    if key == nil then
+        local pages = S.rows[folder]
+        if not pages then pages = {}; S.rows[folder] = pages end
         pages[page] = { n = n, labels = labels }
         return
     end
-    local r = pages[page]
-    if not (r and r.variants) then r = { variants = {} }; pages[page] = r end
-    r.variants[key] = { n = n, labels = labels }
-    local sum, all = 0, {}
-    for _, v in pairs(r.variants) do
-        sum = sum + v.n
-        for i = 1, #v.labels do all[#all + 1] = v.labels[i] end
-    end
-    r.n, r.labels = sum, all
+    SetVariant(folder, page, key, n, labels)
 end
 
 -- Frames whose position differs, per POSITION_KEYS subtree (one per entry
@@ -1298,6 +1352,17 @@ local function PushCounts(clear)
         counts[folder] = n
         details[folder] = { pages = pn, labels = pl }
     end
+    -- Selector entries of a cached page that could not be built hidden.
+    for folder, pages in pairs(S.rows) do
+        for page, r in pairs(pages) do
+            if r.uncounted and #r.uncounted > 0 then
+                local d = details[folder] or { pages = {}, labels = {} }
+                details[folder] = d
+                d.extra = d.extra or {}
+                d.extra[#d.extra + 1] = Lf("%1$s: %2$d entries not counted yet (select them to count).", L(page), #r.uncounted)
+            end
+        end
+    end
     for folder in pairs(S.raw) do
         if not ROOT_MODULES[folder] then
             local o = OthersCount(folder)
@@ -1314,7 +1379,8 @@ local function PushCounts(clear)
         if m > 0 then
             local d = details[folder] or { pages = {}, labels = {} }
             details[folder] = d
-            d.extra = { Lf("Positions differ for %1$d frames (Unlock Mode).", m) }
+            d.extra = d.extra or {}
+            d.extra[#d.extra + 1] = Lf("Positions differ for %1$d frames (Unlock Mode).", m)
             d.plus = true
             counts[folder] = counts[folder] or 0
         end
@@ -1438,12 +1504,13 @@ local function Walk()
 
     local cfgs = {}
     for i = 1, #slots do cfgs[i] = slots[i]._captureCfg end
+    local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local aVals = ReadCfgs(cfgs)
     local bVals
-    UnderB(function() bVals = ReadCfgs(cfgs) end)
+    local _, inB, selKey = UnderBKey(module, page, function() bVals = ReadCfgs(cfgs) end)
+    S.onlyInA = inB == false
     -- Appearance rows also read profile-root data, which the swap reaches but
     -- the trace cannot see: no "not compared" count there.
-    local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local info = (not ROOT_MODULES[module]) and SlotInfo(slots) or nil
     local noReads = info and info.noReads
 
@@ -1463,13 +1530,19 @@ local function Walk()
             HideMark(region)
         end
     end
+    -- An entry in A only: no marks, it counts as one row (the strip says so).
+    if S.onlyInA then pageN, labels = OnlyInA() end
     S.pageCount = pageN
-    -- The page on screen replaces its pass count (variant pages keep their sum).
+    -- The page on screen replaces its pass count; on a selector page the
+    -- selected entry's count, and the page sum follows.
     if S.passDone and module and page then
-        local pages = S.rows[module]
-        if not pages then pages = {}; S.rows[module] = pages end
-        local r = pages[page]
-        if not (r and r.variants) then pages[page] = { n = pageN, labels = labels } end
+        if selKey ~= nil then
+            SetVariant(module, page, selKey, pageN, labels)
+        else
+            local pages = S.rows[module]
+            if not pages then pages = {}; S.rows[module] = pages end
+            pages[page] = { n = pageN, labels = labels }
+        end
     end
     PushCounts()
     -- Only differences: applied after the marks of a new page are known, never
@@ -1523,8 +1596,8 @@ StartPeek = function()
     if not S.active or S.peeking or IsExcludedPage() or not CanFastRefresh() then return end
     S.peeking = true
     UpdateShows()
-    local ok = UnderB(RefreshWidgetsQuietly)
-    if not ok then StopPeek() end
+    local ok, inB = UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), RefreshWidgetsQuietly)
+    if not ok or not inB then StopPeek() end
 end
 
 StopPeek = function()
@@ -1637,7 +1710,7 @@ end
 -- filter and the expanded sections until the new pass has finished.
 End = function(keep)
     local wasPeeking = S.peeking
-    S.peeking = false
+    S.peeking, S.onlyInA = false, false
     S.active = false
     S.token = S.token + 1
     if S.cancelPass then S.cancelPass(); S.cancelPass = nil end

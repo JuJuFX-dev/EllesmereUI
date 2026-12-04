@@ -737,10 +737,14 @@ initFrame:SetScript("OnEvent", function(self)
         local y = yOffset
         local _, h
 
-        optState.activePreview = nil
-
-        -- Consume any pending bar selection from Element Options navigation.
-        if EllesmereUI._consumePendingActionBarSelect then EllesmereUI._consumePendingActionBarSelect() end
+        -- A hidden build (Compare Profiles, below) keeps the live page's
+        -- preview, pending selection, edit overlay and header builder.
+        local live = not EllesmereUI._prebuilding
+        if live then
+            optState.activePreview = nil
+            -- Consume any pending bar selection from Element Options navigation.
+            if EllesmereUI._consumePendingActionBarSelect then EllesmereUI._consumePendingActionBarSelect() end
+        end
 
         -- Tag every option registered while building this page with the selected bar, so a global-search
         -- jump to a bar-specific setting restores this exact selection first via _setActionBarKey
@@ -753,12 +757,12 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI._UndoView("bar:" .. key, function() _selectedBarKey = key end)
         end
 
-        ShowEditOverlay(SelectedKey())
+        if live then ShowEditOverlay(SelectedKey()) end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (dropdown + preview)
         -------------------------------------------------------------------
-        _barsHeaderBuilder = function(hdr, hdrW)
+        if live then _barsHeaderBuilder = function(hdr, hdrW)
             if EllesmereUI:GetActivePage() == PAGE_DISPLAY then _abDisplayHdr = hdr end
             local PAD = EllesmereUI.CONTENT_PAD
             local PV_PAD = 10  -- internal padding inside BuildLivePreview
@@ -864,8 +868,8 @@ initFrame:SetScript("OnEvent", function(self)
 
             barsHeaderBaseH = math.abs(fy)
             return barsHeaderBaseH + hintH
-        end
-        EllesmereUI:SetContentHeader(_barsHeaderBuilder)
+        end end
+        if live then EllesmereUI:SetContentHeader(_barsHeaderBuilder) end
 
         -------------------------------------------------------------------
         --  Build shared settings (single mode)
@@ -922,10 +926,13 @@ initFrame:SetScript("OnEvent", function(self)
         description = "Configure visuals and behavior for your action bars.",
         pages       = { PAGE_DISPLAY, PAGE_XPBAR, PAGE_MENUBAGSREP, PAGE_ANIMATIONS },
         buildPage   = function(pageName, parent, yOffset)
-            -- BuildBarDisplayPage calls ShowEditOverlay() unconditionally at build time, showing a
-            -- real UIParent-parented overlay over the live action bars. A hidden search pre-build
-            -- would flash it onscreen, so skip PAGE_DISPLAY here; it indexes on first visit.
+            -- The search index pass skips PAGE_DISPLAY (it indexes on first visit); a
+            -- Compare Profiles pass builds it per bar, with the live-only parts of
+            -- BuildBarDisplayPage (edit overlay, header, pending selection) left out.
             if EllesmereUI._prebuilding then
+                if pageName == PAGE_DISPLAY and EllesmereUI._comparePrebuild then
+                    return BuildBarDisplayPage(pageName, parent, yOffset)
+                end
                 if pageName == PAGE_XPBAR then
                     return ns.ABO_BuildXPBarPage(pageName, parent, yOffset)
                 elseif pageName == PAGE_MENUBAGSREP then
@@ -948,6 +955,15 @@ initFrame:SetScript("OnEvent", function(self)
                 return BuildAnimationsPage(pageName, parent, yOffset)
             end
         end,
+        -- Compare Profiles only (allInstances): one variant per bar of the
+        -- selector. The search index never builds Bar Display hidden.
+        getPrebuildVariants = function(pageName, allInstances)
+            if pageName ~= PAGE_DISPLAY or not allInstances then return nil end
+            return { setter = EllesmereUI._setActionBarKey, keys = barOrder, currentKey = SelectedKey() }
+        end,
+        -- Another bar of the cached page may be built hidden: the live-only
+        -- parts of BuildBarDisplayPage are skipped there.
+        comparePrebuildCached = true,
         getHeaderBuilder = function(pageName)
             if pageName == PAGE_DISPLAY then
                 return _barsHeaderBuilder
