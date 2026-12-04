@@ -2232,14 +2232,26 @@ local function BuildSidebar()
         end
         EllesmereUI.SetCompareCounts = function(counts, details)
             EUI_NS._cmpDetails = counts and details or nil
+            -- One column for every count: right of it the widest row end
+            -- (sync, power, download icon or video tip) of any row.
+            local colOff = 12
+            local function RowEdge(btn)
+                local tip = btn._vgTip
+                return btn._syncBtn or btn._pwrBtn or (btn._dlIcon and btn._dlIcon:IsShown() and btn._dlIcon)
+                    or (tip and tip:IsShown() and tip) or nil
+            end
+            local function Measure(btn)
+                local edge, r = RowEdge(btn), btn:GetRight()
+                local l = edge and edge:GetLeft()
+                if l and r then colOff = math.max(colOff, math.floor(r - l + 0.5) + 4) end
+            end
+            for _, btn in pairs(sidebarButtons) do Measure(btn) end
+            if EllesmereUI._unlockSidebarBtn then Measure(EllesmereUI._unlockSidebarBtn) end
             -- "_EUIUnlock": the Unlock Mode row (positions and anchors).
             local function ApplyRow(folder, btn)
                 local n = counts and counts[folder] or 0
                 local d = details and details[folder]
                 local fs = btn._cmpCount
-                local tip = btn._vgTip
-                local rightEdge = btn._syncBtn or btn._pwrBtn or btn._dlIcon
-                    or (tip and tip:IsShown() and tip) or nil
                 if n > 0 and not fs then
                     fs = EllesmereUI.MakeCompareCountPill(btn)
                     btn._cmpCount = fs
@@ -2262,11 +2274,7 @@ local function BuildSidebar()
                 if fs then
                     local on = n > 0
                     fs:ClearAllPoints()
-                    if rightEdge then
-                        fs:SetPoint("RIGHT", rightEdge, "LEFT", -4, 0)
-                    else
-                        fs:SetPoint("RIGHT", btn, "RIGHT", -12, 0)
-                    end
+                    fs:SetPoint("RIGHT", btn, "RIGHT", -colOff, 0)
                     if on then fs:SetCount(tostring(n)) end
                     fs:SetShown(on)
                     btn._cmpHit:SetShown(on)

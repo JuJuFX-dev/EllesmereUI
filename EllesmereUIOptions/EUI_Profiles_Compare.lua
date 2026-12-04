@@ -2504,6 +2504,7 @@ End = function(keep)
     local wasPeeking = S.peeking
     S.peeking, S.onlyInA = false, false
     S.active = false
+    if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
     S.token = S.token + 1
     if S.cancelPass then S.cancelPass(); S.cancelPass = nil end
     S.passDone, S.filterPending = false, false
@@ -2576,6 +2577,8 @@ Start = function(bName, keep)
             if not StillValid() then End(); return end
             ComputeRootRaw()
             S.active = true
+            -- the Settings Overrides button is locked while this runs
+            if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
             InvalidateMenus()
             S.filterPending = S.onlyDiff
             if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(true) end
@@ -2685,6 +2688,9 @@ local function OpenPicker()
     SetStartEnabled(false)
     picker._dimmer:Show()
 end
+
+-- Read by the Settings Overrides button (EUI_SpecOverrides_Popups.lua).
+function EllesmereUI.ProfileCompareActive() return S.active end
 
 EllesmereUI.NewInternals(ns, "_profileCompare", {
     OpenPicker = OpenPicker,
