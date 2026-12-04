@@ -2,8 +2,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Profiles_Compare.lua -- Compare Profiles: rows whose value differs in
 --  profile B (picked on the Profiles page) are tinted teal with a bar and a
---  badge whose tooltip lists A's and B's values; a banner counts them, Hold
---  to Peek shows B on the page, Only differences dims the rest.
+--  badge whose tooltip lists A's and B's values; a strip under the preview counts
+--  them, Hold to Peek shows B on the page, Only differences hides the rest.
 --  B is a throwaway copy per module folder. db.profile points at it only inside
 --  one synchronous call under pcall (UnderB) and is restored on every path: a
 --  swap that outlived the call would let logout, harvest or sync save B as A.
@@ -55,7 +55,7 @@ local POSITION_KEYS = {
 }
 
 local S = {
-    active = false,      -- mode on (banner shown, walks run)
+    active = false,      -- mode on (strip shown, walks run)
     token = 0,           -- bumps on every start/end; a stale build drops out
     aName = nil, bName = nil,
     aRoot = nil, bRoot = nil,   -- profile tables at start (replaced = mode ends)
@@ -772,13 +772,14 @@ HideCard = function()
 end
 
 -------------------------------------------------------------------------------
---  Banner: a copy of the spec-override edit banner (EnsureEditBanner in
---  EUI_SpecOverrides_Session.lua), teal instead of gold, with Only
---  differences, Hold to Peek and Close. It names the profile the page shows
---  (A, or B while peeking). Both banners never show together: the mode ends
---  when an edit session starts.
+--  Strip: one line in the page stack under the preview (or the tabs), placed
+--  by EllesmereUI.SetCompareStrip (Panel): "Comparing", a pill per profile
+--  (a dot on the one the page shows, B while peeking), the status line, Only
+--  differences, Hold to Peek and Close. A "Preview: <profile>" hint sits at
+--  the top right of the content header when the page has one.
 -------------------------------------------------------------------------------
-local banner, bannerText, bannerShows, bannerStatus, bannerHint
+local STRIP_H, STRIP_BOX_H, NAME_MAX_W = 46, 32, 170
+local banner, bannerText, bannerStatus, previewHint
 local End, RequestWalk, Start   -- forward
 
 local function BannerButton(parent, w, text)
@@ -814,15 +815,51 @@ local function RowShowsDiff(member)
     return false
 end
 
-local function UpdateShows()
-    if not bannerShows then return end
-    if S.peeking then
-        bannerShows:SetText(Lf("Page shows: %1$s", S.bName or "?"))
-        bannerShows:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
-    else
-        bannerShows:SetText(Lf("Page shows: %1$s", S.aName or "?"))
-        bannerShows:SetTextColor(1, 1, 1, 0.85)
+-- Modules whose content-header preview re-reads through the widget refresh
+-- list, so a peek shows B there too. Empty until checked in game per module:
+-- the hint never claims B for a preview that keeps A.
+local PEEK_PREVIEW = {}
+
+local function UpdatePreviewHint()
+    if not previewHint then return end
+    local hdr = EllesmereUI._contentHeader
+    if not (S.active and hdr and hdr:IsShown() and hdr:GetHeight() > 2) then
+        previewHint:Hide()
+        return
     end
+    local onB = S.peeking and PEEK_PREVIEW[EllesmereUI:GetActiveModule() or ""]
+    previewHint._name = onB and S.bName or S.aName or "?"
+    previewHint._text:SetText(Lf("Preview: %1$s", previewHint._name))
+    previewHint._text:SetTextColor(onB and CMP_R or 1, onB and CMP_G or 1, onB and CMP_B or 1, onB and 1 or 0.8)
+    previewHint:SetPillWidth(math.min(previewHint._text:GetStringWidth() or 0, NAME_MAX_W + 50) + 16)
+    previewHint:ClearAllPoints()
+    previewHint:SetPoint("TOPRIGHT", hdr, "TOPRIGHT", -12, -8)
+    previewHint:SetFrameLevel(hdr:GetFrameLevel() + 40)
+    previewHint:Show()
+end
+
+-- A profile pill: the name cut to NAME_MAX_W (full name in the tooltip),
+-- a small dot while the page shows this profile.
+local function SetProfilePill(p, name, shown)
+    p._name = name or "?"
+    p._text:SetWidth(0)
+    p._text:SetText(p._name)
+    local w = math.min(p._text:GetStringWidth() or 0, NAME_MAX_W)
+    p._text:SetWidth(w)
+    p._dot:SetShown(shown)
+    p._text:ClearAllPoints()
+    p._text:SetPoint("LEFT", p, "LEFT", shown and 18 or 9, 0)
+    p:SetPillWidth(w + (shown and 27 or 18))
+    local r, g, b = 1, 1, 1
+    if p._isB then r, g, b = CMP_R, CMP_G, CMP_B end
+    p:SetFill(r, g, b, shown and 0.16 or 0.06)
+end
+
+local function UpdateShows()
+    if not banner then return end
+    SetProfilePill(banner._pillA, S.aName, not S.peeking)
+    SetProfilePill(banner._pillB, S.bName, S.peeking)
+    UpdatePreviewHint()
 end
 
 -- Only differences: a switch (a pill track with a round knob, teal while on)
@@ -860,48 +897,70 @@ local function UpdateOnlyButton()
     btn._knob:SetPoint("LEFT", btn._track, "LEFT", on and 16 or 2, 0)
 end
 
+local function HoverTip(f, textFn)
+    f:EnableMouse(true)
+    if f.SetMouseClickEnabled then f:SetMouseClickEnabled(false) end
+    f:SetScript("OnEnter", function(self)
+        if EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, textFn()) end
+    end)
+    f:SetScript("OnLeave", function()
+        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+    end)
+end
+
+local function ProfilePill(parent, isB)
+    local p = EllesmereUI.MakePill(parent, 20, "ARTWORK", 1)
+    p._isB = isB
+    local fs = EllesmereUI.MakeFont(p, 12, nil, 1, 1, 1, 0.9)
+    if isB then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1) end
+    fs:SetWordWrap(false)
+    fs:SetJustifyH("LEFT")
+    p._text = fs
+    local dot = EllesmereUI.MakePill(p, 6, "OVERLAY", 7)
+    dot:SetPoint("LEFT", p, "LEFT", 8, 0)
+    if isB then dot:SetFill(CMP_R, CMP_G, CMP_B, 1) else dot:SetFill(1, 1, 1, 1) end
+    p._dot = dot
+    HoverTip(p, function() return p._name or "" end)
+    return p
+end
+
 local function EnsureBanner()
     if banner then return banner end
-    local root = EllesmereUI._panelBody or UIParent
-    banner = CreateFrame("Frame", nil, root)
-    banner:SetSize(800, 58)
-    banner:SetPoint("BOTTOM", _G.EllesmereUIClickArea or root, "TOP", 0, 0)
-    banner:SetClampedToScreen(true)
-    banner:SetFrameStrata("DIALOG")
-    local bg = banner:CreateTexture(nil, "BACKGROUND")
+    banner = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
+    banner:SetSize(800, STRIP_H)
+    local pad = EllesmereUI.CONTENT_PAD or 45
+    local box = CreateFrame("Frame", nil, banner)
+    box:SetPoint("TOPLEFT", banner, "TOPLEFT", pad - 12, -10)
+    box:SetPoint("TOPRIGHT", banner, "TOPRIGHT", -(pad - 12), -10)
+    box:SetHeight(STRIP_BOX_H)
+    local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(0.05, 0.05, 0.06, 0.92)
-    EllesmereUI.MakeRoundedBorder(banner, CMP_R, CMP_G, CMP_B, 0.7, bg)
-    bannerText = banner:CreateFontString(nil, "OVERLAY")
-    bannerText:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 13, "")
-    bannerText:SetPoint("TOPLEFT", banner, "TOPLEFT", 16, -8)
-    bannerText:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
-    bannerShows = banner:CreateFontString(nil, "OVERLAY")
-    bannerShows:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 11, "")
-    bannerShows:SetPoint("LEFT", bannerText, "RIGHT", 14, 0)
-    bannerStatus = banner:CreateFontString(nil, "OVERLAY")
-    bannerStatus:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 11, "")
-    bannerStatus:SetPoint("TOPLEFT", bannerText, "BOTTOMLEFT", 0, -4)
-    bannerStatus:SetPoint("RIGHT", banner, "RIGHT", -360, 0)
-    bannerStatus:SetJustifyH("LEFT")
-    bannerStatus:SetWordWrap(false)
-    bannerStatus:SetTextColor(1, 1, 1, 0.75)
-    bannerHint = banner:CreateFontString(nil, "OVERLAY")
-    bannerHint:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 10, "")
-    bannerHint:SetPoint("BOTTOMLEFT", banner, "BOTTOMLEFT", 16, 7)
-    bannerHint:SetPoint("RIGHT", banner, "RIGHT", -360, 0)
-    bannerHint:SetJustifyH("LEFT")
-    bannerHint:SetWordWrap(false)
-    bannerHint:SetTextColor(1, 1, 1, 0.45)
-    bannerHint:SetText(L("Hover a badge for both values; positions show in the sidebar tooltip."))
+    bg:SetColorTexture(0.05, 0.06, 0.065, 0.92)
+    EllesmereUI.MakeRoundedBorder(box, CMP_R, CMP_G, CMP_B, 0.55, bg)
+    banner._box = box
+    bannerText = EllesmereUI.MakeFont(box, 13, nil, CMP_R, CMP_G, CMP_B, 1)
+    bannerText:SetPoint("LEFT", box, "LEFT", 12, 0)
+    bannerText:SetText(L("Comparing"))
+    HoverTip(box, function()
+        return Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?") .. "\n"
+            .. L("Hover a badge for both values; positions show in the sidebar tooltip.")
+    end)
+    local pillA = ProfilePill(box, false)
+    pillA:SetPoint("LEFT", bannerText, "RIGHT", 10, 0)
+    local vs = EllesmereUI.MakeFont(box, 11, nil, 1, 1, 1, 0.45)
+    vs:SetPoint("LEFT", pillA, "RIGHT", 6, 0)
+    vs:SetText(L("vs"))
+    local pillB = ProfilePill(box, true)
+    pillB:SetPoint("LEFT", vs, "RIGHT", 6, 0)
+    banner._pillA, banner._pillB = pillA, pillB
 
-    local close = BannerButton(banner, 74, L("Close"))
-    close:SetPoint("RIGHT", banner, "RIGHT", -12, 0)
+    local close = BannerButton(box, 74, L("Close"))
+    close:SetPoint("RIGHT", box, "RIGHT", -6, 0)
     close:SetScript("OnClick", function() End() end)
 
     -- Press and hold: the page shows B while the button is down. Every
     -- release path (mouse up anywhere, the banner hiding) shows A again.
-    local peek = BannerButton(banner, 96, L("Hold to Peek"))
+    local peek = BannerButton(box, 96, L("Hold to Peek"))
     peek:SetPoint("RIGHT", close, "LEFT", -8, 0)
     peek:SetScript("OnMouseDown", function() StartPeek() end)
     peek:SetScript("OnMouseUp", function() StopPeek() end)
@@ -916,7 +975,7 @@ local function EnsureBanner()
     end)
     banner._peek = peek
 
-    local only = BannerToggle(banner, L("Only differences"))
+    local only = BannerToggle(box, L("Only differences"))
     only:SetPoint("RIGHT", peek, "LEFT", -14, 0)
     only:SetScript("OnClick", function()
         S.onlyDiff = not S.onlyDiff
@@ -934,6 +993,29 @@ local function EnsureBanner()
     end)
     banner._only = only
     UpdateOnlyButton()
+
+    -- One line, cut at the controls; the whole text in the tooltip.
+    local status = CreateFrame("Frame", nil, box)
+    status:SetPoint("LEFT", pillB, "RIGHT", 14, 0)
+    status:SetPoint("RIGHT", only, "LEFT", -14, 0)
+    status:SetHeight(STRIP_BOX_H)
+    bannerStatus = EllesmereUI.MakeFont(status, 12, nil, 1, 1, 1, 0.75)
+    bannerStatus:SetPoint("LEFT", status, "LEFT", 0, 0)
+    bannerStatus:SetPoint("RIGHT", status, "RIGHT", 0, 0)
+    bannerStatus:SetJustifyH("LEFT")
+    bannerStatus:SetWordWrap(false)
+    HoverTip(status, function() return bannerStatus:GetText() or "" end)
+
+    previewHint = EllesmereUI.MakePill(banner, 20, "ARTWORK", 1)
+    previewHint:SetFill(1, 1, 1, 0.08)
+    previewHint._text = EllesmereUI.MakeFont(previewHint, 11, nil, 1, 1, 1, 0.8)
+    previewHint._text:SetPoint("LEFT", previewHint, "LEFT", 8, 0)
+    previewHint._text:SetPoint("RIGHT", previewHint, "RIGHT", -8, 0)
+    previewHint._text:SetWordWrap(false)
+    HoverTip(previewHint, function()
+        return Lf("The preview shows '%1$s'.", previewHint._name or "?")
+    end)
+    previewHint:Hide()
     banner:Hide()
     return banner
 end
@@ -952,7 +1034,6 @@ end
 
 local function UpdateBanner(excluded, pageN, restN, grayN)
     if not banner then return end
-    bannerText:SetText(Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?"))
     UpdateShows()
     local s
     local module = EllesmereUI:GetActiveModule()
@@ -1564,10 +1645,15 @@ End = function(keep)
     wipe(S.rows); wipe(S.passDirty); wipe(passQueue); wipe(S.covered)
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
     S.aRoot, S.bRoot, S.bGid, S.root = nil, nil, nil, nil
-    if banner then banner:Hide() end
     coveredCache = nil
     for region in pairs(marked) do HideMark(region) end
+    if previewHint then previewHint:Hide() end
+    -- A restart keeps the strip in place (no layout jump) until Start shows it.
     if not keep then
+        if banner then
+            if EllesmereUI.SetCompareStrip then EllesmereUI.SetCompareStrip(nil) end
+            banner:Hide()
+        end
         PushCounts(true)
         if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
         if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(false) end
@@ -1625,7 +1711,8 @@ Start = function(bName, keep)
             if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(true) end
             RunPass()
             PushCounts()
-            EnsureBanner():Show()
+            EnsureBanner()
+            if EllesmereUI.SetCompareStrip then EllesmereUI.SetCompareStrip(banner, STRIP_H) end
             UpdateBanner(IsExcludedPage(), 0)
             RequestWalk()
         end)
