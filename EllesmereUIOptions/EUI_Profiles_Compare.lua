@@ -14,7 +14,7 @@ local L, Lf = EllesmereUI.L, EllesmereUI.Lf
 
 -- Compare colour: EllesmereUI.COMPARE_RGB (Panel), one hue for every piece of
 -- the mode. The left bar's shape is the main tell, not the hue.
-local CMP_RGB = EllesmereUI.COMPARE_RGB or { 0.88, 0.69, 0.31 }
+local CMP_RGB = EllesmereUI.COMPARE_RGB or { 12/255, 210/255, 157/255 }
 local CMP_R, CMP_G, CMP_B = CMP_RGB[1], CMP_RGB[2], CMP_RGB[3]
 local CMP_HEX = string.format("|cff%02x%02x%02x", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5)
 
@@ -682,8 +682,9 @@ end
 -- (hidden) pages too, not only the one on screen.
 local marked = setmetatable({}, { __mode = "k" })
 
--- A slot whose every difference is "(not set)" in B exists only in A: its
--- label and its control's text are struck through (EllesmereUI.SetStrike).
+-- A slot whose every difference is "(not set)" in B exists only in A: while
+-- Hold to Peek shows B, its label and its control's text are struck through
+-- (EllesmereUI.SetStrike). Outside the peek the page shows A, where it exists.
 local function FrameText(c)
     if not (c and c.GetRegions) then return nil end
     for _, r in ipairs({ c:GetRegions() }) do
@@ -741,8 +742,10 @@ local function ShowMark(region, title, diffs)
     marked[region] = true
     local gone = #diffs > 0
     for i = 1, #diffs do if not diffs[i].bGone then gone = false; break end end
-    if gone or m._struck then StrikeSlot(region, gone) end
-    m._struck = gone or nil
+    m._gone = gone or nil
+    local want = gone and S.peeking or false
+    if want or m._struck then StrikeSlot(region, want) end
+    m._struck = want or nil
 end
 
 -- The badge's card: a table (setting | A | B) in the house tooltip look
@@ -846,8 +849,31 @@ local function BannerButton(parent, w, text, onClick)
     local btn = CreateFrame("Button", nil, parent)
     PP.Size(btn, w, 32)
     btn:SetFrameLevel(parent:GetFrameLevel() + 2)
-    EllesmereUI.MakeStyledButton(btn, text, 13, EllesmereUI.WB_COLOURS, onClick)
+    local _, brd, lbl = EllesmereUI.MakeStyledButton(btn, text, 13, EllesmereUI.WB_COLOURS, onClick)
+    btn._brd, btn._lbl = brd, lbl
     return btn
+end
+
+-- A Hold to Peek button glows in the compare colour while held (outline and
+-- label); release puts back its hover or rest look. btn._brd/_lbl from
+-- MakeStyledButton.
+local function PeekGlow(btn, on)
+    if not (btn._brd and btn._lbl) then return end
+    if not btn._glowHooked then
+        btn._glowHooked = true
+        local function Keep(self) if self._held then PeekGlow(self, true) end end
+        btn:HookScript("OnEnter", Keep)
+        btn:HookScript("OnLeave", Keep)
+    end
+    btn._held = on
+    if on then
+        btn._brd:SetColor(CMP_R, CMP_G, CMP_B, 1)
+        btn._lbl:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+        return
+    end
+    local c, o = EllesmereUI.WB_COLOURS, btn:IsMouseOver() and 4 or 0
+    btn._brd:SetColor(c[9 + o], c[10 + o], c[11 + o], c[12 + o])
+    btn._lbl:SetTextColor(c[17 + o], c[18 + o], c[19 + o], c[20 + o])
 end
 
 local StartPeek, StopPeek   -- forward
@@ -1013,9 +1039,9 @@ local function EnsureBanner()
     -- release path (mouse up anywhere, the banner hiding) shows A again.
     local peek = BannerButton(box, 120, L("Hold to Peek"))
     PP.Point(peek, "RIGHT", close, "LEFT", -8, 0)
-    peek:SetScript("OnMouseDown", function() StartPeek() end)
-    peek:SetScript("OnMouseUp", function() StopPeek() end)
-    peek:SetScript("OnHide", function() StopPeek() end)
+    peek:SetScript("OnMouseDown", function() PeekGlow(peek, true); StartPeek() end)
+    peek:SetScript("OnMouseUp", function() PeekGlow(peek, false); StopPeek() end)
+    peek:SetScript("OnHide", function() PeekGlow(peek, false); StopPeek() end)
     peek:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
             EllesmereUI.ShowWidgetTooltip(self, L("Shows the other profile's values on this page while held. Nothing is changed."))
@@ -1099,7 +1125,7 @@ local function UpdateBanner(excluded, pageN, restN)
             s = Lf("%1$d Unlock Mode layout differences.", rootN)
         end
     elseif excluded then
-        s = L("Pick a module in the sidebar to compare its settings.")
+        s = ""
     elseif S.onlyInA then
         s = Lf("This entry exists only in '%1$s'.", S.aName or "?")
     else
@@ -1322,9 +1348,10 @@ local function MenuNote(folder, page, key)
     return nil
 end
 
--- An entry only in A (the active profile) is struck through in the menu.
+-- An entry only in A (the active profile) is struck through in the menu
+-- while Hold to Peek shows B; outside the peek only its "only in" pill shows.
 local function MenuStrike(folder, page, key)
-    if not (S.active and S.passDone) then return false end
+    if not (S.active and S.passDone and S.peeking) then return false end
     local r = S.rows[folder] and S.rows[folder][page]
     local e = r and r.variants and r.variants[key]
     return e and e.onlyA and true or false
@@ -1415,8 +1442,10 @@ local function UpdateSelectorBadges()
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     for btn, info in pairs(menuButtons) do
         if btn._cmpSel == info then
-            -- The shown entry exists only in A: its name on the button is struck.
-            local struck = S.active and S.onlyInA and info.folder == module and info.page == page or false
+            -- The shown entry exists only in A: while peeking at B its name on
+            -- the button is struck.
+            local struck = S.active and S.peeking and S.onlyInA and info.folder == module
+                and info.page == page or false
             local fs = struck and FrameText(btn) or btn._euiCmpStruck
             if fs and EllesmereUI.SetStrike then EllesmereUI.SetStrike(fs, struck) end
             btn._euiCmpStruck = struck and fs or nil
@@ -1767,17 +1796,34 @@ local function RefreshWidgetsQuietly()
     if repaint then pcall(repaint) end
 end
 
+-- Strikes follow the peek: the slots whose values are all "(not set)" in B
+-- and the selector button of an entry only in A.
+local function ApplyStrikes()
+    for region in pairs(marked) do
+        local m = region._euiCmpMark
+        local want = m and m._gone and S.peeking or false
+        if m and (want or m._struck) then StrikeSlot(region, want) end
+        if m then m._struck = want or nil end
+    end
+    UpdateSelectorBadges()
+end
+
+-- An entry B lacks (inB false): the widgets stay on A, the peek only strikes
+-- its name, since B has nothing to show for it.
 StartPeek = function()
     if not S.active or S.peeking or IsExcludedPage() or not CanFastRefresh() then return end
     S.peeking = true
     UpdateShows()
     local ok, inB = UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), RefreshWidgetsQuietly)
-    if not ok or not inB then StopPeek() end
+    if not ok then StopPeek(); return end
+    if inB == false and not S.onlyInA then StopPeek(); return end
+    ApplyStrikes()
 end
 
 StopPeek = function()
     if not S.peeking then return end
     S.peeking = false
+    ApplyStrikes()
     UpdateShows()
     if CanFastRefresh() then EllesmereUI:RefreshPage() end
     local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
@@ -2002,9 +2048,10 @@ do
         tag:SetMouseClickEnabled(false)
         tag:SetMouseMotionEnabled(true)
         tag:SetPoint("TOPLEFT", g, "TOPLEFT", 3, -3)
-        local fs = tag:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(EllesmereUI.EXPRESSWAY or STANDARD_TEXT_FONT, 12, "OUTLINE")
-        fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+        -- House font with a shadow, no outline (thin over the mover art).
+        local fs = EllesmereUI.MakeFont(tag, 12, nil, CMP_R, CMP_G, CMP_B, 1)
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 0.9)
         fs:SetWordWrap(false)
         fs:SetPoint("TOPLEFT")
         tag._fs = fs
@@ -2021,9 +2068,9 @@ do
         f:SetPoint("BOTTOMLEFT", m, "BOTTOMLEFT", 2, 2)
         f:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -2, 2)
         f:SetHeight(14)
-        local fs = f:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(EllesmereUI.EXPRESSWAY or STANDARD_TEXT_FONT, 11, "OUTLINE")
-        fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+        local fs = EllesmereUI.MakeFont(f, 11, nil, CMP_R, CMP_G, CMP_B, 1)
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 0.9)
         fs:SetWordWrap(false)
         fs:SetAllPoints()
         fs:SetJustifyH("CENTER")
@@ -2094,7 +2141,7 @@ do
         g:SetPoint(place.point, UIParent, place.relPoint, place.x * r, place.y * r)
         g._line:SetThickness(math.max(1, 1.5 * Px(g) / (EllesmereUI.PP and EllesmereUI.PP.mult or 1)))
         Dashes(g, w, h)
-        g._tag._fs:SetText(S.bName or "")
+        g._tag._fs:SetText(Label(key) .. " - " .. (S.bName or "?"))
         g._tag:SetSize(math.min(w - 6, g._tag._fs:GetStringWidth() + 2), 14)
         g:Show()
         -- Different stored points that land on the same spot: no ghost.
@@ -2156,10 +2203,11 @@ do
         PP.Size(peek, 120, 30)
         PP.Point(peek, "RIGHT", bar, "RIGHT", -8, 0)
         peek:SetFrameLevel(bar:GetFrameLevel() + 2)
-        EllesmereUI.MakeStyledButton(peek, L("Hold to Peek"), 13, EllesmereUI.WB_COLOURS)
-        peek:SetScript("OnMouseDown", function() PeekUnlock(true) end)
-        peek:SetScript("OnMouseUp", function() PeekUnlock(false) end)
-        peek:SetScript("OnHide", function() PeekUnlock(false) end)
+        local _, brd, plbl = EllesmereUI.MakeStyledButton(peek, L("Hold to Peek"), 13, EllesmereUI.WB_COLOURS)
+        peek._brd, peek._lbl = brd, plbl
+        peek:SetScript("OnMouseDown", function() PeekGlow(peek, true); PeekUnlock(true) end)
+        peek:SetScript("OnMouseUp", function() PeekGlow(peek, false); PeekUnlock(false) end)
+        peek:SetScript("OnHide", function() PeekGlow(peek, false); PeekUnlock(false) end)
         return bar
     end
 

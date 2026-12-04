@@ -2091,14 +2091,15 @@ local function BuildSidebar()
         end
     end
     -- Compare Profiles (EUI_Profiles_Compare.lua): rows that differ per module,
-    -- a teal count pill left of the row's right-side icons (the label then ends
+    -- a count pill left of the row's right-side icons (the label then ends
     -- at it) with a tooltip by tab; the same call numbers the tabs (ApplyTabCompare).
     -- counts = { [folder] = n }; details[folder] = { pages = { [page] = n },
     -- labels = { [page] = { row name, ... } }, extra = { line, ... } }. nil
     -- clears every row and tab.
     do
-        -- Compare colour (amber, the house status amber): pills, marks, ghosts.
-        EllesmereUI.COMPARE_RGB = { 0.88, 0.69, 0.31 }
+        -- Compare colour (the fixed EUI green #0CD29D, not the theme accent):
+        -- pills, marks, ghosts.
+        EllesmereUI.COMPARE_RGB = { 12/255, 210/255, 157/255 }
         -- A pill: the house pill art (EllesmereUI.SetPillArt) on a pixel layer,
         -- so its round ends stay crisp at every Window Scale; a pill as wide as
         -- it is tall is a circle. pill:SetFill(r, g, b, a); pill:SetPillWidth(w),
@@ -2177,7 +2178,7 @@ local function BuildSidebar()
             ln:SetSize(math.max(1, w), PanelPP.mult or 1)
             ln:Show()
         end
-        -- The count pill of the sidebar, tabs and menus: amber text on a soft amber fill.
+        -- The count pill of the sidebar, tabs and menus: compare-colour text on a soft fill.
         function EllesmereUI.MakeCompareCountPill(parent, frame)
             local c = EllesmereUI.COMPARE_RGB
             return EllesmereUI.MakeCountPill(parent, 18, 11, { c[1], c[2], c[3], 0.2 }, { c[1], c[2], c[3], 1 }, frame)
@@ -2270,12 +2271,15 @@ local function BuildSidebar()
                     fs:SetShown(on)
                     btn._cmpHit:SetShown(on)
                     btn._cmpTip = on and d and SidebarTip(folder, d) or nil
+                    -- Only labels BuildSidebar right-anchored: a LEFT-only label
+                    -- (Unlock Mode) given a RIGHT anchor would center between both.
                     local label = btn._label
-                    if label and rightEdge then
+                    local labelEdge = btn._syncBtn or btn._pwrBtn or btn._dlIcon
+                    if label and labelEdge then
                         if on then
                             label:SetPoint("RIGHT", fs, "LEFT", -6, 0)
                         else
-                            label:SetPoint("RIGHT", rightEdge, "LEFT", -6, 0)
+                            label:SetPoint("RIGHT", labelEdge, "LEFT", -6, 0)
                         end
                     end
                 end
