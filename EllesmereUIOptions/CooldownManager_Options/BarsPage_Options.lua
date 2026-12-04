@@ -1108,7 +1108,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         -- Compare Profiles closes the menu when its notes go stale (built on every open).
         ddBtn._invalidateMenu = function() if ddMenu then ddMenu:Hide() end end
         ddBtn._compareMenuOpen = function() return ddMenu ~= nil and ddMenu:IsShown() end
-        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn) end
+        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn, "EllesmereUICooldownManager", "CDM Bars") end
 
         PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
         fy = fy - DD_H - PV_PAD
