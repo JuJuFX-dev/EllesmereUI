@@ -966,10 +966,15 @@ end
 
 -- Modules whose options file registers a panel preview repaint
 -- (EllesmereUI._comparePreview[folder]): a peek shows B there too. The hint
--- never claims B for a preview that keeps A.
+-- never claims B for a preview that keeps A: a module may name the pages
+-- whose preview follows (EllesmereUI._comparePreviewPages[folder]).
 local function PreviewRepaint(module)
     local t = EllesmereUI._comparePreview
-    return t and module and t[module] or nil
+    local fn = t and module and t[module]
+    local only = fn and EllesmereUI._comparePreviewPages
+    only = only and only[module]
+    if only and not only[EllesmereUI:GetActivePage()] then return nil end
+    return fn or nil
 end
 
 local function UpdatePreviewHint()

@@ -37,6 +37,11 @@ local function Refresh()
     if ktPv then ns._MT_Preview.Repaint(ktPv) end
 end
 
+-- The header sample alone, for Compare Profiles' peek (EUI_MythicTimer_Options.lua).
+function ns._KT_PreviewRepaint()
+    if ktPv then ns._MT_Preview.Repaint(ktPv) end
+end
+
 local function Set(key, v)
     local c = KT(); if not c then return end
     c[key] = v
