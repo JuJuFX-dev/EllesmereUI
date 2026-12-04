@@ -18,15 +18,19 @@ local CMP_R, CMP_G, CMP_B = 0.18, 0.91, 0.82
 
 local EPS = 1e-4
 
--- Pages the mode does not mark: no per-profile module data, or data the
--- override system keeps in account-wide stores (RF HoverCast).
+-- Pages the mode does not mark: no per-profile data, or data the override
+-- system keeps in account-wide stores (RF HoverCast).
 local EXCLUDED = {
     ["_EUIProfiles"] = true,
     ["_EUIPatchNotes"] = true,
     ["_EUIGlobal"] = true,
-    ["_EUIAppearance"] = true,
     ["EllesmereUIRaidFrames"] = { ["HoverCast"] = true },
 }
+
+-- Sidebar entries that count profile-root data instead of a module db:
+-- fonts, number format, dark mode and per-profile colors on Appearance,
+-- unlock anchor links on Global Settings.
+local ROOT_MODULES = { ["_EUIAppearance"] = true, ["_EUIGlobal"] = true }
 
 -- Copy of PRIVATE_ADDON_KEYS (EllesmereUI_Profiles.lua, file-local there):
 -- per-character data parked in a profile, never compared.
@@ -45,6 +49,7 @@ local S = {
     rawN = {},           -- folder -> count
     dirty = {},          -- folder -> true: raw diff to recompute
     bGid = nil,          -- B's conditional group that would apply now
+    root = nil,          -- B's profile-root data swapped in by UnderB (BuildRootCopies)
     peeking = false,
     swapped = nil,       -- db -> real profile while UnderB runs
     pageCount = 0,
@@ -102,8 +107,9 @@ local function RawWalk(a, b, folder, prefix, out, depth)
             for k in pairs(t) do
                 if not seen[k] and not (type(k) == "string" and k:sub(1, 1) == "_") then
                     seen[k] = true
-                    local va = type(a) == "table" and a[k] or nil
-                    local vb = type(b) == "table" and b[k] or nil
+                    local va, vb
+                    if type(a) == "table" then va = a[k] end
+                    if type(b) == "table" then vb = b[k] end
                     local path = prefix and (prefix .. PS .. tostring(k)) or tostring(k)
                     if IsColor(va) or IsColor(vb) then
                         if not (IsColor(va) and IsColor(vb) and SameDeep(va, vb)) then
@@ -253,6 +259,37 @@ local function ResolveBGid()
     return gid
 end
 
+local function CountRaw(folder, out)
+    local n = 0
+    for _ in pairs(out) do n = n + 1 end
+    S.raw[folder], S.rawN[folder] = out, n
+end
+
+-- Raid Frames' party_<key> values show only where the key's section is set
+-- to custom (EllesmereUIRaidFrames: _IsPartySectionCustom reads
+-- partySyncSections[section] == false); elsewhere the party tab shows the
+-- raid value, so a party_ difference there is seen nowhere.
+local function DropDeadPartyKeys(folder, a, b, out)
+    if folder ~= "EllesmereUIRaidFrames" then return end
+    local rf = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIRaidFrames
+    local sections = rf and rf._PARTY_KEY_SECTION
+    if type(sections) ~= "table" then return end
+    local prefix = folder .. FS .. "party_"
+    for fkey in pairs(out) do
+        if fkey:sub(1, #prefix) == prefix then
+            local base = fkey:sub(#prefix + 1):match("^[^" .. PS .. "]+")
+            local sec = base and sections[base]
+            if sec then
+                local sa = type(a.partySyncSections) == "table" and a.partySyncSections
+                local sb = type(b.partySyncSections) == "table" and b.partySyncSections
+                if not ((sa and sa[sec] == false) or (sb and sb[sec] == false)) then
+                    out[fkey] = nil
+                end
+            end
+        end
+    end
+end
+
 local function ComputeRaw(folder)
     local a, b = LiveProfileOf(folder), S.copies[folder]
     local out = {}
@@ -265,10 +302,70 @@ local function ComputeRaw(folder)
             a, b = a2, b2
         end
         RawWalk(a, b, folder, nil, out, 0)
+        DropDeadPartyKeys(folder, a, b, out)
     end
-    local n = 0
-    for _ in pairs(out) do n = n + 1 end
-    S.raw[folder], S.rawN[folder] = out, n
+    CountRaw(folder, out)
+end
+
+-- B's profile-root data as the game would load it on a switch. Fonts: B's
+-- snapshot, or none (a switch then keeps the current fonts). Colors: only
+-- sections set per profile come from B; a shared section reads the same
+-- table for both profiles, so it keeps A's (it may pull from A's root).
+local ROOT_FIELDS = { "numberFormat", "darkMode", "customColors" }
+local function BuildRootCopies()
+    local DeepCopy = EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
+    local a, b = S.aRoot, S.bRoot
+    if not (DeepCopy and a and b) then S.root = nil; return end
+    local r = { fields = {} }
+    r.fields.numberFormat = DeepCopy(b.numberFormat)
+    r.fields.darkMode = DeepCopy(b.darkMode)
+    local secOf = EllesmereUI._COLOR_SECTION_OF
+    local applyAll = EllesmereUI.ColorSectionApplyAll
+    if type(secOf) == "table" and applyAll then
+        local cc, aCC, bCC = {}, a.customColors or {}, b.customColors or {}
+        for k, v in pairs(aCC) do cc[k] = v end
+        for key, section in pairs(secOf) do
+            if not applyAll(section) then
+                cc[key] = DeepCopy(bCC[key])
+            end
+        end
+        r.fields.customColors = cc
+    else
+        r.fields.customColors = a.customColors
+    end
+    if type(b.fonts) == "table" then
+        local f = DeepCopy(b.fonts)
+        if f.global == nil then f.global = "Expressway" end
+        if f.outlineMode == nil then f.outlineMode = "shadow" end
+        r.fonts = f
+    end
+    S.root = r
+end
+
+local function ComputeRootRaw()
+    local a, b, r = S.aRoot, S.bRoot, S.root
+    local app, glob = {}, {}
+    if a and b and r then
+        local mod = "_EUIAppearance"
+        local liveFonts = EllesmereUIDB.fonts
+        if r.fonts and type(liveFonts) == "table" then
+            RawWalk(liveFonts, r.fonts, mod, "fonts", app, 0)
+        end
+        RawWalk(a.numberFormat or {}, r.fields.numberFormat or {}, mod, "numberFormat", app, 0)
+        RawWalk(a.darkMode or {}, r.fields.darkMode or {}, mod, "darkMode", app, 0)
+        RawWalk(a.customColors or {}, r.fields.customColors or {}, mod, "customColors", app, 0)
+        -- A profile without a snapshot is stamped from the live links on its
+        -- first switch, so it would get A's links: nothing to count.
+        local snap = EllesmereUI._SnapshotUnlockLayout
+        if snap and type(b.unlockLayout) == "table" then
+            local ok, live = pcall(snap)
+            if ok and type(live) == "table" then
+                RawWalk(live, b.unlockLayout, "_EUIGlobal", "unlockLayout", glob, 0)
+            end
+        end
+    end
+    CountRaw("_EUIAppearance", app)
+    CountRaw("_EUIGlobal", glob)
 end
 
 -------------------------------------------------------------------------------
@@ -289,9 +386,34 @@ UnderB = function(fn, ...)
             db.profile = c
         end
     end
+    -- Profile-root data: the same rule, put back before UnderB returns.
+    local r, aRoot = S.root, S.aRoot
+    local savedFields, savedFonts
+    if r and aRoot then
+        savedFields = {}
+        for _, f in ipairs(ROOT_FIELDS) do
+            savedFields[f] = aRoot[f]
+            aRoot[f] = r.fields[f]
+        end
+        if r.fonts then
+            savedFonts = EllesmereUIDB.fonts
+            EllesmereUIDB.fonts = r.fonts
+            if EllesmereUI.InvalidateFontCache then EllesmereUI.InvalidateFontCache() end
+        end
+    end
     local ok, err = pcall(fn, ...)
     for db, real in pairs(saved) do db.profile = real end
+    if savedFields then
+        for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
+    end
+    if savedFonts then EllesmereUIDB.fonts = savedFonts end
     S.swapped = nil
+    -- Caches filled from B during the call are dropped (each rebuilds from A).
+    if savedFields then
+        if savedFonts and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
+        if EllesmereUI.RefreshNumberFormat then pcall(EllesmereUI.RefreshNumberFormat) end
+        if EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
+    end
     if not ok and err then geterrorhandler()(err) end
     return ok, err
 end
@@ -372,6 +494,13 @@ local function ChipText(acc, p)
         end
     end
     if type(v) == "boolean" then return v and L("On") or L("Off") end
+    if type(v) == "number" and t == "slider" then
+        -- The slider box's own format (FormatVal in BuildSliderCore).
+        local step = acc.pixel and 1 or (tonumber(acc.step) or 1)
+        if step >= 1 then return tostring(math.floor(v + 0.5)) end
+        if step < 0.1 then return string.format("%.2f", v) end
+        return string.format("%.1f", v)
+    end
     if type(v) == "number" then return FmtNumber(v) end
     if type(v) == "string" then
         if #v > 24 then v = v:sub(1, 23) .. "..." end
@@ -411,7 +540,7 @@ local function EnsureMark(region)
     local sw = m:CreateTexture(nil, "OVERLAY", nil, 7)
     PP.Size(sw, 8, 8)
     PP.Point(sw, "RIGHT", chip, "LEFT", -3, 0)
-    m._chip, m._swatch = chip, sw
+    m._chip, m._swatch, m._bar = chip, sw, bar
     region._euiCmpMark = m
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(region) then
@@ -430,9 +559,19 @@ local function HideMark(region)
     marked[region] = nil
 end
 
-local function ShowMark(region, text, r, g, b)
+-- gray: a row whose getters read nothing the swap reaches (a table kept
+-- from the page build, account data): its two values cannot be told apart.
+local function ShowMark(region, text, r, g, b, gray)
     local m = EnsureMark(region)
-    m._chip:SetText(text and (L("B:") .. " " .. text) or "")
+    local cr, cg, cb = CMP_R, CMP_G, CMP_B
+    if gray then cr, cg, cb = 0.55, 0.55, 0.55 end
+    m._bar:SetColorTexture(cr, cg, cb, 0.95)
+    m._chip:SetTextColor(cr, cg, cb, 1)
+    if gray then
+        m._chip:SetText(L("not comparable"))
+    else
+        m._chip:SetText(text and (L("B:") .. " " .. text) or "")
+    end
     if r then
         m._swatch:SetColorTexture(r, g, b, 1)
         m._swatch:Show()
@@ -499,7 +638,7 @@ local function EnsureBanner()
     bannerHint:SetJustifyH("LEFT")
     bannerHint:SetWordWrap(false)
     bannerHint:SetTextColor(1, 1, 1, 0.45)
-    bannerHint:SetText(L("Fonts, shared colors and positions are not compared."))
+    bannerHint:SetText(L("Positions and anchors are counted in the sidebar, not marked on rows."))
 
     local close = BannerButton(banner, 74, L("Close"))
     close:SetPoint("RIGHT", banner, "RIGHT", -12, 0)
@@ -525,7 +664,7 @@ local function EnsureBanner()
     return banner
 end
 
-local function UpdateBanner(excluded, pageN, restN)
+local function UpdateBanner(excluded, pageN, restN, grayN)
     if not banner then return end
     bannerText:SetText(Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?"))
     local s
@@ -535,6 +674,9 @@ local function UpdateBanner(excluded, pageN, restN)
         s = Lf("%1$d rows differ on this page, %2$d more settings in this module.", pageN, restN)
     else
         s = Lf("%1$d rows differ on this page.", pageN)
+    end
+    if grayN and grayN > 0 then
+        s = s .. "  " .. Lf("%1$d rows not comparable.", grayN)
     end
     bannerStatus:SetText(s)
     if banner._peek then banner._peek:SetShown(not excluded) end
@@ -589,18 +731,18 @@ end
 -- public SlotReads; nil without it, the banner then counts the page only).
 -- The keys the shown slots read change only with the page or the selection
 -- (a forced refresh); the set is kept until then, not rebuilt every walk.
+-- noReads: cfg -> true for slots whose getters read no traced key.
 local coveredCache = nil
-local function RestCount(slots)
+local function SlotInfo(slots)
     local SlotReads = EllesmereUI.SpecOverrides_SlotReads
-    local module = EllesmereUI:GetActiveModule()
-    local raw = module and S.raw[module]
-    if not (SlotReads and raw) then return nil end
-    local covered = coveredCache
-    if not covered then
-        covered = {}
-        coveredCache = covered
+    if not SlotReads then return nil end
+    if not coveredCache then
+        local covered, noReads = {}, {}
+        coveredCache = { covered = covered, noReads = noReads }
         for i = 1, #slots do
-            local reads = SlotReads(slots[i]._captureCfg)
+            local cfg = slots[i]._captureCfg
+            local reads = SlotReads(cfg)
+            if next(reads) == nil then noReads[cfg] = true end
             for fkey in pairs(reads) do
                 covered[fkey] = true
                 -- colour leaves are one raw entry above their r/g/b reads
@@ -609,6 +751,17 @@ local function RestCount(slots)
             end
         end
     end
+    return coveredCache
+end
+
+local function RestCount(slots)
+    local module = EllesmereUI:GetActiveModule()
+    local raw = module and S.raw[module]
+    -- Root data is read untraced, so no slot ever covers it: page count only.
+    if not raw or ROOT_MODULES[module] then return nil end
+    local info = SlotInfo(slots)
+    if not info then return nil end
+    local covered = info.covered
     local n = 0
     for fkey in pairs(raw) do
         if not covered[fkey] then n = n + 1 end
@@ -636,6 +789,18 @@ local function StillValid()
     return S.bRoot ~= nil
 end
 
+-- B's copies hold B's overrides for the spec and conditional of the start:
+-- a spec change or a conditional flip builds them again.
+local restartQueued = false
+local function RequestRestart()
+    if not S.active or restartQueued then return end
+    restartQueued = true
+    C_Timer.After(0, function()
+        restartQueued = false
+        if S.active and S.bName then Start(S.bName) end
+    end)
+end
+
 local function Walk()
     local root = _G.EllesmereUIFrame
     if not (root and root:IsShown()) then return end
@@ -645,18 +810,25 @@ local function Walk()
     -- (its page refresh marks the module dirty again).
     local recount = next(S.dirty) ~= nil and not EllesmereUI._sliderDragging
     if recount then
+        local rebuilt = false
         for folder in pairs(S.dirty) do
             local sm = EllesmereUIDB.syncedModules
             local t = sm and sm[folder]
             if type(t) == "table" and t[S.aName] and t[S.bName] then
                 S.copies[folder] = BuildCopy(folder)
                 ApplyOverrides(folder)
+                rebuilt = true
             end
             if S.copies[folder] then ComputeRaw(folder) end
+            if ROOT_MODULES[folder] then ComputeRootRaw() end
         end
         wipe(S.dirty)
-        PushCounts()
+        -- A rebuilt synced copy can flip B's Dark Mode tier: B's conditional
+        -- is resolved again, and a change builds everything anew.
+        if rebuilt and ResolveBGid() ~= S.bGid then RequestRestart() end
     end
+    -- Every walk: rows the sidebar built anew since the last push get theirs.
+    PushCounts()
 
     local excluded = IsExcludedPage()
     local slots = {}
@@ -670,8 +842,13 @@ local function Walk()
     local aVals = ReadAll(slots)
     local bVals
     UnderB(function() bVals = ReadAll(slots) end)
+    -- Appearance rows also read profile-root data, which the swap reaches but
+    -- the trace cannot see: no "not comparable" marks there.
+    local module = EllesmereUI:GetActiveModule()
+    local info = (not ROOT_MODULES[module]) and SlotInfo(slots) or nil
+    local noReads = info and info.noReads
 
-    local pageN = 0
+    local pageN, grayN = 0, 0
     for i = 1, #slots do
         local region = slots[i]
         local accs = Accessors(region._captureCfg)
@@ -688,12 +865,15 @@ local function Walk()
             pageN = pageN + 1
             local text, r, g, b = ChipText(diffAcc, diffVal)
             ShowMark(region, text, r, g, b)
+        elseif noReads and noReads[region._captureCfg] then
+            grayN = grayN + 1
+            ShowMark(region, nil, nil, nil, nil, true)
         else
             HideMark(region)
         end
     end
     S.pageCount = pageN
-    UpdateBanner(false, pageN, RestCount(slots))
+    UpdateBanner(false, pageN, RestCount(slots), grayN)
 end
 
 local walkQueued = false
@@ -754,7 +934,7 @@ local function InstallHooks()
     local function onPage()
         if not S.active then return end
         local module = EllesmereUI:GetActiveModule()
-        if module and S.copies[module] then S.dirty[module] = true end
+        if module and (S.copies[module] or ROOT_MODULES[module]) then S.dirty[module] = true end
         RequestWalk()
     end
     local function onNewPage() coveredCache = nil; onPage() end
@@ -764,17 +944,6 @@ local function InstallHooks()
         hooksecurefunc(EllesmereUI, "RefreshPage", function(_, force)
             if force then coveredCache = nil end
             onPage()
-        end)
-    end
-    -- B's copy holds B's overrides for the spec and conditional of the start:
-    -- a spec change or a conditional flip builds it again.
-    local restartQueued = false
-    local function RequestRestart()
-        if not S.active or restartQueued then return end
-        restartQueued = true
-        C_Timer.After(0, function()
-            restartQueued = false
-            if S.active and S.bName then Start(S.bName) end
         end)
     end
     if EllesmereUI.SpecOverrides_Apply then
@@ -789,7 +958,7 @@ local function InstallHooks()
         hooksecurefunc(EllesmereUI, "_NotifySettingWrite", function()
             if not S.active then return end
             local module = EllesmereUI:GetActiveModule()
-            if module and S.copies[module] then S.dirty[module] = true end
+            if module and (S.copies[module] or ROOT_MODULES[module]) then S.dirty[module] = true end
             RequestWalk()
         end)
     end
@@ -819,7 +988,7 @@ End = function()
     S.active = false
     S.token = S.token + 1
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
-    S.aRoot, S.bRoot, S.bGid = nil, nil, nil
+    S.aRoot, S.bRoot, S.bGid, S.root = nil, nil, nil, nil
     if banner then banner:Hide() end
     PushCounts(true)
     coveredCache = nil
@@ -865,9 +1034,11 @@ Start = function(bName)
     EllesmereUI.RunBudgeted(build, 8, function()
         if token ~= S.token then return end
         S.bGid = ResolveBGid()
+        BuildRootCopies()
         EllesmereUI.RunBudgeted(finish, 8, function()
             if token ~= S.token then return end
             if not StillValid() then End(); return end
+            ComputeRootRaw()
             S.active = true
             PushCounts()
             EnsureBanner():Show()
