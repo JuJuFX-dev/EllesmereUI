@@ -2582,24 +2582,47 @@ local function BuildContent()
     PanelPP.Point(contentHeaderDiv, "BOTTOMRIGHT", contentHeaderFrame, "BOTTOMRIGHT", 0, 0)
     contentHeaderDiv:SetHeight(1)
 
+    -- Compare strip (EllesmereUI.SetCompareStrip): sits under the content
+    -- header (or the tabs), the scroll area starts below it.
+    local stripFrame, stripH = nil, 0
+
     local function ApplyContentLayout()
         local wasSuppressed = suppressScrollRangeChanged
         suppressScrollRangeChanged = true
 
+        if stripFrame then
+            stripFrame:ClearAllPoints()
+            PanelPP.Point(stripFrame, "TOPLEFT", clickArea, "TOPLEFT", rightX, -(contentBaseTop + contentHeaderH))
+        end
         scrollFrame:ClearAllPoints()
-        PanelPP.Point(scrollFrame, "TOPLEFT", clickArea, "TOPLEFT", rightX, -(contentBaseTop + contentHeaderH))
+        PanelPP.Point(scrollFrame, "TOPLEFT", clickArea, "TOPLEFT", rightX, -(contentBaseTop + contentHeaderH + stripH))
         -- Anchor bottom to footer top so WoW resolves height from both edges, avoiding
         -- the PanelPP.Point vs PanelPP.Height rounding mismatch (1px flicker at the
         -- scroll area's bottom edge when the content header height changes).
         if footerFrame then
             PanelPP.Point(scrollFrame, "BOTTOMRIGHT", footerFrame, "TOPRIGHT", 0, 0)
         else
-            local newH = contentMaxH - contentHeaderH
+            local newH = contentMaxH - contentHeaderH - stripH
             PanelPP.Height(scrollFrame, newH)
         end
 
         suppressScrollRangeChanged = wasSuppressed
         UpdateScrollThumb()
+    end
+
+    -- frame: shown at full content width and height h between the content
+    -- header and the rows; nil removes the current one. Tabs and header stay.
+    function EllesmereUI.SetCompareStrip(frame, h)
+        if stripFrame and stripFrame ~= frame then stripFrame:Hide() end
+        stripFrame = frame
+        stripH = frame and (h or 0) or 0
+        if frame then
+            frame:SetParent(clickArea)
+            frame:SetFrameLevel(clickArea:GetFrameLevel() + 4)
+            PanelPP.Size(frame, rightW, stripH)
+            frame:Show()
+        end
+        ApplyContentLayout()
     end
 
     -----------------------------------------------------------------------
