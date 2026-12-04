@@ -1082,7 +1082,29 @@ end
 --- live pointer lags membership and panel-open unlock-mode edits, and the RF
 --- real preview must show the layer that WOULD apply at the next boundary.
 --- Second return is baselineLayout for per-element fallback.
-function EllesmereUI.SpecOverrides_EffectiveUnlockLayer()
+--- root (optional): another profile's root table (Compare Profiles): its own
+--- groups and unlock stores are read, nothing is created, and gid names its
+--- applied conditional group (nil = none). Without root the result is unchanged.
+function EllesmereUI.SpecOverrides_EffectiveUnlockLayer(root, gid)
+    if root then
+        local specID = CurrentSpecID()
+        if not specID then return nil end
+        local s = root.specUnlockOverrides
+        local layouts = s and s.layouts
+        if layouts and next(layouts) then
+            for _, g in ipairs(root.specOverrideGroups or {}) do
+                if layouts[g.id] then
+                    for _, sid in ipairs(g.specs or {}) do
+                        if sid == specID then return layouts[g.id], s.baselineLayout end
+                    end
+                end
+            end
+        end
+        local cs = gid and root.condUnlockOverrides
+        local layer = cs and cs.layouts and cs.layouts[gid]
+        if layer then return layer, s and s.baselineLayout or nil end
+        return nil
+    end
     local s = GetUnlockStore()
     if not s then return nil end
     local specID = CurrentSpecID()
