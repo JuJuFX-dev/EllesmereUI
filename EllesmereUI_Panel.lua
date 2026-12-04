@@ -2092,8 +2092,9 @@ local function BuildSidebar()
     end
     -- Compare Profiles (EllesmereUIOptions/EUI_Profiles_Compare.lua): the number
     -- of differences per module, a small teal count left of the row's right-side
-    -- icons (the label's own right anchor); the label ends at the count while it
-    -- shows. counts = { [folder] = n }; nil clears every row.
+    -- icons (the label's own right anchor); on those rows the label ends at the
+    -- count while it shows. Fixed rows (no icons, label anchored LEFT only) keep
+    -- their label as built. counts = { [folder] = n }; nil clears every row.
     EllesmereUI.SetSidebarCompareCounts = function(counts)
         for folder, btn in pairs(sidebarButtons) do
             local n = counts and counts[folder] or 0
@@ -2113,10 +2114,12 @@ local function BuildSidebar()
                 fs:SetText(on and tostring(n) or "")
                 fs:SetShown(on)
                 local label = btn._label
-                if label and on then
-                    label:SetPoint("RIGHT", fs, "LEFT", -6, 0)
-                elseif label and rightEdge then
-                    label:SetPoint("RIGHT", rightEdge, "LEFT", -6, 0)
+                if label and rightEdge then
+                    if on then
+                        label:SetPoint("RIGHT", fs, "LEFT", -6, 0)
+                    else
+                        label:SetPoint("RIGHT", rightEdge, "LEFT", -6, 0)
+                    end
                 end
             end
         end

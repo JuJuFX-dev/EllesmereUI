@@ -311,7 +311,7 @@ end
 -- snapshot, or none (a switch then keeps the current fonts). Colors: only
 -- sections set per profile come from B; a shared section reads the same
 -- table for both profiles, so it keeps A's (it may pull from A's root).
-local ROOT_FIELDS = { "numberFormat", "darkMode", "customColors" }
+local ROOT_FIELDS = { "numberFormat", "darkMode", "customColors", "euiAccent" }
 local function BuildRootCopies()
     local DeepCopy = EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
     local a, b = S.aRoot, S.bRoot
@@ -319,6 +319,7 @@ local function BuildRootCopies()
     local r = { fields = {} }
     r.fields.numberFormat = DeepCopy(b.numberFormat)
     r.fields.darkMode = DeepCopy(b.darkMode)
+    r.fields.euiAccent = DeepCopy(b.euiAccent)
     local secOf = EllesmereUI._COLOR_SECTION_OF
     local applyAll = EllesmereUI.ColorSectionApplyAll
     if type(secOf) == "table" and applyAll then
@@ -342,7 +343,9 @@ local function BuildRootCopies()
     end
     -- Caches to drop after a swap: only for the parts that differ.
     r.nfDiff = not SameDeep(a.numberFormat or {}, r.fields.numberFormat or {})
-    r.ccDiff = not SameDeep(a.customColors or {}, r.fields.customColors or {})
+    -- Colors and dark mode both feed the lazily rebuilt color palette.
+    r.colorDiff = not SameDeep(a.customColors or {}, r.fields.customColors or {})
+        or not SameDeep(a.darkMode or {}, r.fields.darkMode or {})
     S.root = r
 end
 
@@ -358,6 +361,7 @@ local function ComputeRootRaw()
         RawWalk(a.numberFormat or {}, r.fields.numberFormat or {}, mod, "numberFormat", app, 0)
         RawWalk(a.darkMode or {}, r.fields.darkMode or {}, mod, "darkMode", app, 0)
         RawWalk(a.customColors or {}, r.fields.customColors or {}, mod, "customColors", app, 0)
+        RawWalk(a.euiAccent or {}, r.fields.euiAccent or {}, mod, "euiAccent", app, 0)
         -- A profile without a snapshot is stamped from the live links on its
         -- first switch, so it would get A's links: nothing to count.
         local snap = EllesmereUI._SnapshotUnlockLayout
@@ -405,6 +409,9 @@ UnderB = function(fn, ...)
             -- Under pcall: nothing between the swap and the put-back may raise.
             if EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
         end
+        -- The palette rebuilds lazily from the root fields: drop it so a read
+        -- under B rebuilds from B, never from a palette A left behind.
+        if r.colorDiff and EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
     end
     local ok, err = pcall(fn, ...)
     for db, real in pairs(saved) do db.profile = real end
@@ -417,7 +424,10 @@ UnderB = function(fn, ...)
     if savedFields then
         if savedFonts and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
         if r.nfDiff and EllesmereUI.RefreshNumberFormat then pcall(EllesmereUI.RefreshNumberFormat) end
-        if r.ccDiff and EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
+        if r.colorDiff then
+            if EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
+            if EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
+        end
     end
     if not ok and err then geterrorhandler()(err) end
     return ok, err
@@ -545,7 +555,7 @@ local function EnsureMark(region)
     local sw = m:CreateTexture(nil, "OVERLAY", nil, 7)
     PP.Size(sw, 8, 8)
     PP.Point(sw, "RIGHT", chip, "LEFT", -3, 0)
-    m._chip, m._swatch, m._bar = chip, sw, bar
+    m._chip, m._swatch = chip, sw
     region._euiCmpMark = m
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(region) then
@@ -564,19 +574,9 @@ local function HideMark(region)
     marked[region] = nil
 end
 
--- gray: a row whose getters read nothing the swap reaches (a table kept
--- from the page build, account data): its two values cannot be told apart.
-local function ShowMark(region, text, r, g, b, gray)
+local function ShowMark(region, text, r, g, b)
     local m = EnsureMark(region)
-    local cr, cg, cb = CMP_R, CMP_G, CMP_B
-    if gray then cr, cg, cb = 0.55, 0.55, 0.55 end
-    m._bar:SetColorTexture(cr, cg, cb, 0.95)
-    m._chip:SetTextColor(cr, cg, cb, 1)
-    if gray then
-        m._chip:SetText(L("not comparable"))
-    else
-        m._chip:SetText(text and (L("B:") .. " " .. text) or "")
-    end
+    m._chip:SetText(text and (L("B:") .. " " .. text) or "")
     if r then
         m._swatch:SetColorTexture(r, g, b, 1)
         m._swatch:Show()
@@ -673,7 +673,11 @@ local function UpdateBanner(excluded, pageN, restN, grayN)
     if not banner then return end
     bannerText:SetText(Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?"))
     local s
-    if excluded then
+    local module = EllesmereUI:GetActiveModule()
+    local rootN = excluded and module and ROOT_MODULES[module] and S.rawN[module] or 0
+    if rootN > 0 then
+        s = Lf("%1$d anchor link differences, not marked on rows.", rootN)
+    elseif excluded then
         s = L("Pick a module in the sidebar to compare its settings.")
     elseif restN then
         s = Lf("%1$d rows differ on this page, %2$d more settings in this module.", pageN, restN)
@@ -681,7 +685,7 @@ local function UpdateBanner(excluded, pageN, restN, grayN)
         s = Lf("%1$d rows differ on this page.", pageN)
     end
     if grayN and grayN > 0 then
-        s = s .. "  " .. Lf("%1$d rows not comparable.", grayN)
+        s = s .. "  " .. Lf("%1$d rows not compared.", grayN)
     end
     bannerStatus:SetText(s)
     if banner._peek then banner._peek:SetShown(not excluded) end
@@ -809,6 +813,9 @@ end
 local function Walk()
     local root = _G.EllesmereUIFrame
     if not (root and root:IsShown()) then return end
+    -- A slider drag writes every frame; the drag end refreshes the page,
+    -- which walks once with the final value.
+    if EllesmereUI._sliderDragging then return end
     if not StillValid() or SessionActive() then End(); return end
 
     -- A slider drag writes every frame: the recount waits for the drag end
@@ -848,7 +855,7 @@ local function Walk()
     local bVals
     UnderB(function() bVals = ReadAll(slots) end)
     -- Appearance rows also read profile-root data, which the swap reaches but
-    -- the trace cannot see: no "not comparable" marks there.
+    -- the trace cannot see: no "not compared" count there.
     local module = EllesmereUI:GetActiveModule()
     local info = (not ROOT_MODULES[module]) and SlotInfo(slots) or nil
     local noReads = info and info.noReads
@@ -870,10 +877,10 @@ local function Walk()
             pageN = pageN + 1
             local text, r, g, b = ChipText(diffAcc, diffVal)
             ShowMark(region, text, r, g, b)
-        elseif noReads and noReads[region._captureCfg] then
-            grayN = grayN + 1
-            ShowMark(region, nil, nil, nil, nil, true)
         else
+            -- A row whose getters read nothing the swap reaches (account data,
+            -- a CVar, a table kept from the page build): counted, not marked.
+            if noReads and noReads[region._captureCfg] then grayN = grayN + 1 end
             HideMark(region)
         end
     end
