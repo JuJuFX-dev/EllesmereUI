@@ -2098,6 +2098,55 @@ local function BuildSidebar()
     -- row reads), extra = { line, ... }, plus = true (a "+" for differences
     -- that are not rows) }. nil clears every row and tab.
     do
+        -- A pill: two half circles (masked halves, no overlap, so a
+        -- translucent fill stays even) and the strip between them. h should
+        -- be even. pill:SetFill(r, g, b, a); pill:SetPillWidth(w), w >= h.
+        local PILL_MASK = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\circle_mask.tga"
+        local function Half(f, layer, sub, side, h)
+            local t = f:CreateTexture(nil, layer, nil, sub)
+            t:SetPoint("TOP" .. side, f, "TOP" .. side, 0, 0)
+            t:SetSize(h / 2, h)
+            local m = f:CreateMaskTexture()
+            m:SetTexture(PILL_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetPoint("TOP" .. side, f, "TOP" .. side, 0, 0)
+            m:SetSize(h, h)
+            t:AddMaskTexture(m)
+            return t
+        end
+        function EllesmereUI.MakePill(parent, h, layer, sub)
+            layer, sub = layer or "OVERLAY", sub or 6
+            local f = CreateFrame("Frame", nil, parent)
+            local l = Half(f, layer, sub, "LEFT", h)
+            local r = Half(f, layer, sub, "RIGHT", h)
+            local mid = f:CreateTexture(nil, layer, nil, sub)
+            mid:SetPoint("TOPLEFT", f, "TOPLEFT", h / 2, 0)
+            mid:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -h / 2, 0)
+            f:SetSize(h, h)
+            mid:Hide()
+            function f:SetFill(R, G, B, A)
+                l:SetColorTexture(R, G, B, A); r:SetColorTexture(R, G, B, A)
+                mid:SetColorTexture(R, G, B, A)
+            end
+            function f:SetPillWidth(w)
+                w = math.max(h, math.floor(w + 0.5))
+                f:SetWidth(w)
+                mid:SetShown(w > h)
+            end
+            return f
+        end
+        -- A count in a pill, sized to its text. pill._text is the font string.
+        function EllesmereUI.MakeCountPill(parent, h, size, fill, textColor)
+            local p = EllesmereUI.MakePill(parent, h)
+            p:SetFill(fill[1], fill[2], fill[3], fill[4])
+            local fs = MakeFont(p, size, nil, textColor[1], textColor[2], textColor[3], textColor[4])
+            fs:SetPoint("CENTER", p, "CENTER", 0, 0)
+            p._text = fs
+            function p:SetCount(text)
+                fs:SetText(text)
+                p:SetPillWidth((fs:GetStringWidth() or 0) + 8)
+            end
+            return p
+        end
         local function TabLabel(folder, page)
             return EllesmereUI.L(EUI_NS.GetTabLabel(folder, page))
         end
@@ -2138,12 +2187,12 @@ local function BuildSidebar()
             local n = d and d.pages and d.pages[btn._name] or 0
             local fs = btn._cmpCount
             if n > 0 and not fs then
-                fs = MakeFont(btn, 10, nil, 0.18, 0.91, 0.82, 1)
-                fs:SetPoint("BOTTOMLEFT", btn._label, "TOPRIGHT", 1, -7)
+                fs = EllesmereUI.MakeCountPill(btn, 14, 10, { 0.18, 0.91, 0.82, 0.18 }, { 0.18, 0.91, 0.82, 1 })
+                fs:SetPoint("LEFT", btn._label, "RIGHT", 4, 2)
                 btn._cmpCount = fs
             end
             if fs then
-                fs:SetText(n > 0 and tostring(n) or "")
+                if n > 0 then fs:SetCount(tostring(n)) end
                 fs:SetShown(n > 0)
             end
             btn._cmpTip = n > 0 and TabTip(d.labels and d.labels[btn._name]) or nil
