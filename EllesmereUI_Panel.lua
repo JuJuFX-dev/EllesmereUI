@@ -2111,11 +2111,9 @@ local function BuildSidebar()
                 EllesmereUI.SetPillArt(L.tex, hp)
             end
         end
-        local function PillLevel(f)
-            local lv = f:GetFrameLevel()
-            f._pxL._frame:SetFrameLevel(lv + 1)
-            f._top:SetFrameLevel(lv + 2)
-        end
+        -- Levels are set once, as MakePixelLayer does: a later SetFrameLevel on
+        -- the pill moves its children with it. No hook: a pooled pill frame is
+        -- dressed again for other uses, its Lua fields cleared.
         function EllesmereUI.MakePill(parent, h, layer, sub, frame)
             local f = frame or CreateFrame("Frame", nil, parent)
             local L = EllesmereUI.MakePixelLayer(f, PillFit)
@@ -2124,8 +2122,7 @@ local function BuildSidebar()
             local top = CreateFrame("Frame", nil, f)
             top:SetAllPoints(f)
             f._pxL, f._top = L, top
-            PillLevel(f)
-            hooksecurefunc(f, "SetFrameLevel", PillLevel)
+            top:SetFrameLevel(L._frame:GetFrameLevel() + 1)
             PanelPP.Size(f, h, h)
             function f:SetFill(R, G, B, A) L.tex:SetVertexColor(R, G, B, A or 1) end
             function f:SetPillWidth(w)
