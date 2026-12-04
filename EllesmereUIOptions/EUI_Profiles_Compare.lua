@@ -2146,8 +2146,14 @@ do
         local fill = g:CreateTexture(nil, "BACKGROUND")
         fill:SetAllPoints()
         fill:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.10)
+        -- The anchor line's look (EUI_UnlockMode_Session.lua): soft texture,
+        -- off the pixel grid, so a slanted line stays smooth.
         local ln = g:CreateLine(nil, "ARTWORK")
-        ln:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.7)
+        ln:SetThickness(3)
+        ln:SetSnapToPixelGrid(false)
+        ln:SetTexelSnappingBias(0)
+        ln:SetTexture("Interface\AddOns\EllesmereUI\media\textures\soft-line")
+        ln:SetVertexColor(CMP_R, CMP_G, CMP_B, 0.8)
         ln:SetStartPoint("CENTER", m, 0, 0)
         ln:SetEndPoint("CENTER", g, 0, 0)
         g._line = ln
@@ -2156,14 +2162,24 @@ do
         local tag = CreateFrame("Frame", nil, g)
         tag:SetMouseClickEnabled(false)
         tag:SetMouseMotionEnabled(true)
-        tag:SetPoint("TOPLEFT", g, "TOPLEFT", 3, -3)
-        -- House font with a shadow, no outline (thin over the mover art).
-        local fs = EllesmereUI.MakeFont(tag, 12, nil, CMP_R, CMP_G, CMP_B, 1)
-        fs:SetShadowOffset(1, -1)
-        fs:SetShadowColor(0, 0, 0, 0.9)
-        fs:SetWordWrap(false)
-        fs:SetPoint("TOPLEFT")
-        tag._fs = fs
+        tag:SetPoint("CENTER", g, "CENTER")
+        -- The mover's own name look (EUI_UnlockMode_Movers.lua), centred,
+        -- with the profile under it in the compare colour.
+        local function Text(size, r, gg, b, a)
+            local fs = tag:CreateFontString(nil, "OVERLAY")
+            if EllesmereUI.PrimeFontShadow then EllesmereUI.PrimeFontShadow(fs, true) end
+            local path = m._label and m._label:GetFont()
+            fs:SetFont(path or STANDARD_TEXT_FONT, size, "")
+            fs:SetTextColor(r, gg, b, a)
+            fs:SetWordWrap(false)
+            return fs
+        end
+        local small = UIParent:GetEffectiveScale() < 0.6 and 1 or 0
+        local fs = Text(10 + small, 1, 1, 1, 0.75)
+        fs:SetPoint("TOP", tag, "TOP")
+        local sub = Text(8 + small, CMP_R, CMP_G, CMP_B, 0.9)
+        sub:SetPoint("TOP", fs, "BOTTOM", 0, -3)
+        tag._fs, tag._sub = fs, sub
         tag:SetScript("OnEnter", ShowOffset)
         tag:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         g._tag = tag
@@ -2248,10 +2264,12 @@ do
         local r = UIParent:GetEffectiveScale() / g:GetEffectiveScale()
         g:ClearAllPoints()
         g:SetPoint(place.point, UIParent, place.relPoint, place.x * r, place.y * r)
-        g._line:SetThickness(math.max(1, 1.5 * Px(g) / (EllesmereUI.PP and EllesmereUI.PP.mult or 1)))
         Dashes(g, w, h)
-        g._tag._fs:SetText(Label(key) .. " - " .. (S.bName or "?"))
-        g._tag:SetSize(math.min(w - 6, g._tag._fs:GetStringWidth() + 2), 14)
+        local tag = g._tag
+        tag._fs:SetText(Label(key))
+        tag._sub:SetText(Lf("Profile: %1$s", S.bName or "?"))
+        tag:SetSize(math.min(w - 6, math.max(tag._fs:GetStringWidth(), tag._sub:GetStringWidth()) + 2),
+            (tag._fs:GetStringHeight() or 10) + (tag._sub:GetStringHeight() or 8) + 3)
         g:Show()
         -- Different stored points that land on the same spot: no ghost.
         local gx, gy = g:GetCenter()
