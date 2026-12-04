@@ -736,7 +736,6 @@ local function ShowMark(region, title, diffs)
     m._diffs, m._title = diffs, title
     m._count:SetCount(tostring(#diffs))
     m._card = CardText(title, diffs)
-    m._cardFoot = Lf("'%1$s' is the active profile.", S.aName or "?")
     m._tint:Show()
     m:Show()
     marked[region] = true
@@ -748,12 +747,16 @@ local function ShowMark(region, title, diffs)
     m._struck = want or nil
 end
 
--- The badge's card: a table (setting | A | B) in the house tooltip look
--- (MakeTooltipLook / PaintTooltipLook), under the badge. Its own frame: the
--- widget tooltip holds one text block. Built once, cells pooled; parented to
--- the panel body so it follows the Window Scale.
-local card, cardCells, cardFoot = nil, {}, nil
-local CARD_PAD, CARD_GAP, CARD_ROW = 8, 14, 15
+-- The badge's card: a table in the house tooltip look (MakeTooltipLook /
+-- PaintTooltipLook), under the badge. The column heads are the profiles: a
+-- grey dot and A's name with "(active)", a teal dot and B's name; a hairline
+-- above every setting; a colour value gets a swatch before its hex. Its own
+-- frame: the widget tooltip holds one text block. Built once, cells pooled;
+-- parented to the panel body so it follows the Window Scale.
+local card, cardCells, cardSeps, cardSwatches, cardDots = nil, {}, {}, {}, nil
+local CARD_PAD, CARD_GAP, CARD_ROW, CARD_SEP = 8, 14, 15, 4
+local SWATCH, DOT = 10, 7
+local A_R, A_G, A_B = 0.71, 0.71, 0.74
 
 local function CardCell(i)
     local fs = cardCells[i]
@@ -766,21 +769,61 @@ local function CardCell(i)
     return fs
 end
 
--- header: the column names (default Setting | A | B).
+local function CardSep(i)
+    local t = cardSeps[i]
+    if not t then
+        t = card:CreateTexture(nil, "ARTWORK")
+        t:SetColorTexture(1, 1, 1, 0.1)
+        cardSeps[i] = t
+    end
+    return t
+end
+
+-- A swatch: a grey 1px frame around the colour.
+local function CardSwatch(i)
+    local s = cardSwatches[i]
+    if not s then
+        local brd = card:CreateTexture(nil, "ARTWORK", nil, 1)
+        brd:SetColorTexture(0.4, 0.4, 0.4, 1)
+        PP.Size(brd, SWATCH, SWATCH)
+        local fill = card:CreateTexture(nil, "ARTWORK", nil, 2)
+        PP.Point(fill, "TOPLEFT", brd, "TOPLEFT", 1, -1)
+        PP.Point(fill, "BOTTOMRIGHT", brd, "BOTTOMRIGHT", -1, 1)
+        s = { brd = brd, fill = fill }
+        cardSwatches[i] = s
+    end
+    return s
+end
+
+-- header: other column names (the selector's Entry | Rows | Only in), shown
+-- plain; without it the heads are the two profiles.
 ShowCard = function(owner, title, diffs, header)
     if not card then
         card = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
         card:SetFrameStrata("TOOLTIP")
         card:SetFrameLevel(200)
         EllesmereUI.MakeTooltipLook(card)
-        cardFoot = EllesmereUI.MakeFont(card, 9, nil, 1, 1, 1, 0.5)
-        cardFoot:SetJustifyH("LEFT")
+        cardDots = { EllesmereUI.MakePill(card, DOT), EllesmereUI.MakePill(card, DOT) }
+        cardDots[1]:SetFill(A_R, A_G, A_B, 1)
+        cardDots[2]:SetFill(CMP_R, CMP_G, CMP_B, 1)
     end
-    -- rows: the title, the header, one per setting
-    local rows = { { title or "", "", "" }, header or { L("Setting"), S.aName or "A", S.bName or "B" } }
+    local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
+    local profHead = not header
+    local head
+    if header then
+        head = { esc(header[1]), esc(header[2]), esc(header[3]) }
+    else
+        head = { "", esc(S.aName or "A") .. " |cff8a8a92" .. esc(L("(active)")) .. "|r", esc(S.bName or "B") }
+    end
+    -- rows: the title, the heads, one per setting; ind: a cell's text sits
+    -- right of its dot or swatch
+    local rows = { { esc(title), "", "" }, head }
+    local dotInd = profHead and (DOT + 5) or 0
+    rows[2].ind = { 0, dotInd, dotInd }
     for i = 1, #diffs do
         local d = diffs[i]
-        rows[#rows + 1] = { tostring(d.part or ""), tostring(d.a or ""), tostring(d.b or ""),
+        rows[#rows + 1] = { esc(d.part), esc(d.a), esc(d.b), d = d,
+            ind = { 0, d.aR and (SWATCH + 5) or 0, d.bR and (SWATCH + 5) or 0 },
             gone = d.bGone, partGone = d.partGone }
     end
     local colW, n = { 0, 0, 0 }, 0
@@ -788,45 +831,77 @@ ShowCard = function(owner, title, diffs, header)
         for c = 1, 3 do
             n = n + 1
             local fs = CardCell(n)
-            fs:SetText((rows[r][c]:gsub("|", "||")))
+            fs:SetText(rows[r][c])
             if EllesmereUI.SetStrike then EllesmereUI.SetStrike(fs, false) end
             if r == 1 then fs:SetTextColor(1, 1, 1, 1)
-            elseif r == 2 then fs:SetTextColor(1, 1, 1, 0.5)
+            elseif r == 2 then
+                if not profHead then fs:SetTextColor(1, 1, 1, 0.5)
+                elseif c == 3 then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+                else fs:SetTextColor(1, 1, 1, 1) end
             elseif c == 3 then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+            elseif c == 1 then fs:SetTextColor(1, 1, 1, 0.7)
             else fs:SetTextColor(1, 1, 1, 0.85) end
             -- the title spans the row: it does not widen the first column
-            if r > 1 then colW[c] = math.max(colW[c], math.min(fs:GetStringWidth() or 0, 160)) end
+            if r > 1 then
+                colW[c] = math.max(colW[c], math.min(fs:GetStringWidth() or 0, 160) + rows[r].ind[c])
+            end
         end
     end
     for i = n + 1, #cardCells do cardCells[i]:Hide() end
     local x = { CARD_PAD, CARD_PAD + colW[1] + CARD_GAP, CARD_PAD + colW[1] + colW[2] + 2 * CARD_GAP }
-    local w = x[3] + colW[3] + CARD_PAD
+    local w = math.max(x[3] + colW[3] + CARD_PAD, (cardCells[1]:GetStringWidth() or 0) + 2 * CARD_PAD)
+    local nSet, nSw = #rows - 2, 0
     n = 0
     for r = 1, #rows do
-        local y = -CARD_PAD - (r - 1) * CARD_ROW - (r > 2 and 4 or 0)
+        local y = -CARD_PAD - (r - 1) * CARD_ROW
+        if r > 2 then
+            local lineY = -CARD_PAD - 2 * CARD_ROW - 1 - (r - 3) * (CARD_ROW + CARD_SEP)
+            local sep = CardSep(r - 2)
+            sep:ClearAllPoints()
+            PP.Point(sep, "TOPLEFT", card, "TOPLEFT", CARD_PAD, lineY)
+            PP.Size(sep, w - 2 * CARD_PAD, 1)
+            sep:Show()
+            y = lineY - CARD_SEP
+        end
         for c = 1, 3 do
             n = n + 1
             local fs = cardCells[n]
+            local ind = rows[r].ind and rows[r].ind[c] or 0
             fs:ClearAllPoints()
-            fs:SetPoint("TOPLEFT", card, "TOPLEFT", x[c], y)
-            if r == 1 then fs:SetWidth(0) else fs:SetWidth(colW[c] + 1) end
+            fs:SetPoint("TOPLEFT", card, "TOPLEFT", x[c] + ind, y)
+            if r == 1 then fs:SetWidth(0) else fs:SetWidth(colW[c] - ind + 1) end
             fs:SetShown(rows[r][c] ~= "")
             if ((rows[r].gone and c == 3) or (rows[r].partGone and c == 1)) and EllesmereUI.SetStrike then
                 EllesmereUI.SetStrike(fs, true)
             end
+            local d = rows[r].d
+            local cr = d and (c == 2 and d.aR or c == 3 and d.bR)
+            if cr then
+                nSw = nSw + 1
+                local s = CardSwatch(nSw)
+                s.brd:ClearAllPoints()
+                PP.Point(s.brd, "TOPLEFT", card, "TOPLEFT", x[c], y - 1)
+                if c == 2 then s.fill:SetColorTexture(d.aR, d.aG, d.aB, 1)
+                else s.fill:SetColorTexture(d.bR, d.bG, d.bB, 1) end
+                s.brd:Show(); s.fill:Show()
+            end
         end
     end
-    local h = CARD_PAD + #rows * CARD_ROW + 4
-    cardFoot:ClearAllPoints()
-    cardFoot:SetPoint("TOPLEFT", card, "TOPLEFT", CARD_PAD, -h - 2)
-    cardFoot:SetText(Lf("'%1$s' is the active profile.", S.aName or "?"))
-    w = math.max(w, (cardCells[1]:GetStringWidth() or 0) + 2 * CARD_PAD, (cardFoot:GetStringWidth() or 0) + 2 * CARD_PAD)
-    card:SetSize(w, h + 14 + CARD_PAD)
+    for i = nSet + 1, #cardSeps do cardSeps[i]:Hide() end
+    for i = nSw + 1, #cardSwatches do cardSwatches[i].brd:Hide(); cardSwatches[i].fill:Hide() end
+    for k = 1, 2 do
+        local dot = cardDots[k]
+        dot:ClearAllPoints()
+        PP.Point(dot, "TOPLEFT", card, "TOPLEFT", x[k + 1], -CARD_PAD - CARD_ROW - 3)
+        dot:SetShown(profHead)
+    end
+    card:SetSize(w, 2 * CARD_PAD + 2 * CARD_ROW + 1 + nSet * (CARD_ROW + CARD_SEP) - 3)
     card:ClearAllPoints()
     card:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
     card:SetClampedToScreen(true)
     card:Show()
     if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(card) end
+    card._rows = rows   -- the cells' texts, for the harness
 end
 
 HideCard = function()
@@ -1212,10 +1287,13 @@ local function RowDiffs(cfg, aRow, bRow)
         local acc = accs[j]
         if not GatedOff(acc, j, aRow, bRow) and AccDiffers(acc, aRow[j], bRow[j]) then
             diffs = diffs or {}
+            -- colour values also hand the card their rgb (its swatch)
+            local ta, ar, ag, ab = ChipText(acc, aRow[j])
+            local tb, br, bg, bb = ChipText(acc, bRow[j])
             diffs[#diffs + 1] = {
                 part = L(acc.text or cfg.text or "Value"),
-                a = ChipText(acc, aRow[j]) or "?",
-                b = ChipText(acc, bRow[j]) or "?",
+                a = ta or "?", aR = ar, aG = ag, aB = ab,
+                b = tb or "?", bR = br, bG = bg, bB = bb,
                 bGone = bRow[j][1] == nil and aRow[j][1] ~= nil,
             }
         end
