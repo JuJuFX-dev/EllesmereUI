@@ -859,16 +859,17 @@ local _absWrapper = nil
 local _absorberMeta
 
 -- Compare Profiles (EllesmereUI.WalkPageRows below): while a pass of it runs a
--- page, the capture cfg every factory row would carry live is handed here.
--- Same rules as the live factory: DualRow BuildHalf / TripleRow BuildThird,
--- the multiSwatch accessor list, W:Toggle and W:Slider's own cfg. Inline
--- extras (AddCaptureAccessor) are not built by the absorber, so not seen.
+-- page, every stand-in region gets the capture cfg its live slot would carry
+-- (DualRow BuildHalf / TripleRow BuildThird rules, W:Toggle and W:Slider's own
+-- cfg) and is handed to _rowSink; the inline extras the row helpers add on the
+-- live page join it through EllesmereUI._PrebuildCapture. Off (nil) during the
+-- index pass, which then sees no change.
 local _rowSink = nil
-local function SinkCfg(cfg)
-    if not (_rowSink and type(cfg) == "table") or cfg.noCapture then return end
-    if cfg.getValue and cfg.setValue then
-        _rowSink(cfg)
-    elseif cfg.type == "multiSwatch" and type(cfg.swatches) == "table" then
+
+local function HalfCfg(cfg)
+    if type(cfg) ~= "table" or cfg.noCapture then return nil end
+    if cfg.getValue and cfg.setValue then return cfg end
+    if cfg.type == "multiSwatch" and type(cfg.swatches) == "table" then
         local accs = {}
         for i = 1, #cfg.swatches do
             local sc = cfg.swatches[i]
@@ -881,9 +882,40 @@ local function SinkCfg(cfg)
                     cmpGate = type(gp) == "table" and gp.enabled or nil }
             end
         end
-        if #accs > 0 then _rowSink({ type = "multi", text = cfg.text, accessors = accs }) end
+        if #accs > 0 then return { type = "multi", text = cfg.text, accessors = accs } end
     end
+    return nil
 end
+
+local function SinkRegion(rgn, cc, noCapture)
+    rawset(rgn, "_noCapture", noCapture and true or false)
+    rawset(rgn, "_captureCfg", cc or false)
+    if cc then _rowSink(rgn) end
+end
+
+-- AddCaptureAccessor's rules (EllesmereUI_Widgets_Rows.lua) on a stand-in
+-- region: dedupe by getter, a single cfg promoted to a group (a new table, so
+-- a page's own cfg is never grown across passes). replace: acc becomes the
+-- slot's cfg (a row whose factory cfg is a placeholder).
+function EllesmereUI._PrebuildCapture(region, acc, replace)
+    if not (_rowSink and type(region) == "table" and type(acc) == "table" and acc.getValue and acc.setValue) then return end
+    if rawget(region, "_noCapture") == true then return end
+    local cc = rawget(region, "_captureCfg")
+    if replace or not cc then
+        rawset(region, "_captureCfg", replace and acc or { type = "multi", text = acc.text, accessors = { acc } })
+    else
+        if cc.getValue == acc.getValue then return end
+        local accs = {}
+        for _, a in ipairs(cc.accessors or { cc }) do
+            if a.getValue == acc.getValue then return end
+            accs[#accs + 1] = a
+        end
+        accs[#accs + 1] = acc
+        rawset(region, "_captureCfg", { type = "multi", text = cc.text, accessors = accs })
+    end
+    _rowSink(region)
+end
+
 _absorberMeta = {
     __index = function(_, k)
         -- Numeric keys read as ABSENT so ipairs()/#/array probes terminate.
@@ -966,15 +998,17 @@ function AbsorberW:SectionHeader(parent, text, yOffset)
 end
 function AbsorberW:Toggle(parent, text, yOffset, getValue, setValue, tooltip)
     AbsorberRegister(text, tooltip)
-    if _rowSink then SinkCfg({ type = "toggle", text = text, getValue = getValue, setValue = setValue }) end
-    return AbsorberLabeled(text), 40
+    local obj = AbsorberLabeled(text)
+    if _rowSink then SinkRegion(obj, HalfCfg({ type = "toggle", text = text, getValue = getValue, setValue = setValue })) end
+    return obj, 40
 end
 function AbsorberW:Slider(parent, text, yOffset, minVal, maxVal, step, getValue, setValue, tooltip, pixel)
     AbsorberRegister(text, tooltip)
+    local obj = AbsorberLabeled(text)
     if _rowSink then
-        SinkCfg({ type = "slider", text = text, min = minVal, max = maxVal, step = step, getValue = getValue, setValue = setValue })
+        SinkRegion(obj, HalfCfg({ type = "slider", text = text, min = minVal, max = maxVal, step = step, getValue = getValue, setValue = setValue }))
     end
-    return AbsorberLabeled(text), 40
+    return obj, 40
 end
 function AbsorberW:Dropdown(parent, text, yOffset, values, getValue, setValue, order, tooltip)
     AbsorberRegister(text, tooltip)
@@ -1002,8 +1036,11 @@ function AbsorberW:DualRow(parent, yOffset, leftCfg, rightCfg)
     if BS and BS.RowHidden and BS.RowHidden(leftCfg, rightCfg) then return AbsorberRow(leftCfg, rightCfg, nil, true), 0 end
     AbsorberRegister(leftCfg and leftCfg.text, leftCfg and leftCfg.tooltip)
     AbsorberRegister(rightCfg and rightCfg.text, rightCfg and rightCfg.tooltip)
-    if _rowSink then SinkCfg(leftCfg); SinkCfg(rightCfg) end
     local row = AbsorberRow(leftCfg, rightCfg)
+    if _rowSink then
+        SinkRegion(rawget(row, "_leftRegion"), HalfCfg(leftCfg), leftCfg and leftCfg.noCapture)
+        SinkRegion(rawget(row, "_rightRegion"), HalfCfg(rightCfg), rightCfg and rightCfg.noCapture)
+    end
     -- A multiSwatch half's gradient swatch (the live half registers it as it builds).
     if leftCfg and leftCfg.swatches then EllesmereUI._RegisterGradientSearch(rawget(row, "_leftRegion"), leftCfg.swatches) end
     if rightCfg and rightCfg.swatches then EllesmereUI._RegisterGradientSearch(rawget(row, "_rightRegion"), rightCfg.swatches) end
@@ -1013,20 +1050,23 @@ function AbsorberW:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, splits)
     AbsorberRegister(leftCfg and leftCfg.text, leftCfg and leftCfg.tooltip)
     AbsorberRegister(midCfg and midCfg.text, midCfg and midCfg.tooltip)
     AbsorberRegister(rightCfg and rightCfg.text, rightCfg and rightCfg.tooltip)
+    local row = AbsorberRow(leftCfg, rightCfg, midCfg)
     -- BuildThird takes only cfgs with their own getter and setter.
     if _rowSink then
-        for _, c in ipairs({ leftCfg or false, midCfg or false, rightCfg or false }) do
-            if c and not c.noCapture and c.getValue and c.setValue then _rowSink(c) end
+        for key, c in pairs({ _leftRegion = leftCfg or false, _midRegion = midCfg or false, _rightRegion = rightCfg or false }) do
+            local cc = c and not c.noCapture and c.getValue and c.setValue and c or nil
+            SinkRegion(rawget(row, key), cc, c and c.noCapture)
         end
     end
-    return AbsorberRow(leftCfg, rightCfg, midCfg), 40
+    return row, 40
 end
 function AbsorberW:MultiSwatchRow(parent, yOffset, cfg)
     AbsorberRegister(cfg and cfg.text, nil)
+    local obj = AbsorberLabeled(cfg and cfg.text)
     if _rowSink and cfg and type(cfg.swatches) == "table" then
-        SinkCfg({ type = "multiSwatch", text = cfg.text, swatches = cfg.swatches, noCapture = cfg.noCapture })
+        SinkRegion(obj, HalfCfg({ type = "multiSwatch", text = cfg.text, swatches = cfg.swatches, noCapture = cfg.noCapture }), cfg.noCapture)
     end
-    return AbsorberLabeled(cfg and cfg.text), 40
+    return obj, 40
 end
 function AbsorberW:DropdownWithOffsets(parent, yOffset, dropdownCfg, xSliderCfg, ySliderCfg)
     AbsorberRegister(dropdownCfg and dropdownCfg.text, dropdownCfg and dropdownCfg.tooltip)
@@ -1451,12 +1491,22 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
     -- the player's selection is read when the job runs and put back right
     -- after, so a page opened during the pass never sees a moved selector.
     local function Add(folder, page, config, setter, key)
-        local cfgs = {}
+        local regions, seen = {}, {}
         jobs[#jobs + 1] = {
             folder = folder, page = page, config = config,
             selectorSetter = setter, selectorKey = key,
-            sink = function(cfg) cfgs[#cfgs + 1] = cfg end,
-            onBuilt = function() onPage(folder, page, key, cfgs) end,
+            sink = function(rgn)
+                if not seen[rgn] then seen[rgn] = true; regions[#regions + 1] = rgn end
+            end,
+            -- Each region's cfg as the build left it (extras joined after the row).
+            onBuilt = function()
+                local cfgs = {}
+                for i = 1, #regions do
+                    local cc = rawget(regions[i], "_captureCfg")
+                    if type(cc) == "table" then cfgs[#cfgs + 1] = cc end
+                end
+                onPage(folder, page, key, cfgs)
+            end,
             onCached = function(entry) onPage(folder, page, nil, nil, entry) end,
         }
     end
