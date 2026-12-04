@@ -1348,6 +1348,26 @@ local function MenuNote(folder, page, key)
     return nil
 end
 
+-- A menu count's card: the entry's differing rows by name, a repeated name
+-- once with its count, at most 12 lines.
+local function MenuTip(folder, page, key)
+    if not (S.active and S.passDone) then return nil end
+    local r = S.rows[folder] and S.rows[folder][page]
+    local e = r and r.variants and r.variants[key]
+    if not (e and e.labels and #e.labels > 0) then return nil end
+    local seen, order = {}, {}
+    for _, n in ipairs(e.labels) do
+        if not seen[n] then seen[n] = 0; order[#order + 1] = n end
+        seen[n] = seen[n] + 1
+    end
+    local lines = {}
+    for i, n in ipairs(order) do
+        if i > 12 then lines[#lines + 1] = Lf("... and %1$d more", #order - 12); break end
+        lines[#lines + 1] = seen[n] > 1 and (n .. " (" .. seen[n] .. ")") or n
+    end
+    return table.concat(lines, "\n")
+end
+
 -- An entry only in A (the active profile) is struck through in the menu
 -- while Hold to Peek shows B; outside the peek only its "only in" pill shows.
 local function MenuStrike(folder, page, key)
@@ -1485,6 +1505,7 @@ end
 function EllesmereUI.CompareSelectorMenu(ddBtn, folder, page)
     ddBtn._menuOpts = {
         notePill = function(key) return MenuNote(folder, page, key) end,
+        noteTip = function(key) return MenuTip(folder, page, key) end,
         extraItems = function() return MenuExtras(folder, page) end,
         strike = function(key) return MenuStrike(folder, page, key) end,
     }
@@ -1498,6 +1519,7 @@ function EllesmereUI.CompareTrackMenu(btn, folder, page)
     UpdateSelectorBadges()
 end
 EllesmereUI.CompareMenuNote = MenuNote
+EllesmereUI.CompareMenuTip = MenuTip
 EllesmereUI.CompareMenuExtras = MenuExtras
 EllesmereUI.CompareMenuStrike = MenuStrike
 

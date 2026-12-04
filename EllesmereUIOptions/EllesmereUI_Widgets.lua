@@ -494,10 +494,25 @@ local function DDResolveLabel(values, order, curKey)
 end
 
 -- A dropdown row's note pill (_menuOpts.notePill / extraItems), on a pooled frame of the row.
-local function DDNotePill(row, text)
+-- tip (optional, also pill._tip later): hovering the pill shows it; motion only,
+-- clicks reach the row, and the row keeps its hover look while over the pill.
+local function DDNotePill(row, text, tip)
     local pill = EllesmereUI.MakeCompareCountPill(row, CreateFrame("Frame", nil, row))
     pill:SetFrameLevel(row:GetFrameLevel() + 1)
     pill:SetCount(text)
+    pill._tip = tip
+    pill:SetMouseClickEnabled(false)
+    pill:SetMouseMotionEnabled(true)
+    pill:SetScript("OnEnter", function(self)
+        local enter = row:GetScript("OnEnter")
+        if enter then enter(row) end
+        if self._tip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
+    end)
+    pill:SetScript("OnLeave", function()
+        EllesmereUI.HideWidgetTooltip()
+        local leave = row:GetScript("OnLeave")
+        if leave and not row:IsMouseOver() then leave(row) end
+    end)
     return pill
 end
 
@@ -994,7 +1009,7 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
             -- Optional .notePill(key) -> text: a round pill at the row's right end.
             local pillText = _menuOpts and _menuOpts.notePill and _menuOpts.notePill(key)
             if pillText then
-                local pill = DDNotePill(item, pillText)
+                local pill = DDNotePill(item, pillText, _menuOpts.noteTip and _menuOpts.noteTip(key))
                 pill:SetPoint("RIGHT", item._icon or item, item._icon and "LEFT" or "RIGHT", item._icon and -4 or -8, 0)
                 iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
                 iLbl:SetWordWrap(false)

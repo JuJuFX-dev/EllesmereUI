@@ -690,6 +690,8 @@ initFrame:SetScript("OnEvent", function(self)
                     else
                         item._cmpPill:SetCount(cmpNote)
                     end
+                    item._cmpPill._tip = EllesmereUI.CompareMenuTip
+                        and EllesmereUI.CompareMenuTip("EllesmereUIDataBars", PAGE_DATABARS, b.id)
                     item._cmpPill:Show()
                     item._lbl:SetPoint("RIGHT", item._cmpPill, "LEFT", -4, 0)
                 elseif item._cmpPill then
