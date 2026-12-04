@@ -2400,6 +2400,15 @@ initFrame:SetScript("OnEvent", function(self)
                 setter = EllesmereUI._setCDMBar,
                 keys = keys,
                 currentKey = currentBar and currentBar.key,
+                -- The bar's menu name (Compare Profiles lists B's bars missing
+                -- in A); nil for the ghost bar, which the menu never lists.
+                label = allInstances and function(key)
+                    for _, b in ipairs(bars) do
+                        if b.key == key then
+                            return (not b.isGhostBar) and EllesmereUI.L(b.name or b.key) or nil
+                        end
+                    end
+                end or nil,
             }
         end,
         onPageCacheRestore = function(pageName)

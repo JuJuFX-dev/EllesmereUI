@@ -2863,6 +2863,8 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             )
             ddBtn._undoView = true   -- switches the unit only: no undo step
+            -- Compare Profiles: differing rows per unit in the menu.
+            if EllesmereUI.CompareSelectorMenu then EllesmereUI.CompareSelectorMenu(ddBtn, "EllesmereUIUnitFrames", PAGE_DISPLAY) end
             PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
             ddBtn:SetHeight(DD_H)
             fy = fy - DD_H - 20
@@ -3123,6 +3125,8 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             )
             ddBtn._undoView = true   -- switches the unit only: no undo step
+            -- Compare Profiles: differing rows per unit in the menu.
+            if EllesmereUI.CompareSelectorMenu then EllesmereUI.CompareSelectorMenu(ddBtn, "EllesmereUIUnitFrames", PAGE_MINI) end
             PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
             ddBtn:SetHeight(DD_H)
             fy = fy - DD_H - 20

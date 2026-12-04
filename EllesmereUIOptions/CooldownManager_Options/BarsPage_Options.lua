@@ -954,6 +954,16 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     end)
                 end
 
+                -- Compare Profiles: the bar's differing rows (or "only in")
+                -- as a pill left of the inline buttons.
+                local cmpNote = EllesmereUI.CompareMenuNote
+                    and EllesmereUI.CompareMenuNote("EllesmereUICooldownManager", "CDM Bars", b.key)
+                if cmpNote then
+                    local pill = EllesmereUI.DropdownNotePill(item, cmpNote)
+                    pill:SetPoint("RIGHT", editBtn or item, editBtn and "LEFT" or "RIGHT", editBtn and -4 or -8, 0)
+                    iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                end
+
                 item:SetScript("OnEnter", function()
                     iLbl:SetTextColor(1, 1, 1, 1)
                     iHl:SetAlpha(hlA)
@@ -979,6 +989,29 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 mH = mH + ITEM_H
             end -- else (not ghost bar)
             end -- for displayList
+
+            -- Compare Profiles: B's bars missing in A, greyed, not selectable.
+            local cmpExtras = EllesmereUI.CompareMenuExtras
+                and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", "CDM Bars")
+            for _, e in ipairs(cmpExtras or {}) do
+                local row = CreateFrame("Frame", nil, menu)
+                row:SetHeight(ITEM_H)
+                row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, -mH)
+                row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -1, -mH)
+                row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                local lbl = row:CreateFontString(nil, "OVERLAY")
+                lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
+                lbl:SetJustifyH("LEFT")
+                lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
+                lbl:SetText(e.text)
+                local pill = EllesmereUI.DropdownNotePill(row, e.note)
+                pill:SetAlpha(0.6)
+                pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+                lbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                mH = mH + ITEM_H
+            end
 
             -- Divider before add-bar options
             local div = menu:CreateTexture(nil, "ARTWORK")
@@ -1072,6 +1105,10 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             if ddMenu and ddMenu:IsShown() then ddMenu:Hide() else BuildDDMenu() end
         end)
         ddBtn:HookScript("OnHide", function() if ddMenu then ddMenu:Hide() end end)
+        -- Compare Profiles closes the menu when its notes go stale (built on every open).
+        ddBtn._invalidateMenu = function() if ddMenu then ddMenu:Hide() end end
+        ddBtn._compareMenuOpen = function() return ddMenu ~= nil and ddMenu:IsShown() end
+        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn) end
 
         PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
         fy = fy - DD_H - PV_PAD
