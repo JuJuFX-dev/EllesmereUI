@@ -337,8 +337,12 @@ local function BuildRootCopies()
         local f = DeepCopy(b.fonts)
         if f.global == nil then f.global = "Expressway" end
         if f.outlineMode == nil then f.outlineMode = "shadow" end
-        r.fonts = f
+        -- Equal fonts: no swap, so no font cache to drop on every walk.
+        if not SameDeep(f, EllesmereUIDB.fonts) then r.fonts = f end
     end
+    -- Caches to drop after a swap: only for the parts that differ.
+    r.nfDiff = not SameDeep(a.numberFormat or {}, r.fields.numberFormat or {})
+    r.ccDiff = not SameDeep(a.customColors or {}, r.fields.customColors or {})
     S.root = r
 end
 
@@ -398,7 +402,8 @@ UnderB = function(fn, ...)
         if r.fonts then
             savedFonts = EllesmereUIDB.fonts
             EllesmereUIDB.fonts = r.fonts
-            if EllesmereUI.InvalidateFontCache then EllesmereUI.InvalidateFontCache() end
+            -- Under pcall: nothing between the swap and the put-back may raise.
+            if EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
         end
     end
     local ok, err = pcall(fn, ...)
@@ -411,8 +416,8 @@ UnderB = function(fn, ...)
     -- Caches filled from B during the call are dropped (each rebuilds from A).
     if savedFields then
         if savedFonts and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
-        if EllesmereUI.RefreshNumberFormat then pcall(EllesmereUI.RefreshNumberFormat) end
-        if EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
+        if r.nfDiff and EllesmereUI.RefreshNumberFormat then pcall(EllesmereUI.RefreshNumberFormat) end
+        if r.ccDiff and EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
     end
     if not ok and err then geterrorhandler()(err) end
     return ok, err
