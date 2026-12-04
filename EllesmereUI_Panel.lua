@@ -2058,7 +2058,7 @@ local function BuildSidebar()
     -- come from the next RefreshSidebarStates).
     EUI_NS.CreateSidebarGroupHeader = CreateGroupHeader
     EUI_NS.CreateSidebarChildRow    = CreateAddonChildRow
-    -- The three functions below are public: a local pairs means setfenv on them
+    -- The functions below are public: a local pairs means setfenv on them
     -- cannot swap in one that is handed the private button table.
     local pairs = pairs
     -- Lock/unlock excluded modules during an override editing session: their settings cannot be
@@ -2090,38 +2090,113 @@ local function BuildSidebar()
             end
         end
     end
-    -- Compare Profiles (EllesmereUIOptions/EUI_Profiles_Compare.lua): the number
-    -- of differences per module, a small teal count left of the row's right-side
-    -- icons (the label's own right anchor); on those rows the label ends at the
-    -- count while it shows. Fixed rows (no icons, label anchored LEFT only) keep
-    -- their label as built. counts = { [folder] = n }; nil clears every row.
-    EllesmereUI.SetSidebarCompareCounts = function(counts)
-        for folder, btn in pairs(sidebarButtons) do
-            local n = counts and counts[folder] or 0
-            local fs = btn._cmpCount
-            local rightEdge = btn._syncBtn or btn._pwrBtn or btn._dlIcon
-            if n > 0 and not fs then
-                fs = MakeFont(btn, 11, nil, 0.18, 0.91, 0.82, 1)
-                if rightEdge then
-                    fs:SetPoint("RIGHT", rightEdge, "LEFT", -4, 0)
-                else
-                    fs:SetPoint("RIGHT", btn, "RIGHT", -12, 0)
+    -- Compare Profiles (EUI_Profiles_Compare.lua): rows that differ per module,
+    -- a teal count left of the row's right-side icons (the label then ends at
+    -- it) with a tooltip by tab; the same call numbers the tabs (ApplyTabCompare).
+    -- counts = { [folder] = n }; details[folder] = { pages = { [page] = n },
+    -- labels = { [page] = { row name, ... } }, others = n (stored settings no
+    -- row reads), extra = { line, ... }, plus = true (a "+" for differences
+    -- that are not rows) }. nil clears every row and tab.
+    do
+        local function TabLabel(folder, page)
+            return EllesmereUI.L(EUI_NS.GetTabLabel(folder, page))
+        end
+        local function SidebarTip(folder, d)
+            local cfg = modules[folder]
+            local lines = { "|cffffffff" .. EllesmereUI.L(cfg and cfg.title or folder) .. "|r" }
+            local order = cfg and cfg.pages or {}
+            for _, page in ipairs(order) do
+                local n = d.pages and d.pages[page]
+                if n and n > 0 then lines[#lines + 1] = TabLabel(folder, page) .. ": " .. n end
+            end
+            if d.others and d.others > 0 then
+                lines[#lines + 1] = EllesmereUI.Lf("+ %1$d stored settings with no row here (other bars or selections, lists)", d.others)
+            end
+            for _, line in ipairs(d.extra or {}) do lines[#lines + 1] = line end
+            return table.concat(lines, "\n")
+        end
+        -- A tab's tooltip: its rows by name, a repeated name (one per selector
+        -- variant) once with its count, at most 12 lines.
+        local function TabTip(names)
+            local seen, order = {}, {}
+            for _, n in ipairs(names or {}) do
+                if not seen[n] then seen[n] = 0; order[#order + 1] = n end
+                seen[n] = seen[n] + 1
+            end
+            local lines = {}
+            for i, n in ipairs(order) do
+                if i > 12 then
+                    lines[#lines + 1] = EllesmereUI.Lf("... and %1$d more", #order - 12)
+                    break
                 end
+                lines[#lines + 1] = seen[n] > 1 and (n .. " (" .. seen[n] .. ")") or n
+            end
+            return table.concat(lines, "\n")
+        end
+        EUI_NS.ApplyTabCompare = function(btn)
+            local d = EUI_NS._cmpDetails and activeModule and EUI_NS._cmpDetails[activeModule]
+            local n = d and d.pages and d.pages[btn._name] or 0
+            local fs = btn._cmpCount
+            if n > 0 and not fs then
+                fs = MakeFont(btn, 10, nil, 0.18, 0.91, 0.82, 1)
+                fs:SetPoint("BOTTOMLEFT", btn._label, "TOPRIGHT", 1, -7)
                 btn._cmpCount = fs
             end
             if fs then
-                local on = n > 0
-                fs:SetText(on and tostring(n) or "")
-                fs:SetShown(on)
-                local label = btn._label
-                if label and rightEdge then
-                    if on then
-                        label:SetPoint("RIGHT", fs, "LEFT", -6, 0)
+                fs:SetText(n > 0 and tostring(n) or "")
+                fs:SetShown(n > 0)
+            end
+            btn._cmpTip = n > 0 and TabTip(d.labels and d.labels[btn._name]) or nil
+        end
+        EllesmereUI.SetCompareCounts = function(counts, details)
+            EUI_NS._cmpDetails = counts and details or nil
+            for folder, btn in pairs(sidebarButtons) do
+                local n = counts and counts[folder] or 0
+                local d = details and details[folder]
+                local plus = d and d.plus or false
+                local fs = btn._cmpCount
+                local rightEdge = btn._syncBtn or btn._pwrBtn or btn._dlIcon
+                if (n > 0 or plus) and not fs then
+                    fs = MakeFont(btn, 11, nil, 0.18, 0.91, 0.82, 1)
+                    if rightEdge then
+                        fs:SetPoint("RIGHT", rightEdge, "LEFT", -4, 0)
                     else
-                        label:SetPoint("RIGHT", rightEdge, "LEFT", -6, 0)
+                        fs:SetPoint("RIGHT", btn, "RIGHT", -12, 0)
+                    end
+                    btn._cmpCount = fs
+                    -- Hover area over the count: motion only, clicks reach the row.
+                    local hit = CreateFrame("Frame", nil, btn)
+                    hit:SetPoint("TOPLEFT", fs, "TOPLEFT", -4, 4)
+                    hit:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", 4, -4)
+                    hit:SetFrameLevel(btn:GetFrameLevel() + 5)
+                    hit:SetScript("OnEnter", function(self)
+                        if btn._cmpTip and EllesmereUI.ShowWidgetTooltip then
+                            EllesmereUI.ShowWidgetTooltip(self, btn._cmpTip)
+                        end
+                    end)
+                    hit:SetScript("OnLeave", function()
+                        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+                    end)
+                    hit:SetMouseClickEnabled(false)
+                    btn._cmpHit = hit
+                end
+                if fs then
+                    local on = n > 0 or plus
+                    fs:SetText(on and ((n > 0 and tostring(n) or "") .. (plus and "+" or "")) or "")
+                    fs:SetShown(on)
+                    btn._cmpHit:SetShown(on)
+                    btn._cmpTip = on and d and SidebarTip(folder, d) or nil
+                    local label = btn._label
+                    if label and rightEdge then
+                        if on then
+                            label:SetPoint("RIGHT", fs, "LEFT", -6, 0)
+                        else
+                            label:SetPoint("RIGHT", rightEdge, "LEFT", -6, 0)
+                        end
                     end
                 end
             end
+            for _, tbtn in ipairs(tabBar and tabBar._tabButtons or {}) do EUI_NS.ApplyTabCompare(tbtn) end
         end
     end
     -- Refresh all sync icons (called from global settings toggle)
@@ -3382,6 +3457,10 @@ CreateTabButton = function(index, name, pad)
         -- A disabled tab with a reason (btn._tip) shows it on hover; a disabled
         -- tab swallows its click.
         btn:SetScript("OnEnter", function(self)
+            -- Compare Profiles: the rows that differ on this tab (ApplyTabCompare).
+            if self._cmpTip and not self._tip and EllesmereUI.ShowWidgetTooltip then
+                EllesmereUI.ShowWidgetTooltip(self, self._cmpTip)
+            end
             if self._tip then
                 if EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
             elseif activePage ~= self._name then
@@ -3390,6 +3469,9 @@ CreateTabButton = function(index, name, pad)
             end
         end)
         btn:SetScript("OnLeave", function(self)
+            if self._cmpTip and not self._tip and EllesmereUI.HideWidgetTooltip then
+                EllesmereUI.HideWidgetTooltip()
+            end
             if self._tip then
                 if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
             elseif activePage ~= self._name then
@@ -3417,6 +3499,7 @@ CreateTabButton = function(index, name, pad)
     btn:SetWidth(textW + (pad or 30))
     btn._underline:SetSize(textW + 14, 2)
     btn._underline:Hide()
+    if EUI_NS.ApplyTabCompare then EUI_NS.ApplyTabCompare(btn) end
     btn:ClearAllPoints()
     btn:Show()
 
@@ -4060,16 +4143,46 @@ do
     end
 end
 
+-- A row filter (EllesmereUI.SetInlineRowFilter) works through the same path
+-- as an empty search: rowFilter(member) -> true keeps the row, the rest is
+-- hidden and the kept rows move up. A typed query wins over it.
+function EllesmereUI.SetInlineRowFilter(rowFilter)
+    -- Lifting a filter that is not set: nothing to restore. Setting one again
+    -- re-applies it (a new page).
+    if rowFilter == nil and EUI_NS._rowFilter == nil then return end
+    EUI_NS._rowFilter = rowFilter
+    if tabBar and tabBar._searchBox and tabBar._searchBox:GetText() ~= "" then return end
+    EllesmereUI:ApplyInlineSearch("")
+end
+
+-- Compare Profiles: while it runs, every "Show Less Common" section is built
+-- expanded (the search's own expansion), so the rows its counts include are
+-- on the page. Off: back to the search box's state.
+function EllesmereUI.SetCompareExpand(on)
+    EUI_NS._compareExpand = on and true or nil
+    local typed = tabBar and tabBar._searchBox and tabBar._searchBox:GetText() ~= ""
+    if EllesmereUI.SetLessCommonSearchActive then
+        EllesmereUI.SetLessCommonSearchActive(on or typed or false)
+    end
+end
+
 function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     -- Relaxed Animations: a page fold still gliding lands first.
     if M then PageFoldLand() end
     SetInlineEmptyHint(nil)
     if not activeModule or not activePage then return end
+    local rowFilter = EUI_NS._rowFilter
+    local filtering = rowFilter ~= nil and (query == nil or query == "")
+    if filtering then query, skipHighlights = "", true end
     -- Active search force-expands every "Show Less Common" section (links hidden);
     -- clearing collapses back to session state. MUST run before the cache lookup below:
-    -- a state transition rebuilds and replaces this page's cache entry.
+    -- a state transition rebuilds and replaces this page's cache entry. A row
+    -- filter changes nothing here (a rebuilt page would carry none of the marks
+    -- it reads); Compare Profiles holds them expanded for its whole run
+    -- (EllesmereUI.SetCompareExpand).
     if EllesmereUI.SetLessCommonSearchActive then
-        EllesmereUI.SetLessCommonSearchActive(query ~= nil and query ~= "")
+        EllesmereUI.SetLessCommonSearchActive(EUI_NS._compareExpand
+            or (not filtering and query ~= nil and query ~= ""))
     end
     local cacheKey = activeModule .. "::" .. activePage
     local cached = _pageCache[cacheKey]
@@ -4089,7 +4202,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     local sections, orphans = CollectAllChildren(cached.wrapper)
 
     -- Empty query: restore everything
-    if not query or query == "" then
+    if (not query or query == "") and not filtering then
         for _, sec in ipairs(sections) do
             sec.header:Show()
             if sec.header._origAnchor then
@@ -4133,9 +4246,9 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     local visibleSections = {}
     for _, sec in ipairs(sections) do
         local sectionName = sec.header._sectionName or ""
-        local sectionMatch = sectionName:lower():find(queryLower, 1, true)
+        local sectionMatch = not filtering and sectionName:lower():find(queryLower, 1, true)
         -- Bilingual: also match the localized section name on translated clients.
-        if not sectionMatch and sec.header._sectionNameLoc then
+        if not filtering and not sectionMatch and sec.header._sectionNameLoc then
             sectionMatch = sec.header._sectionNameLoc:lower():find(queryLower, 1, true)
         end
         -- Per-page section exclusion hook (e.g. the party tab hides sections that
@@ -4147,8 +4260,13 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
         local matchingMembers = {}
         for _, m in ipairs(sec.members) do
             local label = GetSearchLabel(m)
-            local matched = label ~= "" and label:lower():find(queryLower, 1, true)
-            if not matched then
+            local matched
+            if filtering then
+                matched = rowFilter(m)
+            else
+                matched = label ~= "" and label:lower():find(queryLower, 1, true)
+            end
+            if not matched and not filtering then
                 -- Also check current dropdown selected values on this row's regions
                 for _, rgn in ipairs({ m._leftRegion, m._midRegion, m._rightRegion }) do
                     if rgn then
@@ -4160,7 +4278,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                 end
             end
             -- A setting inside one of the row's inline cogs.
-            if not matched and CogMatch then matched = CogMatch(m, queryLower) end
+            if not matched and CogMatch and not filtering then matched = CogMatch(m, queryLower) end
             if matched then
                 anyMemberMatch = true
                 matchingMembers[m] = true
@@ -4185,8 +4303,13 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     local visibleOrphans = {}
     for _, o in ipairs(orphans) do
         local label = GetSearchLabel(o)
-        local matched = label ~= "" and label:lower():find(queryLower, 1, true)
-        if not matched then
+        local matched
+        if filtering then
+            matched = rowFilter(o)
+        else
+            matched = label ~= "" and label:lower():find(queryLower, 1, true)
+        end
+        if not matched and not filtering then
             for _, rgn in ipairs({ o._leftRegion, o._midRegion, o._rightRegion }) do
                 if rgn then
                     local ddText = GetDropdownValueText(rgn)
@@ -4196,7 +4319,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                 end
             end
         end
-        if not matched and CogMatch then matched = CogMatch(o, queryLower) end
+        if not matched and CogMatch and not filtering then matched = CogMatch(o, queryLower) end
         if matched then
             visibleOrphans[#visibleOrphans + 1] = o
         else
@@ -4346,8 +4469,10 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
         y = y - sec.header:GetHeight()
 
         for _, m in ipairs(sec.members) do
-            -- Hide spacers during search -- they're just empty gaps
-            if m._isSpacer then
+            -- Hide spacers during search -- they're just empty gaps. A row
+            -- filter keeps only its own rows (search keeps a matching section
+            -- whole, for context).
+            if m._isSpacer or (filtering and not vs.matchingMembers[m]) then
                 m:Hide()
             else
             local mx = m._origAnchor and m._origAnchor[4] or CONTENT_PAD

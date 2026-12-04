@@ -2375,8 +2375,10 @@ initFrame:SetScript("OnEvent", function(self)
         -- unsearchable until the player visits them live. Build once per distinct bar
         -- SHAPE (cooldowns/utility/buffs/ custom_buff/focuskick), not per bar instance:
         -- several custom bars of one shape expose identical options, so indexing more
-        -- than one of a shape would be a wasted rebuild.
-        getPrebuildVariants = function(pageName)
+        -- than one of a shape would be a wasted rebuild. allInstances (Compare
+        -- Profiles, EllesmereUI.WalkPageRows): every bar, since two profiles can
+        -- differ on any one of them.
+        getPrebuildVariants = function(pageName, allInstances)
             if pageName ~= PAGE_CDM_BARS then return nil end
             local p = DB()
             local bars = p and p.cdmBars and p.cdmBars.bars
@@ -2385,6 +2387,7 @@ initFrame:SetScript("OnEvent", function(self)
             local keys = {}
             for _, b in ipairs(bars) do
                 local shape = (b.key == "focuskick") and "focuskick" or b.barType
+                if allInstances then shape = b.key end
                 if shape and not seenShapes[shape] then
                     seenShapes[shape] = true
                     keys[#keys + 1] = b.key

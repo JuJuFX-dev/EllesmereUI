@@ -28,9 +28,9 @@ local EXCLUDED = {
     ["EllesmereUIRaidFrames"] = { ["HoverCast"] = true },
 }
 
--- Sidebar entries that count profile-root data instead of a module db:
--- fonts, number format, dark mode and per-profile colors on Appearance,
--- unlock anchor links on Global Settings.
+-- Pages whose rows also read profile-root data (fonts, number format, dark
+-- mode, per-profile colors on Appearance; unlock anchor links on Global
+-- Settings): the trace cannot see those reads.
 local ROOT_MODULES = { ["_EUIAppearance"] = true, ["_EUIGlobal"] = true }
 
 -- Copy of PRIVATE_ADDON_KEYS (EllesmereUI_Profiles.lua, file-local there):
@@ -47,8 +47,9 @@ local INTERNAL_KEYS = {
     ["EllesmereUICooldownManager"] = { activeSpecKey = true },
 }
 
--- Position subtrees: their numbers are compared in whole screen pixels, so
--- the sub-pixel drift a drag or a scale change leaves is not a difference.
+-- Position subtrees: no row shows them, so the sidebar tooltip counts the
+-- frames whose position differs. Their numbers are compared in whole screen
+-- pixels: the sub-pixel drift a drag or a scale change leaves is not one.
 local POSITION_KEYS = {
     ["EllesmereUICooldownManager"] = { cdmBarPositions = true },
 }
@@ -66,7 +67,13 @@ local S = {
     view = false,        -- A was in Default Editing Mode at the start: B is read the same way
     root = nil,          -- B's profile-root data swapped in by UnderB (BuildRootCopies)
     peeking = false,
-    onlyDiff = false,    -- Only differences: same rows dimmed (kept for the session)
+    onlyDiff = false,    -- Only differences: same rows hidden (kept for the session)
+    filterPending = false, -- the next walk applies or lifts that filter
+    rows = {},           -- folder -> page -> { n, labels[, variants] } (row counts)
+    passDirty = {},      -- folder -> true: written to, count its pages again
+    covered = {},        -- folder -> { [fkey] = true }: stored keys some walked row reads
+    passDone = false,    -- the first row pass has finished
+    cancelPass = nil,    -- stops the running row pass
     swapped = nil,       -- db -> real profile while UnderB runs
     pageCount = 0,
 }
@@ -133,10 +140,9 @@ end
 -- Raw difference of two module tables (both filled with defaults): every
 -- differing leaf as an fkey (folder FS seg PS seg ...), colours as one leaf.
 -- Keys starting with "_" are internal markers and are skipped. px: numbers
--- below are positions, compared in whole pixels (POSITION_KEYS).
+-- are positions, compared in whole pixels (POSITION_KEYS, anchor links).
 local function RawWalk(a, b, folder, prefix, out, depth, px)
     if depth > 30 then return end
-    local posKeys = (depth == 0 and not px) and POSITION_KEYS[folder] or nil
     local seen = {}
     for pass = 1, 2 do
         local t = (pass == 1) and a or b
@@ -148,7 +154,6 @@ local function RawWalk(a, b, folder, prefix, out, depth, px)
                     if type(a) == "table" then va = a[k] end
                     if type(b) == "table" then vb = b[k] end
                     local path = prefix and (prefix .. PS .. tostring(k)) or tostring(k)
-                    local kpx = px or (posKeys and posKeys[k]) or false
                     if Blank(va) and Blank(vb) then
                         -- nothing on either side
                     elseif IsColor(va) or IsColor(vb) then
@@ -156,10 +161,10 @@ local function RawWalk(a, b, folder, prefix, out, depth, px)
                             out[folder .. FS .. path] = true
                         end
                     elseif type(va) == "table" and type(vb) == "table" then
-                        RawWalk(va, vb, folder, path, out, depth + 1, kpx)
+                        RawWalk(va, vb, folder, path, out, depth + 1, px)
                     elseif type(va) == "table" or type(vb) == "table" then
                         out[folder .. FS .. path] = true
-                    elseif kpx and type(va) == "number" and type(vb) == "number" then
+                    elseif px and type(va) == "number" and type(vb) == "number" then
                         if not SamePixels(va, vb) then out[folder .. FS .. path] = true end
                     elseif not Same(va, vb) then
                         out[folder .. FS .. path] = true
@@ -332,23 +337,27 @@ local function DropDeadPartyKeys(folder, a, b, out)
     end
 end
 
+-- Stored differences of one module: positions (POSITION_KEYS, in whole
+-- pixels) and every other key. The keys no walked row reads become the
+-- sidebar's "+" (settings behind another selection, lists, rows the
+-- frameless build cannot see); bookkeeping and per-character keys are left out.
 local function ComputeRaw(folder)
     local a, b = LiveProfileOf(folder), S.copies[folder]
     local out = {}
     if a and b then
-        local skip, internal = PRIVATE_KEYS[folder], INTERNAL_KEYS[folder]
-        if skip or internal then
-            local a2, b2 = {}, {}
-            for k, v in pairs(a) do
-                if not ((skip and skip[k]) or (internal and internal[k])) then a2[k] = v end
-            end
-            for k, v in pairs(b) do
-                if not ((skip and skip[k]) or (internal and internal[k])) then b2[k] = v end
-            end
-            a, b = a2, b2
+        local skip, internal, pos = PRIVATE_KEYS[folder], INTERNAL_KEYS[folder], POSITION_KEYS[folder]
+        local a2, b2 = {}, {}
+        for k, v in pairs(a) do
+            if not ((skip and skip[k]) or (internal and internal[k]) or (pos and pos[k])) then a2[k] = v end
         end
-        RawWalk(a, b, folder, nil, out, 0)
-        DropDeadPartyKeys(folder, a, b, out)
+        for k, v in pairs(b) do
+            if not ((skip and skip[k]) or (internal and internal[k]) or (pos and pos[k])) then b2[k] = v end
+        end
+        RawWalk(a2, b2, folder, nil, out, 0)
+        DropDeadPartyKeys(folder, a2, b2, out)
+        for k in pairs(pos or {}) do
+            RawWalk(a[k], b[k], folder, tostring(k), out, 1, true)
+        end
     end
     CountRaw(folder, out)
 end
@@ -395,30 +404,19 @@ local function BuildRootCopies()
     S.root = r
 end
 
+-- Unlock Mode anchor links (Global Settings): B's snapshot against the live
+-- links. A profile without a snapshot is stamped from the live links on its
+-- first switch, so it would get A's links: nothing to count.
 local function ComputeRootRaw()
-    local a, b, r = S.aRoot, S.bRoot, S.root
-    local app, glob = {}, {}
-    if a and b and r then
-        local mod = "_EUIAppearance"
-        local liveFonts = EllesmereUIDB.fonts
-        if r.fonts and type(liveFonts) == "table" then
-            RawWalk(liveFonts, r.fonts, mod, "fonts", app, 0)
-        end
-        RawWalk(a.numberFormat or {}, r.fields.numberFormat or {}, mod, "numberFormat", app, 0)
-        RawWalk(a.darkMode or {}, r.fields.darkMode or {}, mod, "darkMode", app, 0)
-        RawWalk(a.customColors or {}, r.fields.customColors or {}, mod, "customColors", app, 0)
-        RawWalk(a.euiAccent or {}, r.fields.euiAccent or {}, mod, "euiAccent", app, 0)
-        -- A profile without a snapshot is stamped from the live links on its
-        -- first switch, so it would get A's links: nothing to count.
-        local snap = EllesmereUI._SnapshotUnlockLayout
-        if snap and type(b.unlockLayout) == "table" then
-            local ok, live = pcall(snap)
-            if ok and type(live) == "table" then
-                RawWalk(live, b.unlockLayout, "_EUIGlobal", "unlockLayout", glob, 0, true)
-            end
+    local b = S.bRoot
+    local glob = {}
+    local snap = EllesmereUI._SnapshotUnlockLayout
+    if b and snap and type(b.unlockLayout) == "table" then
+        local ok, live = pcall(snap)
+        if ok and type(live) == "table" then
+            RawWalk(live, b.unlockLayout, "_EUIGlobal", "unlockLayout", glob, 0, true)
         end
     end
-    CountRaw("_EUIAppearance", app)
     CountRaw("_EUIGlobal", glob)
 end
 
@@ -586,23 +584,13 @@ local function AccDiffers(acc, pa, pb)
     return true
 end
 
--- Gradient settings join their slot as accessors of their own
--- (EllesmereUI_Widgets_Gradient.lua: "Enable Gradient", "Gradient ...").
--- With the gradient off in both profiles nothing of it shows: its colours,
--- direction and end mode are not compared.
-local function GradientOffBoth(accs, aRow, bRow)
-    for j = 1, #accs do
-        if accs[j].text == "Enable Gradient" then
-            local pa, pb = aRow[j], bRow[j]
-            return (pa and pa[1] ~= true and pb and pb[1] ~= true) and true or false
-        end
-    end
-    return false
-end
-
-local function IsGradientPart(acc)
-    local t = acc.text
-    return type(t) == "string" and t:sub(1, 9) == "Gradient " and true or false
+-- Gated accessors (cmpGate, the gradient's settings in
+-- EllesmereUI_Widgets_Gradient.lua) are compared only while their gate is on
+-- in A or in B: a gradient that is off in both shows nothing of itself.
+local function GatedOff(acc, j, aRow, bRow)
+    if not acc.cmpGate then return false end
+    local ga, gb = aRow.gate, bRow.gate
+    return not (ga and ga[j]) and not (gb and gb[j])
 end
 
 -------------------------------------------------------------------------------
@@ -744,27 +732,15 @@ end
 
 local StartPeek, StopPeek   -- forward
 
--- Only differences: rows that do not differ are dimmed (their region's
--- alpha, the value it had kept in dimmed and put back on every way out).
-local dimmed = setmetatable({}, { __mode = "k" })
-local DIM_ALPHA = 0.25
-
-local function Undim(region)
-    local a = dimmed[region]
-    if a then
-        dimmed[region] = nil
-        region:SetAlpha(a)
+-- Only differences: a row (an options-page member) stays while one of its
+-- slots carries a shown mark (EllesmereUI.SetInlineRowFilter, Panel).
+local function RowShowsDiff(member)
+    for _, r in ipairs({ member, member._leftRegion or false, member._midRegion or false,
+                         member._rightRegion or false }) do
+        local m = r and r._euiCmpMark
+        if m and m:IsShown() then return true end
     end
-end
-
-local function UndimAll()
-    for region in pairs(dimmed) do Undim(region) end
-end
-
-local function Dim(region)
-    if dimmed[region] then return end
-    dimmed[region] = region:GetAlpha()
-    region:SetAlpha(DIM_ALPHA)
+    return false
 end
 
 local function UpdateShows()
@@ -826,7 +802,7 @@ local function EnsureBanner()
     bannerHint:SetJustifyH("LEFT")
     bannerHint:SetWordWrap(false)
     bannerHint:SetTextColor(1, 1, 1, 0.45)
-    bannerHint:SetText(L("Hover a row's badge for both values. Positions count in the sidebar only."))
+    bannerHint:SetText(L("Hover a badge for both values; positions show in the sidebar tooltip."))
 
     local close = BannerButton(banner, 74, L("Close"))
     close:SetPoint("RIGHT", banner, "RIGHT", -12, 0)
@@ -853,13 +829,13 @@ local function EnsureBanner()
     only:SetPoint("RIGHT", peek, "LEFT", -8, 0)
     only:SetScript("OnClick", function()
         S.onlyDiff = not S.onlyDiff
-        if not S.onlyDiff then UndimAll() end
         UpdateOnlyButton()
+        S.filterPending = true
         RequestWalk()
     end)
     only:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
-            EllesmereUI.ShowWidgetTooltip(self, L("Dims every row that is the same in both profiles."))
+            EllesmereUI.ShowWidgetTooltip(self, L("Hides every row that is the same in both profiles."))
         end
     end)
     only:HookScript("OnLeave", function()
@@ -907,6 +883,9 @@ local function UpdateBanner(excluded, pageN, restN, grayN)
     if grayN and grayN > 0 then
         s = s .. "  " .. Lf("%1$d rows not compared.", grayN)
     end
+    if not S.passDone and not excluded then
+        s = s .. "  " .. L("Counting the other pages...")
+    end
     bannerStatus:SetText(s)
     if banner._peek then banner._peek:SetShown(not excluded) end
     if banner._only then banner._only:SetShown(not excluded) end
@@ -932,9 +911,8 @@ local function CollectSlots(frame, out, forceOff)
     local cfg = frame._captureCfg
     if cfg and not cfg.noCapture and not forceOff then
         out[#out + 1] = frame
-    else
-        if frame._euiCmpMark then HideMark(frame) end
-        if dimmed[frame] then Undim(frame) end
+    elseif frame._euiCmpMark then
+        HideMark(frame)
     end
     local kids = { frame:GetChildren() }
     for i = 1, #kids do
@@ -947,63 +925,269 @@ local function Accessors(cfg)
     return cfg.accessors or { cfg }
 end
 
-local function ReadAll(slots)
+-- Every accessor of each cfg, read in the current profile state; gated
+-- accessors also read their gate (GatedOff).
+local function ReadCfgs(cfgs)
     local vals = {}
-    for i = 1, #slots do
-        local accs = Accessors(slots[i]._captureCfg)
+    for i = 1, #cfgs do
+        local accs = Accessors(cfgs[i])
         local row = {}
-        for j = 1, #accs do row[j] = ReadAccessor(accs[j]) end
+        for j = 1, #accs do
+            local acc = accs[j]
+            row[j] = ReadAccessor(acc)
+            if acc.cmpGate then
+                local ok, on = pcall(acc.cmpGate)
+                row.gate = row.gate or {}
+                row.gate[j] = ok and on == true
+            end
+        end
         vals[i] = row
     end
     return vals
 end
 
--- Raw differences of the shown module not read by any shown slot (needs the
--- public SlotReads; nil without it, the banner then counts the page only).
--- The keys the shown slots read change only with the page or the selection
--- (a forced refresh); the set is kept until then, not rebuilt every walk.
--- noReads: cfg -> true for slots whose getters read no traced key.
+local function RowTitle(cfg)
+    local accs = Accessors(cfg)
+    return L(cfg.text or (accs[1] and accs[1].text) or "Setting")
+end
+
+-- The settings of one row that differ ({ part, a, b } in accessor order), or nil.
+local function RowDiffs(cfg, aRow, bRow)
+    local accs = Accessors(cfg)
+    local diffs
+    for j = 1, #accs do
+        local acc = accs[j]
+        if not GatedOff(acc, j, aRow, bRow) and AccDiffers(acc, aRow[j], bRow[j]) then
+            diffs = diffs or {}
+            diffs[#diffs + 1] = {
+                part = L(acc.text or cfg.text or "Value"),
+                a = ChipText(acc, aRow[j]) or "?",
+                b = ChipText(acc, bRow[j]) or "?",
+            }
+        end
+    end
+    return diffs
+end
+
+-- The stored keys a set of rows reads (one trace for all of them), added to
+-- S.covered per module: what the sidebar's "+" leaves out.
+local function CoverReads(cfgs)
+    local SlotReads = EllesmereUI.SpecOverrides_SlotReads
+    if not SlotReads or #cfgs == 0 then return end
+    local accs = {}
+    for i = 1, #cfgs do
+        local list = Accessors(cfgs[i])
+        for j = 1, #list do accs[#accs + 1] = list[j] end
+    end
+    for fkey in pairs(SlotReads({ accessors = accs })) do
+        local folder = fkey:match("^([^" .. FS .. "]+)" .. FS)
+        if folder then
+            local set = S.covered[folder]
+            if not set then set = {}; S.covered[folder] = set end
+            set[fkey] = true
+            -- colour leaves are one raw entry above their r/g/b reads
+            local parent = fkey:match("^(.*)" .. PS .. "[rgba]$")
+            if parent then set[parent] = true end
+        end
+    end
+end
+
+-- Slots whose getters read no traced key (the banner's "not compared"):
+-- needs the public SlotReads. Kept until the page or the selection changes
+-- (a forced refresh), not rebuilt every walk.
 local coveredCache = nil
 local function SlotInfo(slots)
     local SlotReads = EllesmereUI.SpecOverrides_SlotReads
     if not SlotReads then return nil end
     if not coveredCache then
-        local covered, noReads = {}, {}
-        coveredCache = { covered = covered, noReads = noReads }
+        local noReads, cfgs = {}, {}
+        coveredCache = { noReads = noReads }
         for i = 1, #slots do
             local cfg = slots[i]._captureCfg
-            local reads = SlotReads(cfg)
-            if next(reads) == nil then noReads[cfg] = true end
-            for fkey in pairs(reads) do
-                covered[fkey] = true
-                -- colour leaves are one raw entry above their r/g/b reads
-                local parent = fkey:match("^(.*)" .. PS .. "[rgba]$")
-                if parent then covered[parent] = true end
-            end
+            cfgs[i] = cfg
+            if next(SlotReads(cfg)) == nil then noReads[cfg] = true end
         end
+        CoverReads(cfgs)
     end
     return coveredCache
 end
 
-local function RestCount(slots)
-    local module = EllesmereUI:GetActiveModule()
-    local raw = module and S.raw[module]
-    -- Root data is read untraced, so no slot ever covers it: page count only.
-    if not raw or ROOT_MODULES[module] then return nil end
-    local info = SlotInfo(slots)
-    if not info then return nil end
-    local covered = info.covered
-    local n = 0
+-------------------------------------------------------------------------------
+--  Row counts per page (sidebar, tabs, banner): one pass over every page
+--  (EllesmereUI.WalkPageRows), each page's rows read under A, then under B in
+--  one swap, by the rules of the row marks. The page on screen replaces its
+--  count after every walk (it sees inline extras the frameless build cannot);
+--  a page with selector variants keeps the sum of its variants. A write
+--  counts its module again at the next page change.
+-------------------------------------------------------------------------------
+local function CountRows(cfgs)
+    local n, labels = 0, {}
+    if #cfgs == 0 then return n, labels end
+    local aVals = ReadCfgs(cfgs)
+    local bVals
+    UnderB(function() bVals = ReadCfgs(cfgs) end)
+    if not bVals then return n, labels end
+    for i = 1, #cfgs do
+        if RowDiffs(cfgs[i], aVals[i], bVals[i]) then
+            n = n + 1
+            labels[#labels + 1] = RowTitle(cfgs[i])
+        end
+    end
+    return n, labels
+end
+
+local function CollectCfgs(frame, out)
+    local cfg = frame._captureCfg
+    if cfg and not cfg.noCapture then out[#out + 1] = cfg end
+    local kids = { frame:GetChildren() }
+    for i = 1, #kids do
+        if kids[i]:IsShown() then CollectCfgs(kids[i], out) end
+    end
+end
+
+local function OnPassPage(token, folder, page, key, cfgs, entry)
+    if token ~= S.token then return end
+    local ex = EXCLUDED[folder]
+    if ex == true or (type(ex) == "table" and ex[page]) then return end
+    if entry then
+        cfgs = {}
+        if entry.wrapper then CollectCfgs(entry.wrapper, cfgs) end
+    end
+    cfgs = cfgs or {}
+    local n, labels = CountRows(cfgs)
+    CoverReads(cfgs)
+    local pages = S.rows[folder]
+    if not pages then pages = {}; S.rows[folder] = pages end
+    if entry or key == nil then
+        pages[page] = { n = n, labels = labels }
+        return
+    end
+    local r = pages[page]
+    if not (r and r.variants) then r = { variants = {} }; pages[page] = r end
+    r.variants[key] = { n = n, labels = labels }
+    local sum, all = 0, {}
+    for _, v in pairs(r.variants) do
+        sum = sum + v.n
+        for i = 1, #v.labels do all[#all + 1] = v.labels[i] end
+    end
+    r.n, r.labels = sum, all
+end
+
+-- Frames whose position differs, per POSITION_KEYS subtree (one per entry
+-- under it): counted in the tooltip, not as rows.
+local function PositionCount(folder)
+    local keys, raw = POSITION_KEYS[folder], S.raw[folder]
+    if not (keys and raw) then return 0 end
+    local seen, n = {}, 0
+    local pat = "^[^" .. FS .. "]+" .. FS .. "([^" .. PS .. "]+)" .. PS .. "([^" .. PS .. "]+)"
     for fkey in pairs(raw) do
-        if not covered[fkey] then n = n + 1 end
+        local top, item = fkey:match(pat)
+        if top and keys[top] and not seen[top .. PS .. item] then
+            seen[top .. PS .. item] = true
+            n = n + 1
+        end
     end
     return n
 end
 
--- Sidebar counts: raw differences per module, rows or not (EllesmereUI_Panel.lua).
+-- Stored differences of a module that no walked row reads (positions have
+-- their own line).
+local function OthersCount(folder)
+    local raw, set, pos = S.raw[folder], S.covered[folder], POSITION_KEYS[folder]
+    if not raw then return 0 end
+    local n = 0
+    local topPat = "^[^" .. FS .. "]+" .. FS .. "([^" .. PS .. "]+)"
+    for fkey in pairs(raw) do
+        local top = fkey:match(topPat)
+        if not (set and set[fkey]) and not (pos and top and pos[top]) then n = n + 1 end
+    end
+    return n
+end
+
+-- Sidebar and tab counts (EllesmereUI_Panel.lua): rows per module and page,
+-- their names for the tooltips, and the lines rows cannot show (positions,
+-- Unlock Mode anchors). Nothing until the first pass has finished.
 local function PushCounts(clear)
-    local fn = EllesmereUI.SetSidebarCompareCounts
-    if fn then fn((not clear) and S.rawN or nil) end
+    local fn = EllesmereUI.SetCompareCounts
+    if not fn then return end
+    if clear then fn(nil); return end
+    -- Until the first pass has finished the shown counts stay (none, or a
+    -- restart's previous ones).
+    if not S.passDone then return end
+    local counts, details = {}, {}
+    for folder, pages in pairs(S.rows) do
+        local n, pn, pl = 0, {}, {}
+        for page, r in pairs(pages) do
+            if r.n and r.n > 0 then
+                n = n + r.n
+                pn[page], pl[page] = r.n, r.labels
+            end
+        end
+        counts[folder] = n
+        details[folder] = { pages = pn, labels = pl }
+    end
+    for folder in pairs(S.raw) do
+        if not ROOT_MODULES[folder] then
+            local o = OthersCount(folder)
+            if o > 0 then
+                local d = details[folder] or { pages = {}, labels = {} }
+                details[folder] = d
+                d.others, d.plus = o, true
+                counts[folder] = counts[folder] or 0
+            end
+        end
+    end
+    for folder in pairs(POSITION_KEYS) do
+        local m = PositionCount(folder)
+        if m > 0 then
+            local d = details[folder] or { pages = {}, labels = {} }
+            details[folder] = d
+            d.extra = { Lf("Positions differ for %1$d frames (Unlock Mode).", m) }
+            d.plus = true
+            counts[folder] = counts[folder] or 0
+        end
+    end
+    local names = AnchorNames(S.raw["_EUIGlobal"])
+    local gN = S.rawN["_EUIGlobal"] or 0
+    if gN > 0 then
+        counts["_EUIGlobal"] = #names > 0 and #names or gN
+        details["_EUIGlobal"] = { pages = {}, labels = {}, extra = {
+            #names > 0 and Lf("Unlock Mode anchors differ: %1$s", table.concat(names, ", "))
+                or Lf("%1$d Unlock Mode layout differences.", gN) } }
+    end
+    fn(counts, details)
+end
+
+-- Rows that differ in the shown module outside the shown page.
+local function ModuleRest(module, page)
+    local pages = module and S.rows[module]
+    if not (S.passDone and pages) then return nil end
+    local n = 0
+    for p, r in pairs(pages) do
+        if p ~= page and r.n then n = n + r.n end
+    end
+    return n
+end
+
+local passQueue = {}
+local function RunPass(only)
+    local Walker = EllesmereUI.WalkPageRows
+    if not Walker then S.passDone = true; return end
+    if S.cancelPass then
+        -- One pass at a time: a module pass waits for the running one.
+        if only then passQueue[only] = true end
+        return
+    end
+    local token = S.token
+    S.cancelPass = Walker(function(...) OnPassPage(token, ...) end, function()
+        if token ~= S.token then return end
+        S.cancelPass = nil
+        S.passDone = true
+        PushCounts()
+        RequestWalk()
+        local nextOne = next(passQueue)
+        if nextOne then passQueue[nextOne] = nil; RunPass(nextOne) end
+    end, only)
 end
 
 local function SessionActive()
@@ -1033,7 +1217,7 @@ local function RequestRestart()
     restartQueued = true
     C_Timer.After(0, function()
         restartQueued = false
-        if S.active and S.bName then Start(S.bName) end
+        if S.active and S.bName then Start(S.bName, true) end
     end)
 end
 
@@ -1066,8 +1250,6 @@ local function Walk()
         -- is resolved again, and a change builds everything anew.
         if rebuilt and ResolveBGid() ~= S.bGid then RequestRestart() end
     end
-    -- Every walk: rows the sidebar built anew since the last push get theirs.
-    PushCounts()
     -- Entering or leaving Default Editing Mode changes what A shows: B is
     -- resolved again for the new view.
     if ViewActive() ~= S.view then RequestRestart() end
@@ -1076,56 +1258,57 @@ local function Walk()
     local slots = {}
     CollectSlots(root, slots, excluded)
     if excluded then
-        for i = 1, #slots do HideMark(slots[i]); Undim(slots[i]) end
+        for i = 1, #slots do HideMark(slots[i]) end
+        PushCounts()
         UpdateBanner(true)
         return
     end
 
-    local aVals = ReadAll(slots)
+    local cfgs = {}
+    for i = 1, #slots do cfgs[i] = slots[i]._captureCfg end
+    local aVals = ReadCfgs(cfgs)
     local bVals
-    UnderB(function() bVals = ReadAll(slots) end)
+    UnderB(function() bVals = ReadCfgs(cfgs) end)
     -- Appearance rows also read profile-root data, which the swap reaches but
     -- the trace cannot see: no "not compared" count there.
-    local module = EllesmereUI:GetActiveModule()
+    local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local info = (not ROOT_MODULES[module]) and SlotInfo(slots) or nil
     local noReads = info and info.noReads
 
-    local pageN, grayN = 0, 0
+    local pageN, grayN, labels = 0, 0, {}
     for i = 1, #slots do
-        local region = slots[i]
-        local cfg = region._captureCfg
-        local accs = Accessors(cfg)
-        local diffs
-        if bVals then
-            local aRow, bRow = aVals[i], bVals[i]
-            local gradOff = GradientOffBoth(accs, aRow, bRow)
-            for j = 1, #accs do
-                local acc = accs[j]
-                if not (gradOff and IsGradientPart(acc)) and AccDiffers(acc, aRow[j], bRow[j]) then
-                    diffs = diffs or {}
-                    diffs[#diffs + 1] = {
-                        part = L(acc.text or cfg.text or "Value"),
-                        a = ChipText(acc, aRow[j]) or "?",
-                        b = ChipText(acc, bRow[j]) or "?",
-                    }
-                end
-            end
-        end
+        local region, cfg = slots[i], cfgs[i]
+        local diffs = bVals and RowDiffs(cfg, aVals[i], bVals[i])
         if diffs then
             pageN = pageN + 1
-            local title = cfg.text or (accs[1] and accs[1].text) or "Setting"
-            ShowMark(region, L(title), diffs)
-            Undim(region)
+            local title = RowTitle(cfg)
+            labels[#labels + 1] = title
+            ShowMark(region, title, diffs)
         else
             -- A row whose getters read nothing the swap reaches (account data,
             -- a CVar, a table kept from the page build): counted, not marked.
             if noReads and noReads[cfg] then grayN = grayN + 1 end
             HideMark(region)
-            if S.onlyDiff then Dim(region) else Undim(region) end
         end
     end
     S.pageCount = pageN
-    UpdateBanner(false, pageN, RestCount(slots), grayN)
+    -- The page on screen replaces its pass count (variant pages keep their sum).
+    if S.passDone and module and page then
+        local pages = S.rows[module]
+        if not pages then pages = {}; S.rows[module] = pages end
+        local r = pages[page]
+        if not (r and r.variants) then pages[page] = { n = pageN, labels = labels } end
+    end
+    PushCounts()
+    -- Only differences: applied after the marks of a new page are known, never
+    -- on a write (a row would vanish under the control being dragged).
+    if S.filterPending then
+        S.filterPending = false
+        if EllesmereUI.SetInlineRowFilter then
+            EllesmereUI.SetInlineRowFilter(S.onlyDiff and RowShowsDiff or nil)
+        end
+    end
+    UpdateBanner(false, pageN, ModuleRest(module, page), grayN)
 end
 
 local walkQueued = false
@@ -1191,17 +1374,48 @@ local function InstallHooks()
         if module and (S.copies[module] or ROOT_MODULES[module]) then S.dirty[module] = true end
         RequestWalk()
     end
-    local function onNewPage() coveredCache = nil; onPage() end
+    -- A new page: its "not compared" set is traced again, Only differences
+    -- is applied to it, and modules written on a variant page count again.
+    local function onNewPage()
+        coveredCache = nil
+        if S.active then
+            S.filterPending = true
+            for folder in pairs(S.passDirty) do
+                S.passDirty[folder] = nil
+                RunPass(folder)
+            end
+        end
+        onPage()
+    end
     if EllesmereUI.SelectModule then hooksecurefunc(EllesmereUI, "SelectModule", onNewPage) end
     if EllesmereUI.SelectPage then hooksecurefunc(EllesmereUI, "SelectPage", onNewPage) end
     if EllesmereUI.RefreshPage then
         hooksecurefunc(EllesmereUI, "RefreshPage", function(_, force)
-            if force then coveredCache = nil end
+            if force then
+                coveredCache = nil
+                S.filterPending = true
+                -- Undo, a page or module reset: other pages may have changed too.
+                local module = S.active and EllesmereUI:GetActiveModule()
+                if module then S.passDirty[module] = true end
+            end
             onPage()
         end)
     end
     if EllesmereUI.SpecOverrides_Apply then
         hooksecurefunc(EllesmereUI, "SpecOverrides_Apply", RequestRestart)
+    end
+    -- A jump to one setting (search result, "Open Settings" notice) lands on
+    -- a row Only differences may hide: the filter goes off first.
+    local nav = EllesmereUI.NavigateToElementSettings
+    if nav then
+        EllesmereUI.NavigateToElementSettings = function(...)
+            if S.active and S.onlyDiff then
+                S.onlyDiff = false
+                UpdateOnlyButton()
+                if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
+            end
+            return nav(...)
+        end
     end
     if EllesmereUI.SpecOverrides_CondTransition then
         hooksecurefunc(EllesmereUI, "SpecOverrides_CondTransition", RequestRestart)
@@ -1213,6 +1427,10 @@ local function InstallHooks()
             if not S.active then return end
             local module = EllesmereUI:GetActiveModule()
             if module and (S.copies[module] or ROOT_MODULES[module]) then S.dirty[module] = true end
+            -- The live walk recounts only the page on screen; a write can reach
+            -- other pages (shared keys, other selections): the module's pages
+            -- are counted again at the next page change.
+            if module then S.passDirty[module] = true end
             RequestWalk()
         end)
     end
@@ -1236,27 +1454,35 @@ end
 -------------------------------------------------------------------------------
 --  Start / End
 -------------------------------------------------------------------------------
-End = function()
+-- keep: a restart (Start right after) keeps the shown counts, the row
+-- filter and the expanded sections until the new pass has finished.
+End = function(keep)
     local wasPeeking = S.peeking
     S.peeking = false
     S.active = false
     S.token = S.token + 1
+    if S.cancelPass then S.cancelPass(); S.cancelPass = nil end
+    S.passDone, S.filterPending = false, false
+    wipe(S.rows); wipe(S.passDirty); wipe(passQueue); wipe(S.covered)
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
     S.aRoot, S.bRoot, S.bGid, S.root = nil, nil, nil, nil
     if banner then banner:Hide() end
-    PushCounts(true)
     coveredCache = nil
     for region in pairs(marked) do HideMark(region) end
-    UndimAll()
+    if not keep then
+        PushCounts(true)
+        if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
+        if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(false) end
+    end
     if wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
 end
 
-Start = function(bName)
+Start = function(bName, keep)
     local profiles = ProfilesDB()
     local aName = EllesmereUIDB and (EllesmereUIDB.activeProfile or "Default")
     if not (profiles and aName and bName and profiles[bName]) or bName == aName then return end
     if SessionActive() then return end
-    if S.active then End() end
+    if S.active then End(keep) end
     InstallHooks()
     S.token = S.token + 1
     local token = S.token
@@ -1297,6 +1523,9 @@ Start = function(bName)
             if not StillValid() then End(); return end
             ComputeRootRaw()
             S.active = true
+            S.filterPending = S.onlyDiff
+            if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(true) end
+            RunPass()
             PushCounts()
             EnsureBanner():Show()
             UpdateBanner(IsExcludedPage(), 0)
