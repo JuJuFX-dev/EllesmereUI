@@ -857,6 +857,33 @@ local _CONTENT_HEADER_METHODS = {
 local _absSection = nil
 local _absWrapper = nil
 local _absorberMeta
+
+-- Compare Profiles (EllesmereUI.WalkPageRows below): while a pass of it runs a
+-- page, the capture cfg every factory row would carry live is handed here.
+-- Same rules as the live factory: DualRow BuildHalf / TripleRow BuildThird,
+-- the multiSwatch accessor list, W:Toggle and W:Slider's own cfg. Inline
+-- extras (AddCaptureAccessor) are not built by the absorber, so not seen.
+local _rowSink = nil
+local function SinkCfg(cfg)
+    if not (_rowSink and type(cfg) == "table") or cfg.noCapture then return end
+    if cfg.getValue and cfg.setValue then
+        _rowSink(cfg)
+    elseif cfg.type == "multiSwatch" and type(cfg.swatches) == "table" then
+        local accs = {}
+        for i = 1, #cfg.swatches do
+            local sc = cfg.swatches[i]
+            if type(sc) == "table" and sc.getValue and sc.setValue then
+                -- A gradient swatch's end colour carries its gate, as the live
+                -- slot's entry gets it (EllesmereUI_Widgets_Gradient.lua).
+                local gp = sc.gradientPicker
+                accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or cfg.text,
+                    hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue,
+                    cmpGate = type(gp) == "table" and gp.enabled or nil }
+            end
+        end
+        if #accs > 0 then _rowSink({ type = "multi", text = cfg.text, accessors = accs }) end
+    end
+end
 _absorberMeta = {
     __index = function(_, k)
         -- Numeric keys read as ABSENT so ipairs()/#/array probes terminate.
@@ -939,10 +966,14 @@ function AbsorberW:SectionHeader(parent, text, yOffset)
 end
 function AbsorberW:Toggle(parent, text, yOffset, getValue, setValue, tooltip)
     AbsorberRegister(text, tooltip)
+    if _rowSink then SinkCfg({ type = "toggle", text = text, getValue = getValue, setValue = setValue }) end
     return AbsorberLabeled(text), 40
 end
 function AbsorberW:Slider(parent, text, yOffset, minVal, maxVal, step, getValue, setValue, tooltip, pixel)
     AbsorberRegister(text, tooltip)
+    if _rowSink then
+        SinkCfg({ type = "slider", text = text, min = minVal, max = maxVal, step = step, getValue = getValue, setValue = setValue })
+    end
     return AbsorberLabeled(text), 40
 end
 function AbsorberW:Dropdown(parent, text, yOffset, values, getValue, setValue, order, tooltip)
@@ -971,6 +1002,7 @@ function AbsorberW:DualRow(parent, yOffset, leftCfg, rightCfg)
     if BS and BS.RowHidden and BS.RowHidden(leftCfg, rightCfg) then return AbsorberRow(leftCfg, rightCfg, nil, true), 0 end
     AbsorberRegister(leftCfg and leftCfg.text, leftCfg and leftCfg.tooltip)
     AbsorberRegister(rightCfg and rightCfg.text, rightCfg and rightCfg.tooltip)
+    if _rowSink then SinkCfg(leftCfg); SinkCfg(rightCfg) end
     local row = AbsorberRow(leftCfg, rightCfg)
     -- A multiSwatch half's gradient swatch (the live half registers it as it builds).
     if leftCfg and leftCfg.swatches then EllesmereUI._RegisterGradientSearch(rawget(row, "_leftRegion"), leftCfg.swatches) end
@@ -981,10 +1013,19 @@ function AbsorberW:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, splits)
     AbsorberRegister(leftCfg and leftCfg.text, leftCfg and leftCfg.tooltip)
     AbsorberRegister(midCfg and midCfg.text, midCfg and midCfg.tooltip)
     AbsorberRegister(rightCfg and rightCfg.text, rightCfg and rightCfg.tooltip)
+    -- BuildThird takes only cfgs with their own getter and setter.
+    if _rowSink then
+        for _, c in ipairs({ leftCfg or false, midCfg or false, rightCfg or false }) do
+            if c and not c.noCapture and c.getValue and c.setValue then _rowSink(c) end
+        end
+    end
     return AbsorberRow(leftCfg, rightCfg, midCfg), 40
 end
 function AbsorberW:MultiSwatchRow(parent, yOffset, cfg)
     AbsorberRegister(cfg and cfg.text, nil)
+    if _rowSink and cfg and type(cfg.swatches) == "table" then
+        SinkCfg({ type = "multiSwatch", text = cfg.text, swatches = cfg.swatches, noCapture = cfg.noCapture })
+    end
     return AbsorberLabeled(cfg and cfg.text), 40
 end
 function AbsorberW:DropdownWithOffsets(parent, yOffset, dropdownCfg, xSliderCfg, ySliderCfg)
@@ -1253,10 +1294,20 @@ local function PrebuildJob(job)
             savedMethods[name] = EllesmereUI[name]
             EllesmereUI[name] = function() end
         end
+        _rowSink = job.sink   -- nil for the index pass
         PrebuildOnce(config, job.folder, job.page, job.selectorSetter, job.selectorKey)
+        _rowSink = nil
         for _, name in ipairs(_CONTENT_HEADER_METHODS) do
             EllesmereUI[name] = savedMethods[name]
         end
+        -- Before the selector restore below: getters read the selection when called.
+        if job.onBuilt then
+            local ok, err = pcall(job.onBuilt)
+            if not ok then geterrorhandler()(err) end
+        end
+    elseif job.onCached then
+        local ok, err = pcall(job.onCached, ns.pageCache[cacheKey])
+        if not ok then geterrorhandler()(err) end
     end
     -- Set on the LAST variant job of a page: restore whatever the player actually had
     -- selected so a later live visit isn't left showing the last-built variant.
@@ -1384,6 +1435,84 @@ local function RunPrebuildPass(onComplete)
         _prebuildComplete = true
         if onComplete then onComplete() end
     end
+end
+
+-------------------------------------------------------------------------------
+--  WalkPageRows(onPage, onDone[, onlyFolder]) -> cancel, for Compare Profiles:
+--  the index pass's frameless builds over every page and selector instance,
+--  with the capture cfgs the rows would carry live. onPage(folder, page, key,
+--  cfgs) runs inside the job while its variant is selected; a cached page is
+--  not rebuilt (see RunPrebuildPass): onPage(folder, page, nil, nil, entry).
+--  cancel() stops it; onDone then never runs.
+-------------------------------------------------------------------------------
+function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
+    local jobs = {}
+    -- A variant job moves the selector only for its own synchronous build:
+    -- the player's selection is read when the job runs and put back right
+    -- after, so a page opened during the pass never sees a moved selector.
+    local function Add(folder, page, config, setter, key)
+        local cfgs = {}
+        jobs[#jobs + 1] = {
+            folder = folder, page = page, config = config,
+            selectorSetter = setter, selectorKey = key,
+            sink = function(cfg) cfgs[#cfgs + 1] = cfg end,
+            onBuilt = function() onPage(folder, page, key, cfgs) end,
+            onCached = function(entry) onPage(folder, page, nil, nil, entry) end,
+        }
+    end
+    for folder, config in pairs(ns.modules or {}) do
+        -- Plugins that opt out of hidden builds (searchPrebuild = false) are
+        -- read from their cached pages only.
+        if config.pages and config.buildPage and config._searchPrebuild ~= false
+           and (not onlyFolder or folder == onlyFolder) then
+            for _, page in ipairs(config.pages) do
+                if not (config.pageLinks and config.pageLinks[page]) then
+                    local entry = ns.pageCache and ns.pageCache[folder .. "::" .. page]
+                    -- allInstances: one variant per instance, not per shape
+                    -- (a difference can sit on any one of them).
+                    local variants = not (entry and not entry.stale)
+                        and config.getPrebuildVariants and config.getPrebuildVariants(page, true)
+                    if variants and variants.keys and #variants.keys > 0 then
+                        for _, key in ipairs(variants.keys) do
+                            Add(folder, page, config, variants.setter, key)
+                        end
+                    else
+                        Add(folder, page, config)
+                    end
+                end
+            end
+        end
+    end
+    local function RunJob(job)
+        local setter, current = job.selectorSetter, nil
+        if setter then
+            local ok, v = pcall(job.config.getPrebuildVariants, job.page, true)
+            current = ok and type(v) == "table" and v.currentKey or nil
+        end
+        PrebuildJob(job)
+        if setter and current ~= nil then pcall(setter, current) end
+    end
+    local i, cancelled = 0, false
+    local function Step()
+        if cancelled then return end
+        if InCombatLockdown() then
+            EllesmereUI.CombatQueue.Defer(Step, function() C_Timer.After(0.05, Step) end)
+            return
+        end
+        local t0 = debugprofilestop()
+        repeat
+            i = i + 1
+            local job = jobs[i]
+            if not job then
+                if onDone then onDone() end
+                return
+            end
+            RunJob(job)
+        until cancelled or debugprofilestop() - t0 > PREBUILD_BUDGET_MS
+        if not cancelled then C_Timer.After(0, Step) end
+    end
+    C_Timer.After(0, Step)
+    return function() cancelled = true end
 end
 
 -------------------------------------------------------------------------------
@@ -1731,7 +1860,8 @@ local function EnsureSearchUI()
         -- box collapses them back to their session state (transitions rebuild -- see
         -- SetLessCommonSearchActive in EllesmereUI_Widgets.lua).
         if EllesmereUI.SetLessCommonSearchActive then
-            EllesmereUI.SetLessCommonSearchActive(query ~= "")
+            -- Compare Profiles holds them expanded (EllesmereUI.SetCompareExpand).
+            EllesmereUI.SetLessCommonSearchActive(query ~= "" or ns._compareExpand or false)
         end
         if query ~= "" then StartPrebuild() end
         results, expanded = SearchIndex(query, MAX_RESULTS), nil

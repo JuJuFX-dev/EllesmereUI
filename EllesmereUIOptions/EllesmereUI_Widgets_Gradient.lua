@@ -949,7 +949,9 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
 
     -- Spec Overrides capture: the gradient's settings belong to the slot the
     -- swatch sits in (AddCaptureAccessor dedupes by getter, so an end color a
-    -- multiSwatch row already listed joins once).
+    -- multiSwatch row already listed joins once). cmpGate: Compare Profiles
+    -- (EUI_Profiles_Compare.lua) skips these while the gradient is off in both
+    -- profiles, since nothing of it shows then.
     if EllesmereUI.AddCaptureAccessor and not parentFrame._noCapture then
         local function Notified(fn)
             return function(...)
@@ -959,14 +961,20 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
                 EllesmereUI._settingsChanged = true
             end
         end
+        -- A multiSwatch half listed the end colour before this swatch was
+        -- built; that entry wins the dedupe below, so it gets the gate.
+        local cc = parentFrame._captureCfg
+        for _, a in ipairs(cc and (cc.accessors or { cc }) or {}) do
+            if a.getValue == sc.getValue then a.cmpGate = gp.enabled end
+        end
         EllesmereUI.AddCaptureAccessor(parentFrame, {
             type = "colorpicker", text = "Gradient End Color", hasAlpha = sc.hasAlpha,
-            getValue = sc.getValue, setValue = Notified(sc.setValue),
+            getValue = sc.getValue, setValue = Notified(sc.setValue), cmpGate = gp.enabled,
         })
         if gp.captureStart and gp.setStart then
             EllesmereUI.AddCaptureAccessor(parentFrame, {
                 type = "colorpicker", text = "Gradient Start Color", hasAlpha = gp.startHasAlpha,
-                getValue = gp.start, setValue = Notified(gp.setStart),
+                getValue = gp.start, setValue = Notified(gp.setStart), cmpGate = gp.enabled,
             })
         end
         if not gp.noOff then
@@ -977,7 +985,7 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
             EllesmereUI.AddCaptureAccessor(parentFrame, {
                 type = "dropdown", text = "Gradient Direction",
                 values = DIR_VALUES, order = DIR_ORDER,
-                getValue = gp.dir, setValue = Notified(gp.setDir),
+                getValue = gp.dir, setValue = Notified(gp.setDir), cmpGate = gp.enabled,
             })
         end
         -- The End mode: "custom" is the key unset, both ways.
@@ -991,7 +999,7 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
             end
             EllesmereUI.AddCaptureAccessor(parentFrame, {
                 type = "dropdown", text = "Gradient End Color Mode",
-                values = values, order = order,
+                values = values, order = order, cmpGate = gp.enabled,
                 getValue = function()
                     local e = ActiveEntry(list)
                     return e and e.id or "custom"
