@@ -1999,6 +1999,395 @@ StopPeek = function()
 end
 
 -------------------------------------------------------------------------------
+--  Unlock Mode ghosts: a mover whose stored B position differs by a whole
+--  pixel gets a dashed teal frame at B's own point (A's size, a line to the
+--  mover); links, pinned and one-sided elements get a label. Read only. A
+--  ghost is a child of its mover (fades, hides, leaves in combat with it);
+--  only its tag takes the mouse, for hover. Not MakeGhostSet: those ghosts
+--  are dragged and write link offsets.
+-------------------------------------------------------------------------------
+local Ghosts = {}
+do
+    local bT              -- { pos = key -> flat|false, anchors, hidden, pinned }
+    local ghosts, labels = {}, {}   -- key -> frame, reused across sessions
+    local ticker, rebuildQueued = nil, false
+    local DASH, GAP = 6, 4
+    local PIN_TYPES = { mouse = true, partyframe = true, playerframe = true }
+
+    local function Flat(p)
+        if type(p) ~= "table" or not p.point then return nil end
+        return { point = p.point, relPoint = p.relPoint or p.point,
+                 x = tonumber(p.x) or 0, y = tonumber(p.y) or 0 }
+    end
+
+    local function FlatAnchor(a)
+        if type(a) ~= "table" or not a.target then return nil end
+        return { target = a.target, side = a.side,
+                 x = tonumber(a.offsetX) or 0, y = tonumber(a.offsetY) or 0 }
+    end
+
+    -- Elements a spec layer neither banks nor restores (LayerSkipsKey in
+    -- EUI_SpecOverrides_Layers.lua; CDM and Action Bars come from cdmPos/abPos).
+    local function LayerSkips(key, elem)
+        return key:sub(1, 4) == "TBB_" or key:sub(1, 5) == "TBBG_"
+            or (elem and elem.noSpecLayout) and true or false
+    end
+
+    -- The stored position of one element: CDM and Action Bars from their raw
+    -- position stores, the rest from the element's own load function (its
+    -- raw form where it has one, as the layer harvest banks it). layer/base:
+    -- the layer that would apply, with the baseline as fallback (nil = the
+    -- module stores are live).
+    local function PosFor(key, elem, cdm, ab, layer, base)
+        local sub, store, bk
+        if key:sub(1, 4) == "CDM_" then
+            sub, bk = "cdmPos", key:sub(5)
+            store = cdm and cdm.cdmBarPositions
+        elseif EllesmereUI._abBarKeys and EllesmereUI._abBarKeys[key] then
+            sub, bk = "abPos", key
+            store = ab and ab.barPositions
+        end
+        if sub then
+            local lp = layer and layer[sub]
+            local bp = base and base[sub]
+            return Flat((lp and lp[bk]) or (bp and bp[bk]) or (store and store[bk]))
+        end
+        if layer and not LayerSkips(key, elem) then
+            local e = (layer.elems and layer.elems[key]) or (base and base.elems and base.elems[key])
+            if e then return Flat(e) end
+        end
+        local fn = elem and (elem.loadRawPosition or elem.loadPosition)
+        if not fn then return nil end
+        local ok, p = pcall(fn, key)
+        return ok and Flat(p) or nil
+    end
+
+    local function CdmBar(prof, bk)
+        local bars = prof and prof.cdmBars and prof.cdmBars.bars
+        for _, bar in ipairs(bars or {}) do
+            if bar.key == bk then return bar end
+        end
+    end
+
+    -- B's side, read once per Unlock Mode session (and again after a restart
+    -- or a late element registration). Each read runs under B's copies.
+    local function Build()
+        bT = nil
+        local bRoot = S.bRoot
+        if not (S.active and bRoot) then return end
+        local t = { pos = {}, hidden = {}, pinned = {} }
+        local Eff = EllesmereUI.SpecOverrides_EffectiveUnlockLayer
+        local layer, base
+        if Eff then layer, base = Eff(bRoot, S.bGid) end
+        if not layer then
+            -- B was left with a layer live: its module stores hold that layer,
+            -- the baseline is what a switch to B would apply now.
+            local s = bRoot.specUnlockOverrides
+            if s and s.active and type(s.baselineLayout) == "table" then layer = s.baselineLayout end
+        end
+        -- Links: the layer's, else B's snapshot. No snapshot: a switch would
+        -- stamp A's links onto B, so there is nothing to compare (anchors nil).
+        local links = layer and layer.anchors
+        if not links and type(bRoot.unlockLayout) == "table" then links = bRoot.unlockLayout.anchors end
+        if type(links) == "table" then
+            t.anchors = {}
+            for k, v in pairs(links) do t.anchors[k] = FlatAnchor(v) end
+        end
+        local cdm, ab = S.copies["EllesmereUICooldownManager"], S.copies["EllesmereUIActionBars"]
+        local elems = EllesmereUI._unlockRegisteredElements or {}
+        UnderB(function()
+            for key, elem in pairs(elems) do
+                if type(key) == "string" then
+                    t.pos[key] = PosFor(key, elem, cdm, ab, layer, base) or false
+                    if key:sub(1, 4) == "CDM_" then
+                        -- The CDM element reads A's bar cache: B's bar list instead.
+                        local bar = CdmBar(cdm, key:sub(5))
+                        t.hidden[key] = (not bar or bar.enabled == false or bar.isGhostBar) and true or nil
+                        local at = bar and bar.anchorTo
+                        t.pinned[key] = (type(at) == "string" and (PIN_TYPES[at] or at:sub(1, 4) == "erb_")) and true or nil
+                    else
+                        if elem.isHidden then
+                            local ok, h = pcall(elem.isHidden, key)
+                            t.hidden[key] = (ok and h) and true or nil
+                        end
+                        if elem.isAnchored then
+                            local ok, p = pcall(elem.isAnchored, key)
+                            t.pinned[key] = (ok and p) and true or nil
+                        end
+                    end
+                end
+            end
+            for key in pairs(EllesmereUI._abBarKeys or {}) do
+                if t.pos[key] == nil then t.pos[key] = PosFor(key, nil, cdm, ab, layer, base) or false end
+            end
+        end)
+        bT = t
+    end
+
+    local function SamePos(a, b)
+        return a and b and a.point == b.point and a.relPoint == b.relPoint
+            and SamePixels(a.x, b.x) and SamePixels(a.y, b.y) or false
+    end
+
+    local function SameLink(a, b)
+        if not a or not b then return a == b end
+        return a.target == b.target and a.side == b.side
+            and SamePixels(a.x, b.x) and SamePixels(a.y, b.y)
+    end
+
+    local function Label(key)
+        local fn = EllesmereUI.GetBarLabel
+        local ok, s = pcall(fn or tostring, key)
+        return ok and s or tostring(key)
+    end
+
+    -- One physical pixel in the frame's own units.
+    local function Px(f)
+        local mult = EllesmereUI.PP and EllesmereUI.PP.mult or 1
+        local fs = f:GetEffectiveScale()
+        return (fs and fs > 0) and mult * UIParent:GetEffectiveScale() / fs or mult
+    end
+
+    local function Dash(g, n, x, y, w, h)
+        local t = g._dash[n]
+        if not t then
+            t = g:CreateTexture(nil, "OVERLAY")
+            t:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
+            g._dash[n] = t
+        end
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", g, "TOPLEFT", x, -y)
+        t:SetSize(w, h)
+        t:Show()
+    end
+
+    local function Dashes(g, w, h)
+        local px = Px(g)
+        if g._dw == w and g._dh == h and g._dpx == px then return end
+        g._dw, g._dh, g._dpx = w, h, px
+        local n, step, len = 0, (DASH + GAP) * px, DASH * px
+        local x = 0
+        while x < w do
+            local l = math.min(len, w - x)
+            n = n + 1; Dash(g, n, x, 0, l, px)
+            n = n + 1; Dash(g, n, x, h - px, l, px)
+            x = x + step
+        end
+        local y = px
+        while y < h - px do
+            local l = math.min(len, h - px - y)
+            n = n + 1; Dash(g, n, 0, y, px, l)
+            n = n + 1; Dash(g, n, w - px, y, px, l)
+            y = y + step
+        end
+        for i = n + 1, #g._dash do g._dash[i]:Hide() end
+    end
+
+    -- Offset from the mover to the ghost, centre to centre, in the stored
+    -- (UIParent) units; read on hover, so a dragged mover reads its new spot.
+    local function ShowOffset(tag)
+        local g = tag:GetParent()
+        local m = g and g:GetParent()
+        local gx, gy = g:GetCenter()
+        local mx, my = m:GetCenter()
+        if not (gx and mx) then return end
+        local ui = UIParent:GetEffectiveScale()
+        local gs, ms = g:GetEffectiveScale() / ui, m:GetEffectiveScale() / ui
+        local dx, dy = gx * gs - mx * ms, gy * gs - my * ms
+        EllesmereUI.ShowWidgetTooltip(tag, Lf("%1$s puts this element here: %2$d, %3$d from its spot in %4$s.",
+            S.bName or "?", math.floor(dx + 0.5), math.floor(dy + 0.5), S.aName or "?"))
+    end
+
+    local function MakeGhost(m)
+        local g = CreateFrame("Frame", nil, m)
+        g:EnableMouse(false)
+        g._dash = {}
+        local fill = g:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints()
+        fill:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.10)
+        local ln = g:CreateLine(nil, "ARTWORK")
+        ln:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.7)
+        ln:SetStartPoint("CENTER", m, 0, 0)
+        ln:SetEndPoint("CENTER", g, 0, 0)
+        g._line = ln
+        -- Name tag: the only part that takes the mouse, and only to hover
+        -- (clicks reach the mover under it).
+        local tag = CreateFrame("Frame", nil, g)
+        tag:SetMouseClickEnabled(false)
+        tag:SetMouseMotionEnabled(true)
+        tag:SetPoint("TOPLEFT", g, "TOPLEFT", 3, -3)
+        local fs = tag:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(EllesmereUI.EXPRESSWAY or STANDARD_TEXT_FONT, 10, "OUTLINE")
+        fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+        fs:SetWordWrap(false)
+        fs:SetPoint("TOPLEFT")
+        tag._fs = fs
+        tag:SetScript("OnEnter", ShowOffset)
+        tag:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        g._tag = tag
+        return g
+    end
+
+    local function MakeLabel(m)
+        local f = CreateFrame("Frame", nil, m)
+        f:EnableMouse(false)
+        f:SetFrameLevel(m:GetFrameLevel() + 4)
+        f:SetPoint("BOTTOMLEFT", m, "BOTTOMLEFT", 2, 2)
+        f:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -2, 2)
+        f:SetHeight(12)
+        local fs = f:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(EllesmereUI.EXPRESSWAY or STANDARD_TEXT_FONT, 9, "OUTLINE")
+        fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+        fs:SetWordWrap(false)
+        fs:SetAllPoints()
+        fs:SetJustifyH("CENTER")
+        f._fs = fs
+        return f
+    end
+
+    local function SyncKey(key, m)
+        local text, place
+        local elem = EllesmereUI._unlockRegisteredElements and EllesmereUI._unlockRegisteredElements[key]
+        if bT.hidden[key] then
+            text = Lf("Only in %s", S.aName or "?")
+        elseif bT.pinned[key] then
+            text = Lf("%s: attached to another frame", S.bName or "?")
+        else
+            local live = EllesmereUIDB and EllesmereUIDB.unlockAnchors
+            local aL = FlatAnchor(live and live[key])
+            local bL = aL
+            if bT.anchors then bL = bT.anchors[key] end
+            if aL or bL then
+                -- Linked in A or B: the link owns the spot, no ghost.
+                if not SameLink(aL, bL) then
+                    text = bL and Lf("%1$s: anchored to %2$s", S.bName or "?", Label(bL.target))
+                        or Lf("%s: not anchored", S.bName or "?")
+                end
+            else
+                local b = bT.pos[key]
+                local a = PosFor(key, elem, LiveProfileOf("EllesmereUICooldownManager"),
+                    LiveProfileOf("EllesmereUIActionBars"))
+                if b and not SamePos(a, b) then
+                    place = b
+                elseif not b and a then
+                    text = Lf("%s: default position", S.bName or "?")
+                end
+            end
+        end
+        local lab = labels[key]
+        if lab and lab:GetParent() ~= m then lab:Hide(); lab = nil end
+        if text then
+            if not lab then lab = MakeLabel(m); labels[key] = lab end
+            lab._fs:SetText(text)
+            lab:Show()
+        elseif lab then
+            lab:Hide()
+        end
+        local g = ghosts[key]
+        if g and g:GetParent() ~= m then g:Hide(); g = nil end
+        if not place then
+            if g then g:Hide() end
+            return
+        end
+        g = g or MakeGhost(m)
+        ghosts[key] = g
+        -- Size: the element's live frame (the mover grows on hover), else the mover.
+        local w, h
+        local frame = elem and elem.getFrame and select(2, pcall(elem.getFrame, key))
+        if type(frame) == "table" and frame.GetWidth then
+            local r = (frame:GetEffectiveScale() or 1) / g:GetEffectiveScale()
+            w, h = (frame:GetWidth() or 0) * r, (frame:GetHeight() or 0) * r
+        end
+        if not (w and w > 0 and h and h > 0) then w, h = m:GetWidth(), m:GetHeight() end
+        g:SetSize(w, h)
+        -- Stored coordinates are UIParent units; offsets apply in the ghost's own.
+        local r = UIParent:GetEffectiveScale() / g:GetEffectiveScale()
+        g:ClearAllPoints()
+        g:SetPoint(place.point, UIParent, place.relPoint, place.x * r, place.y * r)
+        g._line:SetThickness(math.max(1, 1.5 * Px(g) / (EllesmereUI.PP and EllesmereUI.PP.mult or 1)))
+        Dashes(g, w, h)
+        g._tag._fs:SetText(S.bName or "")
+        g._tag:SetSize(math.min(w - 6, g._tag._fs:GetStringWidth() + 2), 12)
+        g:Show()
+        -- Different stored points that land on the same spot: no ghost.
+        local gx, gy = g:GetCenter()
+        local mx, my = m:GetCenter()
+        if gx and mx then
+            local ui = UIParent:GetEffectiveScale()
+            local gs, ms = g:GetEffectiveScale() / ui, m:GetEffectiveScale() / ui
+            if SamePixels(gx * gs, mx * ms) and SamePixels(gy * gs, my * ms) then g:Hide() end
+        end
+    end
+
+    function Ghosts.Sync()
+        if not (bT and S.active) then return end
+        local uf = _G.EllesmereUnlockMode
+        if not uf then return end
+        local kids = { uf:GetChildren() }
+        for i = 1, #kids do
+            local m = kids[i]
+            if m._barKey then SyncKey(m._barKey, m) end
+        end
+    end
+
+    function Ghosts.UnlockOpen()
+        return EllesmereUI.IsUnlockModeActive and EllesmereUI:IsUnlockModeActive() and true or false
+    end
+
+    function Ghosts.Hide()
+        bT = nil
+        if ticker then ticker:Cancel(); ticker = nil end
+        for _, g in pairs(ghosts) do g:Hide() end
+        for _, l in pairs(labels) do l:Hide() end
+    end
+
+    -- B read again and every mover synced: on open, after a restart, after
+    -- an element registers late (a bar created in Unlock Mode). Movers appear
+    -- during the open animation and late CDM bars up to ten seconds later
+    -- (the unlock retry ticker): a short ticker of our own picks them up.
+    function Ghosts.Refresh()
+        if not (S.active and Ghosts.UnlockOpen()) then return end
+        Build()
+        Ghosts.Sync()
+        if ticker then return end
+        local n, tk = 0, nil
+        tk = C_Timer.NewTicker(0.5, function()
+            n = n + 1
+            Ghosts.Sync()
+            if n >= 24 or not bT then
+                tk:Cancel()
+                if ticker == tk then ticker = nil end
+            end
+        end)
+        ticker = tk
+    end
+
+    function Ghosts.QueueRefresh()
+        if rebuildQueued or not bT then return end
+        rebuildQueued = true
+        C_Timer.After(0, function()
+            rebuildQueued = false
+            if bT then Build(); Ghosts.Sync() end
+        end)
+    end
+
+    -- Unlock Mode listener (registered on the first start). Compare keeps
+    -- running while the session is open; on close the ghosts go, positions
+    -- and links count again, and compare ends if the panel did not return.
+    function Ghosts.OnUnlock(active)
+        if active then Ghosts.Refresh(); return end
+        Ghosts.Hide()
+        if not S.active then return end
+        for folder in pairs(S.copies) do S.dirty[folder] = true end
+        S.dirty["_EUIGlobal"] = true
+        C_Timer.After(0, function()
+            local root = _G.EllesmereUIFrame
+            if S.active and not (root and root:IsShown()) then End() end
+        end)
+    end
+end
+
+-------------------------------------------------------------------------------
 --  Hooks, installed on the first start; every one is a no-op while the mode
 --  is off.
 -------------------------------------------------------------------------------
@@ -2091,7 +2480,18 @@ local function InstallHooks()
         end)
     end
     -- Unconditional: a start still building (S.active not yet set) ends too.
-    EllesmereUI:RegisterOnHide(function() End() end)
+    -- Not while Unlock Mode opens (it hides the panel): compare keeps running
+    -- and shows its ghosts there (Ghosts.OnUnlock ends it if the panel stays shut).
+    EllesmereUI:RegisterOnHide(function()
+        if not Ghosts.UnlockOpen() then End() end
+    end)
+    if EllesmereUI.RegisterUnlockModeListener then
+        EllesmereUI:RegisterUnlockModeListener("EUI_ProfileCompare", Ghosts.OnUnlock)
+    end
+    -- A bar created in Unlock Mode registers its element late: B is read again.
+    if EllesmereUI.RegisterUnlockElements then
+        hooksecurefunc(EllesmereUI, "RegisterUnlockElements", Ghosts.QueueRefresh)
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -2117,6 +2517,7 @@ End = function(keep)
     UpdateSelectorBadges()
     -- A restart keeps the strip in place (no layout jump) until Start shows it.
     if not keep then
+        Ghosts.Hide()
         if banner then
             if EllesmereUI.SetCompareStrip then EllesmereUI.SetCompareStrip(nil) end
             banner:Hide()
@@ -2183,6 +2584,7 @@ Start = function(bName, keep)
             if EllesmereUI.SetCompareStrip then EllesmereUI.SetCompareStrip(banner, STRIP_H) end
             UpdateBanner(IsExcludedPage(), 0)
             RequestWalk()
+            Ghosts.Refresh()
         end)
     end)
 end
