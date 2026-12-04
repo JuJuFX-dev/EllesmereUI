@@ -1794,10 +1794,6 @@ initFrame:SetScript("OnEvent", function(self)
             optState._cdmPreview:Update()
         end
     end
-    -- Compare Profiles' peek repaints the header preview under the other profile.
-    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
-    EllesmereUI._comparePreview.EllesmereUICooldownManager = UpdateCDMPreview
-
     local function UpdateCDMPreviewAndResize()
         UpdateCDMPreview()
         if optState._cdmPreview and optState._cdmHeaderFixedH > 0 then
@@ -1807,6 +1803,10 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI:UpdateContentHeaderHeight(optState._cdmHeaderFixedH + wrapperH)
         end
     end
+    -- Compare Profiles' peek repaints the header preview under the other profile,
+    -- with the header height (B's bar can be taller; release sizes it back to A).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUICooldownManager = UpdateCDMPreviewAndResize
 
     -- Panel shown, or unfolded from its mini window (the panel stayed shown
     -- while folded, so no show callback runs then): the CDM Bars preview

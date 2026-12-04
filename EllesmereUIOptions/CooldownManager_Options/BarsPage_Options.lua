@@ -964,7 +964,8 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 local cmpNote = EllesmereUI.CompareMenuNote
                     and EllesmereUI.CompareMenuNote("EllesmereUICooldownManager", "CDM Bars", b.key)
                 if cmpNote then
-                    local pill = EllesmereUI.DropdownNotePill(item, cmpNote)
+                    local pill = EllesmereUI.DropdownNotePill(item, cmpNote, EllesmereUI.CompareMenuTip
+                        and EllesmereUI.CompareMenuTip("EllesmereUICooldownManager", "CDM Bars", b.key))
                     pill:SetPoint("RIGHT", editBtn or item, editBtn and "LEFT" or "RIGHT", editBtn and -4 or -8, 0)
                     iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
                 end
