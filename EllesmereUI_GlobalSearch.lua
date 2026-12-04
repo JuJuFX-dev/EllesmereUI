@@ -1328,7 +1328,9 @@ local function PrebuildJob(job)
     -- restore still runs: the live visit happened at whatever selection the player made
     -- themselves, but an EARLIER variant job may have left the module's selector moved.
     local cacheKey = job.folder .. "::" .. job.page
-    if not (ns.pageCache and ns.pageCache[cacheKey] and not ns.pageCache[cacheKey].stale) then
+    -- rebuildCached: Compare Profiles builds another selection of a cached
+    -- page (WalkPageRows, comparePrebuildCached modules only).
+    if job.rebuildCached or not (ns.pageCache and ns.pageCache[cacheKey] and not ns.pageCache[cacheKey].stale) then
         local savedMethods = {}
         for _, name in ipairs(_CONTENT_HEADER_METHODS) do
             savedMethods[name] = EllesmereUI[name]
@@ -1485,16 +1487,28 @@ end
 --  not rebuilt (see RunPrebuildPass): onPage(folder, page, nil, nil, entry).
 --  cancel() stops it; onDone then never runs.
 -------------------------------------------------------------------------------
+-- A page's selector for Compare Profiles: getPrebuildVariants(page, true)
+-- read now (setter, keys, currentKey, optional restore and identity), or nil.
+local function PageVariants(config, page)
+    if not (config and config.getPrebuildVariants) then return nil end
+    local ok, v = pcall(config.getPrebuildVariants, page, true)
+    if ok and type(v) == "table" and v.setter and type(v.keys) == "table" then return v end
+    return nil
+end
+function EllesmereUI.PageVariants(folder, page)
+    return PageVariants(ns.modules and ns.modules[folder], page)
+end
+
 function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
     local jobs = {}
     -- A variant job moves the selector only for its own synchronous build:
     -- the player's selection is read when the job runs and put back right
     -- after, so a page opened during the pass never sees a moved selector.
-    local function Add(folder, page, config, setter, key)
+    local function Add(folder, page, config, setter, key, rebuildCached)
         local regions, seen = {}, {}
         jobs[#jobs + 1] = {
             folder = folder, page = page, config = config,
-            selectorSetter = setter, selectorKey = key,
+            selectorSetter = setter, selectorKey = key, rebuildCached = rebuildCached,
             sink = function(rgn)
                 if not seen[rgn] then seen[rgn] = true; regions[#regions + 1] = rgn end
             end,
@@ -1507,7 +1521,11 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
                 end
                 onPage(folder, page, key, cfgs)
             end,
-            onCached = function(entry) onPage(folder, page, nil, nil, entry) end,
+            -- The cached page's live frames show the current selection only.
+            onCached = function(entry)
+                local v = PageVariants(config, page)
+                onPage(folder, page, v and v.currentKey, nil, entry)
+            end,
         }
     end
     for folder, config in pairs(ns.modules or {}) do
@@ -1518,13 +1536,28 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
             for _, page in ipairs(config.pages) do
                 if not (config.pageLinks and config.pageLinks[page]) then
                     local entry = ns.pageCache and ns.pageCache[folder .. "::" .. page]
+                    local cached = entry and not entry.stale
                     -- allInstances: one variant per instance, not per shape
                     -- (a difference can sit on any one of them).
-                    local variants = not (entry and not entry.stale)
-                        and config.getPrebuildVariants and config.getPrebuildVariants(page, true)
-                    if variants and variants.keys and #variants.keys > 0 then
+                    local variants = PageVariants(config, page)
+                    if variants and #variants.keys > 0 and not cached then
                         for _, key in ipairs(variants.keys) do
                             Add(folder, page, config, variants.setter, key)
+                        end
+                    elseif variants and #variants.keys > 0 then
+                        -- A cached page: its live frames count the current
+                        -- selection. The others are built hidden only where
+                        -- the module allows it (comparePrebuildCached: such a
+                        -- build reassigns none of the closures a later cache
+                        -- restore would pick up, see RunPrebuildPass);
+                        -- elsewhere they stay uncounted until selected.
+                        Add(folder, page, config)
+                        if config.comparePrebuildCached then
+                            for _, key in ipairs(variants.keys) do
+                                if key ~= variants.currentKey then
+                                    Add(folder, page, config, variants.setter, key, true)
+                                end
+                            end
                         end
                     else
                         Add(folder, page, config)
@@ -1534,13 +1567,18 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
         end
     end
     local function RunJob(job)
-        local setter, current = job.selectorSetter, nil
-        if setter then
-            local ok, v = pcall(job.config.getPrebuildVariants, job.page, true)
-            current = ok and type(v) == "table" and v.currentKey or nil
-        end
+        local v = job.selectorSetter and PageVariants(job.config, job.page)
+        -- Pages read this flag to build what the index pass leaves out
+        -- (Action Bars' Bar Display) and to keep their live state.
+        EllesmereUI._comparePrebuild = true
         PrebuildJob(job)
-        if setter and current ~= nil then pcall(setter, current) end
+        EllesmereUI._comparePrebuild = nil
+        -- The player's selection back: restore() where the module stores it
+        -- in the profile (the stored value, nil included), else the setter.
+        if v then
+            if v.restore then pcall(v.restore)
+            elseif v.currentKey ~= nil then pcall(v.setter, v.currentKey) end
+        end
     end
     local i, cancelled = 0, false
     local function Step()
