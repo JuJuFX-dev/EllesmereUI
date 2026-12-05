@@ -2157,22 +2157,36 @@ local function BuildSidebar()
         -- Struck through: a value or entry that exists only in the active
         -- profile. Red, faded text with a 1 px line over the drawn text.
         -- SetStrike(fs, false) removes the line and restores the colour.
+        -- The state lives on the text, not on the line: the page pool hides or
+        -- reparents regions it does not own. The line sits on a child frame one
+        -- level up, since text draws over textures of its own frame's layer.
         EllesmereUI.STRIKE_TEXT = { 0.90, 0.33, 0.29, 0.6 }
         function EllesmereUI.SetStrike(fs, on)
             local ln = fs._euiStrike
             if not on then
-                if ln and ln:IsShown() then
-                    ln:Hide()
+                if ln then ln:Hide() end
+                if fs._euiStruck then
+                    fs._euiStruck = nil
                     local c = fs._euiStrikeWas
                     if c then fs:SetTextColor(c[1], c[2], c[3], c[4]) end
                 end
                 return
             end
-            if not ln then
-                ln = fs:GetParent():CreateTexture(nil, "OVERLAY", nil, 7)
+            local owner = fs:GetParent()
+            local holder = ln and ln:GetParent()
+            if not (holder and holder:GetParent() == owner) then
+                holder = CreateFrame("Frame", nil, owner)
+                holder:SetAllPoints(owner)
+                holder:EnableMouse(false)
+                ln = holder:CreateTexture(nil, "OVERLAY", nil, 7)
                 fs._euiStrike = ln
             end
-            if not ln:IsShown() then fs._euiStrikeWas = { fs:GetTextColor() } end
+            holder:SetFrameLevel(owner:GetFrameLevel() + 1)
+            holder:Show()
+            if not fs._euiStruck then
+                fs._euiStrikeWas = { fs:GetTextColor() }
+                fs._euiStruck = true
+            end
             local c = EllesmereUI.STRIKE_TEXT
             fs:SetTextColor(c[1], c[2], c[3], c[4])
             ln:SetColorTexture(c[1], c[2], c[3], 0.85)

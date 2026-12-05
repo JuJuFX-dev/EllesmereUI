@@ -1225,6 +1225,7 @@ local function UpdateShows()
     if not banner then return end
     SetProfilePill(banner._pillA, S.aName, not S.peeking)
     SetProfilePill(banner._pillB, S.bName, S.peeking)
+    if banner.FitBox then banner.FitBox() end
     UpdatePreviewHint()
 end
 
@@ -1298,11 +1299,13 @@ local function EnsureBanner()
     local pad = EllesmereUI.CONTENT_PAD or 45
     local box = CreateFrame("Frame", nil, banner)
     PP.Point(box, "TOPLEFT", banner, "TOPLEFT", pad - 12, 0)
-    PP.Point(box, "TOPRIGHT", banner, "TOPRIGHT", -(pad - 12), 0)
     PP.Height(box, STRIP_BOX_H)
-    -- No box of its own: it sits in the header like the description it
-    -- replaces (a straight frame clashes with the header art's curve); the
-    -- window frame marks the mode.
+    -- One row, every control after the last; the box is only as wide as its
+    -- content (FitBox), so it ends well before the header art's curve.
+    local bg = box:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.05, 0.06, 0.065, 0.92)
+    EllesmereUI.MakeRoundedBorder(box, CMP_R, CMP_G, CMP_B, 0.55, bg)
     banner._box = box
     bannerText = EllesmereUI.MakeFont(box, 14, nil, CMP_R, CMP_G, CMP_B, 1)
     bannerText:SetPoint("LEFT", box, "LEFT", 14, 0)
@@ -1321,12 +1324,11 @@ local function EnsureBanner()
     banner._pillA, banner._pillB = pillA, pillB
 
     local close = BannerButton(box, 90, L("Close"), function() End() end)
-    PP.Point(close, "RIGHT", box, "RIGHT", -9, 0)
+    banner._close = close
 
     -- Press and hold: the page shows B while the button is down. Every
     -- release path (mouse up anywhere, the banner hiding) shows A again.
     local peek = BannerButton(box, 120, L("Hold to Peek"))
-    PP.Point(peek, "RIGHT", close, "LEFT", -8, 0)
     peek:SetScript("OnMouseDown", function() PeekGlow(peek, true); StartPeek() end)
     peek:SetScript("OnMouseUp", function() PeekGlow(peek, false); StopPeek() end)
     peek:SetScript("OnHide", function() PeekGlow(peek, false); StopPeek() end)
@@ -1341,7 +1343,8 @@ local function EnsureBanner()
     banner._peek = peek
 
     local only = BannerToggle(box, L("Only differences"))
-    only:SetPoint("RIGHT", peek, "LEFT", -16, 0)
+    PP.Point(only, "LEFT", pillB, "RIGHT", 18, 0)
+    PP.Point(peek, "LEFT", only, "RIGHT", 16, 0)
     only:SetScript("OnClick", function()
         S.onlyDiff = not S.onlyDiff
         UpdateOnlyButton()
@@ -1358,6 +1361,19 @@ local function EnsureBanner()
     end)
     banner._only = only
     UpdateOnlyButton()
+
+    -- Close follows the last shown control; the box ends 9 px after it.
+    function banner.FitBox()
+        local shown = peek:IsShown()
+        close:ClearAllPoints()
+        if shown then PP.Point(close, "LEFT", peek, "RIGHT", 8, 0)
+        else PP.Point(close, "LEFT", pillB, "RIGHT", 18, 0) end
+        local function W(f) return f:GetWidth() or 0 end
+        local w = 14 + (bannerText:GetStringWidth() or 0) + 12 + W(pillA) + 8
+            + (vs:GetStringWidth() or 0) + 8 + W(pillB) + 18 + W(close) + 9
+        if shown then w = w + W(only) + 16 + W(peek) + 8 end
+        box:SetWidth(math.ceil(w))
+    end
 
     previewHint = EllesmereUI.MakePill(banner, 24)
     previewHint:SetFill(1, 1, 1, 0.08)
@@ -1380,7 +1396,10 @@ WindowFrame = function(on)
     local ca = EllesmereUI._clickArea
     if on and ca and not winFrame then
         winFrame = CreateFrame("Frame", nil, ca)
-        winFrame:SetAllPoints(ca)
+        -- The window art reaches 1 px further left than the click area
+        -- (x 99..1399 of 1500 against 100..1399); top, right and bottom match.
+        PP.Point(winFrame, "TOPLEFT", ca, "TOPLEFT", -1, 0)
+        PP.Point(winFrame, "BOTTOMRIGHT", ca, "BOTTOMRIGHT", 0, 0)
         winFrame:EnableMouse(false)
         winFrame:SetFrameLevel(ca:GetFrameLevel() + 80)
         -- The window art's corners (backgrounds\eui-bg.png) round by about 5 px.
@@ -1408,6 +1427,7 @@ local function UpdateBanner(excluded)
     UpdateShows()
     if banner._peek then banner._peek:SetShown(not excluded) end
     if banner._only then banner._only:SetShown(not excluded) end
+    if banner.FitBox then banner.FitBox() end
 end
 
 -------------------------------------------------------------------------------
@@ -2713,12 +2733,13 @@ do   -- Ghosts (declared with the forwards of the strip)
 
     local function SyncKey(key, m)
         local elem = EllesmereUI._unlockRegisteredElements and EllesmereUI._unlockRegisteredElements[key]
-        local text, place = Decide(key, elem)
+        local text, place, kind = Decide(key, elem)
         local lab = labels[key]
         if lab and lab:GetParent() ~= m then lab:Hide(); lab = nil end
         if text then
             if not lab then lab = MakeLabel(m); labels[key] = lab end
             lab._fs:SetText(text)
+            lab._onlyA = kind == "onlyA" or nil
             lab:Show()
         elseif lab then
             lab:Hide()
@@ -2766,7 +2787,7 @@ do   -- Ghosts (declared with the forwards of the strip)
     -- cover it: "Comparing", a three-way view switch and Only differences.
     --   A:    the active profile only (ghosts and labels hidden)
     --   Both: movers and ghosts (default)
-    --   B:    ghosts at full alpha, their movers faded
+    --   B:    ghosts at full alpha, their movers faded, "Only in A" movers too
     -- Only differences fades movers without ghost or label; alphas come back.
     -- A compare-colour frame runs round the screen while it shows.
     local bar, screenFrame
@@ -2803,6 +2824,8 @@ do   -- Ghosts (declared with the forwards of the strip)
                 elseif view.mode == "b" and hasG then
                     a = 0.25
                     g:SetIgnoreParentAlpha(true)
+                elseif view.mode == "b" and l and l._onlyA and l:IsShown() and l:GetParent() == m then
+                    a = 0.25   -- B lacks it: faded like the movers B moved
                 end
                 if a then saved[m] = m:GetAlpha(); m:SetAlpha(a) end
             end
