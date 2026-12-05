@@ -1081,7 +1081,7 @@ end
 -------------------------------------------------------------------------------
 local STRIP_H, STRIP_BOX_H, NAME_MAX_W = 40, 40, 170
 local banner, bannerText, previewHint
-local End, RequestWalk, Start   -- forward
+local End, RequestWalk, Start, WindowFrame   -- forward
 
 -- The house button (MakeStyledButton, the look of the page buttons).
 local function BannerButton(parent, w, text, onClick)
@@ -1329,6 +1329,21 @@ local function EnsureBanner()
     previewHint:Hide()
     banner:Hide()
     return banner
+end
+
+-- A 2 px compare-colour frame round the options window while compare runs
+-- (on the click area, the window's visible body; motion and clicks pass).
+local winFrame
+WindowFrame = function(on)
+    local ca = EllesmereUI._clickArea
+    if on and ca and not winFrame then
+        winFrame = CreateFrame("Frame", nil, ca)
+        winFrame:SetAllPoints(ca)
+        winFrame:EnableMouse(false)
+        winFrame:SetFrameLevel(ca:GetFrameLevel() + 80)
+        PP.CreateBorder(winFrame, CMP_R, CMP_G, CMP_B, 0.9, 2)
+    end
+    if winFrame then winFrame:SetShown(on) end
 end
 
 -- Unlock Mode anchors that differ, by name (the Unlock Mode row's tooltip).
@@ -2411,28 +2426,79 @@ do
         end
     end
 
-    -- A bar at the top of Unlock Mode: "Comparing A vs B" and Hold to Peek.
-    -- While held, the movers fade and the ghosts show at full alpha (they
-    -- ignore their mover's alpha); release puts each mover's alpha back.
-    -- Nothing moves, nothing is written. A child of the Unlock Mode frame:
-    -- it hides with it (combat suspend included), which releases the peek.
-    local bar, faded = nil, {}
-    local function PeekUnlock(on)
-        if on then
-            for _, g in pairs(ghosts) do
-                local m = g:GetParent()
-                if g:IsShown() and m and not faded[m] then
-                    faded[m] = m:GetAlpha()
-                    m:SetAlpha(0.25)
+    -- A bar docked under the Unlock Mode top bar (its public anchor,
+    -- GetUnlockModeTopBarAnchor), in the top bar's strata so movers never
+    -- cover it: "Comparing", a three-way view switch and Only differences.
+    --   A:    the active profile only (ghosts and labels hidden)
+    --   Both: movers and ghosts (default)
+    --   B:    ghosts at full alpha, their movers faded
+    -- Only differences fades movers without ghost or label; alphas come back.
+    -- A compare-colour frame runs round the screen while it shows.
+    local bar, screenFrame
+    local view = { mode = "both", only = false }
+    local saved = {}   -- mover -> its alpha before the view faded it
+
+    local function RestoreAlpha()
+        for m, a in pairs(saved) do m:SetAlpha(a) end
+        wipe(saved)
+        for _, g in pairs(ghosts) do g:SetIgnoreParentAlpha(false) end
+    end
+
+    local function ApplyView()
+        RestoreAlpha()
+        local uf = _G.EllesmereUnlockMode
+        if not (bT and S.active and uf) then return end
+        local hideB = view.mode == "a"
+        for _, g in pairs(ghosts) do
+            g:SetAlpha(hideB and 0 or 1)
+            g._tag:SetMouseMotionEnabled(not hideB)
+        end
+        for _, l in pairs(labels) do l:SetAlpha(hideB and 0 or 1) end
+        local kids = { uf:GetChildren() }
+        for i = 1, #kids do
+            local m = kids[i]
+            local key = m._barKey
+            if key then
+                local g, l = ghosts[key], labels[key]
+                local hasG = g and g:IsShown() and g:GetParent() == m
+                local diff = hasG or (l and l:IsShown() and l:GetParent() == m)
+                local a
+                if view.only and not diff then
+                    a = 0.15
+                elseif view.mode == "b" and hasG then
+                    a = 0.25
                     g:SetIgnoreParentAlpha(true)
                 end
+                if a then saved[m] = m:GetAlpha(); m:SetAlpha(a) end
             end
-        else
-            for m, a in pairs(faded) do m:SetAlpha(a) end
-            wipe(faded)
-            for _, g in pairs(ghosts) do g:SetIgnoreParentAlpha(false) end
         end
     end
+
+    local function PaintBar()
+        if not bar then return end
+        for _, seg in ipairs(bar._segs) do
+            local on = seg._mode == view.mode
+            seg._bg:SetColorTexture(CMP_R, CMP_G, CMP_B, on and 0.22 or 0)
+            if on then seg._fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+            else seg._fs:SetTextColor(1, 1, 1, 0.75) end
+        end
+        local t = bar._only
+        if view.only then
+            t._track:SetFill(CMP_R, CMP_G, CMP_B, 0.55)
+            t._knob:SetFill(1, 1, 1, 1)
+        else
+            t._track:SetFill(0.2, 0.2, 0.22, 1)
+            t._knob:SetFill(0.67, 0.67, 0.67, 1)
+        end
+        t._knob:ClearAllPoints()
+        PP.Point(t._knob, "LEFT", t._track, "LEFT", view.only and 22 or 2, 0)
+    end
+
+    local SEG_TIPS = {
+        a = "Shows only the active profile.",
+        both = "Shows both profiles: the other profile's positions as dashed frames.",
+        b = "Shows the other profile's positions; the active profile's movers fade.",
+    }
 
     local function EnsureBar(uf)
         if bar then
@@ -2440,40 +2506,108 @@ do
             return bar
         end
         bar = CreateFrame("Frame", nil, uf)
-        PP.Size(bar, 420, 44)
-        bar:SetPoint("TOP", UIParent, "TOP", 0, -72)
+        bar:SetFrameStrata("FULLSCREEN_DIALOG")
         bar:SetFrameLevel(uf:GetFrameLevel() + 60)
+        bar:EnableMouse(true)
+        PP.Height(bar, 40)
         local bg = bar:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
-        bg:SetColorTexture(0.05, 0.06, 0.065, 0.92)
+        bg:SetColorTexture(0.05, 0.06, 0.065, 0.94)
         EllesmereUI.MakeRoundedBorder(bar, CMP_R, CMP_G, CMP_B, 0.7, bg)
-        local lbl = EllesmereUI.MakeFont(bar, 14, nil, CMP_R, CMP_G, CMP_B, 1)
+        local lbl = EllesmereUI.MakeFont(bar, 13, nil, CMP_R, CMP_G, CMP_B, 1)
         lbl:SetPoint("LEFT", bar, "LEFT", 14, 0)
         lbl:SetText(L("Comparing"))
-        local names = EllesmereUI.MakeFont(bar, 13, nil, 1, 1, 1, 0.85)
-        names:SetPoint("LEFT", lbl, "RIGHT", 10, 0)
-        names:SetPoint("RIGHT", bar, "RIGHT", -142, 0)
-        names:SetJustifyH("LEFT")
-        names:SetWordWrap(false)
-        bar._names = names
-        local peek = CreateFrame("Button", nil, bar)
-        PP.Size(peek, 120, 30)
-        PP.Point(peek, "RIGHT", bar, "RIGHT", -8, 0)
-        peek:SetFrameLevel(bar:GetFrameLevel() + 2)
-        local _, brd, plbl = EllesmereUI.MakeStyledButton(peek, L("Hold to Peek"), 13, EllesmereUI.WB_COLOURS)
-        peek._brd, peek._lbl = brd, plbl
-        peek:SetScript("OnMouseDown", function() PeekGlow(peek, true); PeekUnlock(true) end)
-        peek:SetScript("OnMouseUp", function() PeekGlow(peek, false); PeekUnlock(false) end)
-        peek:SetScript("OnHide", function() PeekGlow(peek, false); PeekUnlock(false) end)
+        -- The switch: three cells in one rounded frame.
+        local sw = CreateFrame("Frame", nil, bar)
+        PP.Height(sw, 26)
+        sw:SetPoint("LEFT", lbl, "RIGHT", 12, 0)
+        local swBg = sw:CreateTexture(nil, "BACKGROUND")
+        swBg:SetAllPoints()
+        swBg:SetColorTexture(1, 1, 1, 0.04)
+        EllesmereUI.MakeRoundedBorder(sw, 1, 1, 1, 0.18, swBg)
+        bar._segs = {}
+        local prev
+        for _, mode in ipairs({ "a", "both", "b" }) do
+            local seg = CreateFrame("Button", nil, sw)
+            seg._mode = mode
+            seg:SetFrameLevel(sw:GetFrameLevel() + 2)
+            seg._bg = seg:CreateTexture(nil, "ARTWORK")
+            seg._bg:SetAllPoints()
+            seg._fs = EllesmereUI.MakeFont(seg, 12, nil, 1, 1, 1, 0.75)
+            seg._fs:SetPoint("CENTER")
+            seg._fs:SetWordWrap(false)
+            if prev then seg:SetPoint("LEFT", prev, "RIGHT", 0, 0)
+            else seg:SetPoint("LEFT", sw, "LEFT", 0, 0) end
+            PP.Height(seg, 26)
+            seg:SetScript("OnClick", function()
+                view.mode = mode
+                PaintBar()
+                ApplyView()
+            end)
+            seg:SetScript("OnEnter", function(self)
+                if EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, L(SEG_TIPS[mode])) end
+            end)
+            seg:SetScript("OnLeave", function()
+                if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+            end)
+            bar._segs[#bar._segs + 1] = seg
+            prev = seg
+        end
+        bar._sw = sw
+        local only = BannerToggle(bar, L("Only differences"))
+        only:SetPoint("LEFT", sw, "RIGHT", 16, 0)
+        only:SetFrameLevel(bar:GetFrameLevel() + 2)
+        only:SetScript("OnClick", function()
+            view.only = not view.only
+            PaintBar()
+            ApplyView()
+        end)
+        only:HookScript("OnEnter", function(self)
+            if EllesmereUI.ShowWidgetTooltip then
+                EllesmereUI.ShowWidgetTooltip(self, L("Fades every element that is the same in both profiles."))
+            end
+        end)
+        only:HookScript("OnLeave", function()
+            if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+        end)
+        bar._only, bar._lbl = only, lbl
         return bar
+    end
+
+    -- The segment labels (profile names cut short) and the bar's width.
+    local function LayoutBar()
+        local segW = 0
+        local texts = { a = ShortName(S.aName), both = L("Both"), b = ShortName(S.bName) }
+        for _, seg in ipairs(bar._segs) do
+            seg._fs:SetText(texts[seg._mode])
+            local w = math.floor((seg._fs:GetStringWidth() or 40) + 22.5)
+            PP.Width(seg, w)
+            segW = segW + w
+        end
+        PP.Width(bar._sw, segW)
+        PP.Width(bar, 14 + (bar._lbl:GetStringWidth() or 70) + 12 + segW + 16 + (bar._only:GetWidth() or 150) + 14)
     end
 
     local function ShowBar()
         local uf = _G.EllesmereUnlockMode
         if not (uf and S.active) then return end
         local b = EnsureBar(uf)
-        b._names:SetText(Lf("%1$s  vs  %2$s", S.aName or "?", S.bName or "?"))
+        LayoutBar()
+        PaintBar()
+        b:ClearAllPoints()
+        local top = EllesmereUI.GetUnlockModeTopBarAnchor and EllesmereUI:GetUnlockModeTopBarAnchor()
+        if top then b:SetPoint("TOP", top, "BOTTOM", 0, -6)
+        else b:SetPoint("TOP", UIParent, "TOP", 0, -72) end
         b:Show()
+        if not screenFrame then
+            screenFrame = CreateFrame("Frame", nil, uf)
+            screenFrame:SetAllPoints(UIParent)
+            screenFrame:EnableMouse(false)
+            screenFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+            EllesmereUI.PP.CreateBorder(screenFrame, CMP_R, CMP_G, CMP_B, 0.9, 2)
+        end
+        if screenFrame:GetParent() ~= uf then screenFrame:SetParent(uf) end
+        screenFrame:Show()
     end
 
     function Ghosts.Sync()
@@ -2486,6 +2620,7 @@ do
             local m = kids[i]
             if m._barKey then SyncKey(m._barKey, m) end
         end
+        ApplyView()
     end
 
     function Ghosts.UnlockOpen()
@@ -2494,8 +2629,10 @@ do
 
     function Ghosts.Hide()
         bT = nil
-        PeekUnlock(false)
+        RestoreAlpha()
+        view.mode, view.only = "both", false
         if bar then bar:Hide() end
+        if screenFrame then screenFrame:Hide() end
         if ticker then ticker:Cancel(); ticker = nil end
         for _, g in pairs(ghosts) do g:Hide() end
         for _, l in pairs(labels) do l:Hide() end
@@ -2679,6 +2816,7 @@ End = function(keep)
             if EllesmereUI.SetCompareStrip then EllesmereUI.SetCompareStrip(nil) end
             banner:Hide()
         end
+        WindowFrame(false)
         PushCounts(true)
         if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
         if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(false) end
@@ -2743,6 +2881,7 @@ Start = function(bName, keep)
             PushCounts()
             EnsureBanner()
             if EllesmereUI.SetCompareStrip then EllesmereUI.SetCompareStrip(banner, STRIP_H) end
+            WindowFrame(true)
             UpdateBanner(IsExcludedPage())
             RequestWalk()
             Ghosts.Refresh()
