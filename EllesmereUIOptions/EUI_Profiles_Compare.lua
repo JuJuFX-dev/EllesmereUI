@@ -368,6 +368,7 @@ end
 -- sections set per profile come from B; a shared section reads the same
 -- table for both profiles, so it keeps A's (it may pull from A's root).
 local ROOT_FIELDS = { "numberFormat", "darkMode", "customColors", "euiAccent" }
+local BuildSpellCopy   -- below
 local function BuildRootCopies()
     local DeepCopy = EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
     local a, b = S.aRoot, S.bRoot
@@ -403,6 +404,19 @@ local function BuildRootCopies()
     r.colorDiff = not SameDeep(a.customColors or {}, r.fields.customColors or {})
         or not SameDeep(a.darkMode or {}, r.fields.darkMode or {})
     S.root = r
+end
+
+-- The Cooldown Manager keeps tracked spells, per-spell settings and Tracking
+-- Bars per profile name and spec (EllesmereUIDB.spellAssignments), outside
+-- db.profile: a throwaway copy of B's bucket, handed to the CDM store while
+-- UnderB runs (EllesmereUI._cdmCompareSpecProfiles, EUI_CDM_Store.lua). Read
+-- without creating anything; B without a bucket reads empty.
+BuildSpellCopy = function()
+    local DeepCopy = EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
+    local sa = EllesmereUIDB and EllesmereUIDB.spellAssignments
+    local bucket = type(sa) == "table" and type(sa.profiles) == "table" and sa.profiles[S.bName]
+    local sp = type(bucket) == "table" and bucket.specProfiles
+    S.spellB = (DeepCopy and type(sp) == "table") and DeepCopy(sp) or {}
 end
 
 -- Unlock Mode anchor links (Global Settings): B's snapshot against the live
@@ -458,7 +472,9 @@ UnderB = function(fn, ...)
         -- under B rebuilds from B, never from a palette A left behind.
         if r.colorDiff and EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
     end
+    if S.spellB then EllesmereUI._cdmCompareSpecProfiles = S.spellB end
     local ok, err = pcall(fn, ...)
+    EllesmereUI._cdmCompareSpecProfiles = nil
     for db, real in pairs(saved) do db.profile = real end
     if savedFields then
         for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
@@ -1559,12 +1575,13 @@ end
 -- out until a walk reaches it. onlyA: the entry
 -- exists in A only. Entries in B only count one each (r.onlyB, read again
 -- when A's entries change).
-local function SetVariant(folder, page, key, n, labels, onlyA)
+local function SetVariant(folder, page, key, n, labels, onlyA, spells)
     local pages = S.rows[folder]
     if not pages then pages = {}; S.rows[folder] = pages end
     local r = pages[page]
     if not (r and r.variants) then r = { variants = {} }; pages[page] = r end
-    r.variants[key] = { n = n, labels = labels, onlyA = onlyA or nil }
+    r.variants[key] = { n = n, labels = labels, onlyA = onlyA or nil,
+        spells = spells and spells > 0 and spells or nil }
     local PV = EllesmereUI.PageVariants
     local v = PV and PV(folder, page)
     local keys = v and v.keys or {}
@@ -1682,7 +1699,7 @@ local function SelectorEntries(folder, page)
             if e and e.onlyA then
                 out[#out + 1] = { text = text, n = 1, only = S.aName }
             elseif e then
-                out[#out + 1] = { text = text, n = e.n }
+                out[#out + 1] = { text = text, n = e.n, spells = e.spells }
             else
                 out[#out + 1] = { text = text }
             end
@@ -1788,6 +1805,256 @@ EllesmereUI.CompareMenuTip = MenuTip
 EllesmereUI.CompareMenuExtras = MenuExtras
 EllesmereUI.CompareMenuStrike = MenuStrike
 
+-------------------------------------------------------------------------------
+--  Cooldown Manager spells: each tracked spell's settings of a CDM bar, from
+--  the CDM's own store per profile name and spec (A live, B S.spellB; the
+--  current spec). Settings = own entry over the bar's "Apply to Bar" tier,
+--  colour channels as one row. A count circle and card on the preview
+--  icon; each spell counts once in its bar (variants[key].spells).
+-------------------------------------------------------------------------------
+local CDM_FOLDER, CDM_PAGE = "EllesmereUICooldownManager", "CDM Bars"
+local Spells = {}
+do
+    local GLOW = { [0] = "None", [1] = "Pixel Glow", [2] = "Shape Glow", [3] = "Action Button Glow",
+        [4] = "Auto-Cast Shine", [5] = "GCD", [6] = "Modern WoW Glow", [7] = "Classic WoW Glow" }
+    local ENUMS = {
+        procGlow = GLOW, activeGlow = GLOW, buffGlow = GLOW, frigidGlow = GLOW,
+        activeSwipeMode = { custom = "CD Swipe Color", class = "CD Swipe Class Colored", none = "Hide Active State" },
+        cdStateEffect = { lowerAlphaOnCD = "Lower Alpha (On CD)", hiddenOnCD = "Hidden (On CD)",
+            hiddenReady = "Hidden (CD Ready)", hiddenUnusable = "Hidden (Until Usable)",
+            hiddenCastable = "Hidden (Until Castable)", hiddenForm = "Hidden (Outside Form/Stance)",
+            hiddenOnCDShift = "Hidden on CD (Shift Icons)", hiddenReadyShift = "Hidden CD Ready (Shift Icons)",
+            hiddenUnusableShift = "Hidden Until Usable (Shift Icons)",
+            hiddenCastableShift = "Hidden Until Castable (Shift Icons)",
+            hiddenFormShift = "Hidden Outside Form/Stance (Shift Icons)" },
+        hideCDSwipe = { reverse = "Reverse Swipe", hide = "Hide CD Swipe" },
+    }
+    local NAMES = {
+        procGlow = "Glow", activeGlow = "Active Glow", buffGlow = "Buff Glow", frigidGlow = "Frigid Glow",
+        activeSwipeMode = "Active State", cdStateEffect = "Cooldown State Effect",
+        hideCDSwipe = "CD Swipe", reverseSwipe = "Reverse Swipe", alwaysShow = "Always Show",
+        showCooldownText = "Cooldown Text", showBuffStacks = "Stacks", showSwingTimer = "Swing Timer",
+        suppressGCD = "Suppress GCD", hideChargeText = "Hide Charge Text",
+        chargeHideSwipe = "Hide Swipe (Charges)", hideRechargeEdge = "Hide Recharge Edge",
+        chargeHideCdText = "Hide Duration (Charges > 0)",
+        chargeHideUntilSpent = "Stay Hidden While Charges Remain",
+        cdReadySoundKey = "Sound: CD Ready", buffActiveSoundKey = "Sound: Buff Gain",
+        buffLostSoundKey = "Sound: Buff Loss", talentConditions = "Talent Conditions",
+        customIcon = "Custom Icon",
+    }
+    -- "cooldownFontSize" -> "Cooldown Font Size"
+    local function Human(k)
+        if NAMES[k] then return NAMES[k] end
+        local t = k:gsub("(%l)(%u)", "%1 %2")
+        return (t:gsub("^%l", string.upper))
+    end
+    local function CDM() return EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER] end
+    local function Spec(sp)
+        local ns = CDM()
+        local key = ns and ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+        return type(sp) == "table" and key and sp[key] or nil
+    end
+    -- The settings key of a bar list entry, and the family store a hosted buff uses.
+    local function EntryKey(ns, id)
+        if type(id) ~= "number" then return id end
+        local cd = ns.CdClaimMarkerToCdID and ns.CdClaimMarkerToCdID(id)
+        if cd then return "c" .. cd end
+        local hb = ns.HostedBuffMarkerToSpell and ns.HostedBuffMarkerToSpell(id)
+        if hb then return hb, "spellSettingsBuff" end
+        return id
+    end
+    local function Effective(own, bar)
+        local t = {}
+        if type(bar) == "table" then for k, v in pairs(bar) do t[k] = v end end
+        if type(own) == "table" then for k, v in pairs(own) do t[k] = v end end
+        return t
+    end
+    -- One side of a bar: { order = { key, ... }, eff = { [key] = settings } }.
+    local function Side(ns, prof, barKey)
+        local out = { order = {}, eff = {} }
+        local bs = prof and prof.barSpells and prof.barSpells[barKey]
+        if type(bs) ~= "table" then return out end
+        local fam = ns.SettingsFamilyKey and ns.SettingsFamilyKey(barKey) or "spellSettingsCD"
+        for _, id in ipairs(bs.assignedSpells or {}) do
+            local empty = id == 0 or (ns.IsEmptySlotMarker and ns.IsEmptySlotMarker(id))
+            if not empty then
+                local key, famOver = EntryKey(ns, id)
+                if out.eff[key] == nil then
+                    out.order[#out.order + 1] = key
+                    local store = prof[famOver or fam]
+                    out.eff[key] = Effective(type(store) == "table" and store[key] or nil,
+                        not famOver and bs.barSettings or nil)
+                end
+            end
+        end
+        return out
+    end
+    local function Text(k, v)
+        if v == nil then return L("Default") end
+        local e = ENUMS[k]
+        if e and e[v] then return L(e[v]) end
+        if v == true then return L("On") elseif v == false then return L("Off") end
+        if type(v) == "number" then return (string.format("%.2f", v):gsub("%.?0+$", "")) end
+        if type(v) == "table" then return L("Custom") end
+        return tostring(v)
+    end
+    -- The settings that differ ({ part, a, b, aR.. } as the row card takes).
+    local function Diffs(a, b)
+        local keys, seen, out = {}, {}, {}
+        for _, t in ipairs({ a, b }) do
+            for k in pairs(t) do
+                if type(k) == "string" and k:sub(1, 1) ~= "_" and not seen[k] then
+                    seen[k] = true; keys[#keys + 1] = k
+                end
+            end
+        end
+        table.sort(keys)
+        local done = {}
+        for _, k in ipairs(keys) do
+            local stem = k:match("^(.-)[RGBA]$")
+            local isColor = stem and stem ~= "" and seen[stem .. "R"] and seen[stem .. "G"] and seen[stem .. "B"]
+            if isColor then
+                if not done[stem] then
+                    done[stem] = true
+                    local same = true
+                    for _, c in ipairs({ "R", "G", "B", "A" }) do
+                        local x, y = a[stem .. c], b[stem .. c]
+                        if not (x == y or (type(x) == "number" and type(y) == "number" and math.abs(x - y) < 0.002)) then
+                            same = false
+                        end
+                    end
+                    if not same then
+                        local function Hex(t)
+                            if t[stem .. "R"] == nil then return L("Default") end
+                            return string.format("#%02X%02X%02X", (t[stem .. "R"] or 0) * 255 + 0.5,
+                                (t[stem .. "G"] or 0) * 255 + 0.5, (t[stem .. "B"] or 0) * 255 + 0.5)
+                        end
+                        out[#out + 1] = { part = L(Human(stem)), a = Hex(a), b = Hex(b),
+                            aR = a[stem .. "R"], aG = a[stem .. "G"], aB = a[stem .. "B"],
+                            bR = b[stem .. "R"], bG = b[stem .. "G"], bB = b[stem .. "B"] }
+                    end
+                end
+            elseif not SameDeep(a[k], b[k]) then
+                out[#out + 1] = { part = L(Human(k)), a = Text(k, a[k]), b = Text(k, b[k]),
+                    bGone = a[k] ~= nil and b[k] == nil or nil }
+            end
+        end
+        return out
+    end
+
+    local function SpellName(key)
+        local id = type(key) == "number" and key or tonumber(tostring(key):match("^c?(%d+)$") or "")
+        local name = id and id > 0 and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        return name or tostring(key)
+    end
+    Spells.Name = SpellName
+
+    -- A bar's spells: { [key] = { name, diffs } } for every spell whose
+    -- settings differ, or that only one profile tracks (onlyA / onlyB).
+    function Spells.Bar(barKey)
+        local ns = CDM()
+        if not (ns and S.spellB and barKey and ns.GetActiveSpecProfiles) then return nil end
+        local okA, spA = pcall(ns.GetActiveSpecProfiles)
+        if not okA then return nil end
+        local A = Side(ns, Spec(spA), barKey)
+        local B = Side(ns, Spec(S.spellB), barKey)
+        local res, n = {}, 0
+        for _, key in ipairs(A.order) do
+            local be = B.eff[key]
+            if be == nil then
+                res[key] = { name = SpellName(key), onlyA = true, diffs = { { part = L("Spell"),
+                    a = L("Tracked"), b = L("(not set)"), bGone = true } } }
+                n = n + 1
+            else
+                local d = Diffs(A.eff[key], be)
+                if #d > 0 then res[key] = { name = SpellName(key), diffs = d }; n = n + 1 end
+            end
+        end
+        for _, key in ipairs(B.order) do
+            if A.eff[key] == nil then
+                res[key] = { name = SpellName(key), onlyB = true }
+                n = n + 1
+            end
+        end
+        return res, n
+    end
+
+    -- Labels for the tab tooltip: one per spell.
+    function Spells.Count(folder, page, key)
+        if folder ~= CDM_FOLDER or page ~= CDM_PAGE or key == nil then return 0, nil end
+        local res, n = Spells.Bar(key)
+        if not res or n == 0 then return 0, nil end
+        local labels = {}
+        for _, e in pairs(res) do
+            labels[#labels + 1] = Lf("Spell: %1$s", e.name)
+                .. (e.onlyB and ("  " .. Lf("(only in '%1$s')", S.bName or "?")) or "")
+        end
+        table.sort(labels)
+        return n, labels
+    end
+
+    -- The preview's icons (EllesmereUI._cdmHeaderPreview._previewSlots): a
+    -- count circle and a green edge on each icon whose spell differs, its
+    -- card on hover. Motion only: clicks reach the icon (its spell menu).
+    local marks = setmetatable({}, { __mode = "k" })
+    local function SlotKey(ns, slot, bars, barKey)
+        local isBuff = ns.IsBarBuffFamily and bars and ns.IsBarBuffFamily(bars)
+        local id
+        if isBuff then id = slot._previewSpellID end
+        if not id then
+            local prof = Spec(ns.GetActiveSpecProfiles())
+            local bs = prof and prof.barSpells and prof.barSpells[barKey]
+            id = bs and bs.assignedSpells and bs.assignedSpells[slot._slotIdx]
+            if (not id or id == 0) and slot._previewSpellID then id = slot._previewSpellID end
+        end
+        return id and (EntryKey(ns, id))
+    end
+    local function Mark(slot)
+        local m = marks[slot]
+        if m then return m end
+        m = CreateFrame("Frame", nil, slot)
+        m:SetAllPoints()
+        m:SetFrameLevel(slot:GetFrameLevel() + 12)
+        m:EnableMouse(false)
+        m._edge = EllesmereUI.PanelPP.CreateBorder(m, CMP_R, CMP_G, CMP_B, 1, 2, "OVERLAY", 7)
+        local D = EllesmereUI.COMPARE_COUNT_D or 20
+        local pill = EllesmereUI.MakeCountPill(m, D, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
+        pill:SetPoint("CENTER", m, "TOPRIGHT", -2, -2)
+        pill:SetFrameLevel(m:GetFrameLevel() + 2)
+        pill:SetMouseClickEnabled(false)
+        pill:SetMouseMotionEnabled(true)
+        pill:SetScript("OnEnter", function() if m._diffs then ShowCard(pill, m._title, m._diffs) end end)
+        pill:SetScript("OnLeave", function() HideCard() end)
+        m._pill = pill
+        marks[slot] = m
+        return m
+    end
+    function Spells.ClearMarks()
+        for _, m in pairs(marks) do m:Hide(); m._diffs = nil end
+    end
+    function Spells.MarkPreview(barKey)
+        Spells.ClearMarks()
+        local pf = EllesmereUI._cdmHeaderPreview
+        local ns = CDM()
+        if not (S.active and pf and pf._previewSlots and ns and barKey) then return end
+        local res = Spells.Bar(barKey)
+        if not res then return end
+        local bd = ns.barDataByKey and ns.barDataByKey[barKey]
+        for _, slot in pairs(pf._previewSlots) do
+            if type(slot) == "table" and slot.IsShown and slot:IsShown() and slot._slotIdx then
+                local key = SlotKey(ns, slot, bd, barKey)
+                local e = key ~= nil and res[key]
+                if e and e.diffs then
+                    local m = Mark(slot)
+                    m._diffs, m._title = e.diffs, e.name
+                    m._pill:SetCount(tostring(#e.diffs))
+                    m:Show()
+                end
+            end
+        end
+    end
+end
+
 local function OnPassPage(token, folder, page, key, cfgs, entry)
     if token ~= S.token then return end
     local ex = EXCLUDED[folder]
@@ -1798,13 +2065,20 @@ local function OnPassPage(token, folder, page, key, cfgs, entry)
     end
     cfgs = cfgs or {}
     local n, labels, onlyA = CountRows(cfgs, folder, page)
+    local sn = 0
+    if key ~= nil and not onlyA then
+        local sl
+        sn, sl = Spells.Count(folder, page, key)
+        n = n + sn
+        for _, l in ipairs(sl or {}) do labels[#labels + 1] = l end
+    end
     if key == nil then
         local pages = S.rows[folder]
         if not pages then pages = {}; S.rows[folder] = pages end
         pages[page] = { n = n, labels = labels }
         return
     end
-    SetVariant(folder, page, key, n, labels, onlyA)
+    SetVariant(folder, page, key, n, labels, onlyA, sn)
 end
 
 -- Frames whose position differs, per POSITION_KEYS subtree (one per entry
@@ -2025,12 +2299,25 @@ local function Walk()
     end
     -- An entry in A only: no marks, it counts as one row (the strip says so).
     if S.onlyInA then pageN, labels = OnlyInA() end
+    -- CDM Bars: the shown bar's spells (count and preview icons).
+    local spellN = 0
+    if not S.onlyInA and selKey ~= nil then
+        local sl
+        spellN, sl = Spells.Count(module, page, selKey)
+        pageN = pageN + spellN
+        for _, l in ipairs(sl or {}) do labels[#labels + 1] = l end
+    end
+    if module == CDM_FOLDER and page == CDM_PAGE and not S.onlyInA then
+        Spells.MarkPreview(selKey)
+    else
+        Spells.ClearMarks()
+    end
     S.pageCount = pageN
     -- The page on screen replaces its pass count; on a selector page the
     -- selected entry's count, and the page sum follows.
     if S.passDone and module and page then
         if selKey ~= nil then
-            SetVariant(module, page, selKey, pageN, labels, S.onlyInA)
+            SetVariant(module, page, selKey, pageN, labels, S.onlyInA, spellN)
         else
             local pages = S.rows[module]
             if not pages then pages = {}; S.rows[module] = pages end
@@ -2104,6 +2391,7 @@ end
 StartPeek = function()
     if not S.active or S.peeking or IsExcludedPage() or not CanFastRefresh() then return end
     S.peeking = true
+    Spells.ClearMarks()   -- the preview may repaint B's icons in the same slots
     UpdateShows()
     local ok, inB = UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), RefreshWidgetsQuietly)
     if not ok then StopPeek(); return end
@@ -2120,6 +2408,7 @@ StopPeek = function()
     if CanFastRefresh() then EllesmereUI:RefreshPage() end
     local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
     if repaint then pcall(repaint) end
+    RequestWalk()   -- the spell marks come back on A's icons
 end
 
 -------------------------------------------------------------------------------
@@ -2897,6 +3186,7 @@ end
 End = function(keep)
     local wasPeeking = S.peeking
     S.peeking, S.onlyInA = false, false
+    Spells.ClearMarks()
     if EllesmereUI.SetStrike then ClearStrikes() end
     S.active = false
     if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
@@ -2905,7 +3195,7 @@ End = function(keep)
     S.passDone, S.filterPending = false, false
     wipe(S.rows); wipe(S.passDirty); wipe(passQueue)
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
-    S.aRoot, S.bRoot, S.bGid, S.root = nil, nil, nil, nil
+    S.aRoot, S.bRoot, S.bGid, S.root, S.spellB = nil, nil, nil, nil, nil
     for region in pairs(marked) do HideMark(region) end
     if previewHint then previewHint:Hide() end
     InvalidateMenus(true)
@@ -2968,6 +3258,7 @@ Start = function(bName, keep)
         S.view = EllesmereUI.SpecOverrides_ViewActive
             and EllesmereUI.SpecOverrides_ViewActive() or false
         BuildRootCopies()
+        BuildSpellCopy()
         EllesmereUI.RunBudgeted(finish, 8, function()
             if token ~= S.token then return end
             if not StillValid() then End(); return end
@@ -3093,4 +3384,5 @@ EllesmereUI.NewInternals(ns, "_profileCompare", {
     OpenPicker = OpenPicker,
     IsActive = function() return S.active end,
     End = function() if S.active then End() end end,
+    SpellsBar = function(barKey) return Spells.Bar(barKey) end,
 })
