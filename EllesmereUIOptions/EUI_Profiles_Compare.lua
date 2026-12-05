@@ -692,11 +692,25 @@ local function FrameText(c)
     end
 end
 
+-- Every font string the page strikes, so the end of a peek clears them all,
+-- also one a refresh replaced as the control's shown text since.
+local struckFS = setmetatable({}, { __mode = "k" })
+local function Strike(fs, on)
+    EllesmereUI.SetStrike(fs, on)
+    struckFS[fs] = on or nil
+end
+local function ClearStrikes()
+    for fs in pairs(struckFS) do EllesmereUI.SetStrike(fs, false) end
+    wipe(struckFS)
+end
+
 StrikeSlot = function(region, on)
     if not EllesmereUI.SetStrike then return end
-    if region._label then EllesmereUI.SetStrike(region._label, on) end
-    local fs = on and FrameText(region._control) or region._euiCmpStruck
-    if fs then EllesmereUI.SetStrike(fs, on) end
+    if region._label then Strike(region._label, on) end
+    local old = region._euiCmpStruck
+    local fs = on and FrameText(region._control) or old
+    if old and old ~= fs then Strike(old, false) end
+    if fs then Strike(fs, on) end
     region._euiCmpStruck = on and fs or nil
 end
 
@@ -935,10 +949,12 @@ do
         local fs = cells[i]
         if not fs then
             fs = EllesmereUI.MakeFont(list, 11, nil, 1, 1, 1, 0.85)
-            fs:SetJustifyH("LEFT")
             fs:SetWordWrap(false)
             cells[i] = fs
         end
+        -- Pooled: a cell may have been a fixed-width left cell last time.
+        fs:SetWidth(0)
+        fs:SetJustifyH("LEFT")
         fs:Show()
         return fs
     end
@@ -1004,6 +1020,8 @@ do
             local right
             if row.only then
                 right = NextCell(Lf("only in %1$s", ShortName(row.only)), CMP_R, CMP_G, CMP_B, 1)
+            elseif row.note then
+                right = NextCell(row.note, 1, 1, 1, 0.6)
             elseif row.n and row.sub then
                 right = NextCell(tostring(row.n), 1, 1, 1, 0.85)
             end
@@ -1017,6 +1035,7 @@ do
         local y = -PAD - 16
         headL:ClearAllPoints(); headL:SetPoint("TOPLEFT", list, "TOPLEFT", PAD, y)
         headR:ClearAllPoints(); headR:SetPoint("TOPRIGHT", list, "TOPLEFT", xR, y)
+        headR:SetJustifyH("RIGHT")
         y = y - 15
         for i = 1, #rows do
             local row, l = rows[i], laid[i]
@@ -1042,15 +1061,22 @@ do
                 PP.Point(t.h, "LEFT", list, "TOPLEFT", PAD + 4, mid)
                 PP.Size(t.h, TREE_W - 7, 1)
             end
+            -- Counts (circles and plain) centre in a column as wide as a
+            -- circle at the right edge; words end at the edge.
+            local xC = xR - D / 2
             if l.right then
                 l.right:ClearAllPoints()
-                l.right:SetPoint("RIGHT", list, "TOPLEFT", xR, mid)
+                if row.only or row.note then
+                    l.right:SetPoint("RIGHT", list, "TOPLEFT", xR, mid)
+                else
+                    l.right:SetPoint("CENTER", list, "TOPLEFT", xC, mid)
+                end
             elseif row.n and not row.sub then
                 np = np + 1
                 local p = Pill(np)
                 p:SetCount(tostring(row.n))
                 p:ClearAllPoints()
-                p:SetPoint("RIGHT", list, "TOPLEFT", xR, mid)
+                p:SetPoint("CENTER", list, "TOPLEFT", xC, mid)
             end
             y = y - h
         end
@@ -1082,6 +1108,7 @@ end
 local STRIP_H, STRIP_BOX_H, NAME_MAX_W = 40, 40, 170
 local banner, bannerText, previewHint
 local End, RequestWalk, Start, WindowFrame   -- forward
+local Ghosts = {}   -- Unlock Mode ghosts, filled below
 
 -- The house button (MakeStyledButton, the look of the page buttons).
 local function BannerButton(parent, w, text, onClick)
@@ -1257,13 +1284,12 @@ local function EnsureBanner()
     PP.Point(box, "TOPLEFT", banner, "TOPLEFT", pad - 12, 0)
     PP.Point(box, "TOPRIGHT", banner, "TOPRIGHT", -(pad - 12), 0)
     PP.Height(box, STRIP_BOX_H)
-    local bg = box:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.05, 0.06, 0.065, 0.92)
-    EllesmereUI.MakeRoundedBorder(box, CMP_R, CMP_G, CMP_B, 0.55, bg)
+    -- No box of its own: it sits in the header like the description it
+    -- replaces (a straight frame clashes with the header art's curve); the
+    -- window frame marks the mode.
     banner._box = box
     bannerText = EllesmereUI.MakeFont(box, 14, nil, CMP_R, CMP_G, CMP_B, 1)
-    bannerText:SetPoint("LEFT", box, "LEFT", 16, 0)
+    bannerText:SetPoint("LEFT", box, "LEFT", 14, 0)
     bannerText:SetText(L("Comparing"))
     HoverTip(box, function()
         return Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?") .. "\n"
@@ -1341,7 +1367,8 @@ WindowFrame = function(on)
         winFrame:SetAllPoints(ca)
         winFrame:EnableMouse(false)
         winFrame:SetFrameLevel(ca:GetFrameLevel() + 80)
-        PP.CreateBorder(winFrame, CMP_R, CMP_G, CMP_B, 0.9, 2)
+        -- The window art's corners (backgrounds\eui-bg.png) round by about 5 px.
+        EllesmereUI.MakeRoundedBorder(winFrame, CMP_R, CMP_G, CMP_B, 0.9, nil, 5, nil, 2)
     end
     if winFrame then winFrame:SetShown(on) end
 end
@@ -1705,7 +1732,7 @@ local function UpdateSelectorBadges()
             local struck = S.active and S.peeking and S.onlyInA and info.folder == module
                 and info.page == page or false
             local fs = struck and FrameText(btn) or btn._euiCmpStruck
-            if fs and EllesmereUI.SetStrike then EllesmereUI.SetStrike(fs, struck) end
+            if fs and EllesmereUI.SetStrike then Strike(fs, struck) end
             btn._euiCmpStruck = struck and fs or nil
             local entries = S.active and S.passDone and SelectorEntries(info.folder, info.page)
             local n, rows = 0, {}
@@ -1727,7 +1754,7 @@ local function UpdateSelectorBadges()
             end
         elseif btn._euiCmpStruck then
             -- Dressed for something else since: its strike goes.
-            if EllesmereUI.SetStrike then EllesmereUI.SetStrike(btn._euiCmpStruck, false) end
+            if EllesmereUI.SetStrike then Strike(btn._euiCmpStruck, false) end
             btn._euiCmpStruck = nil
         end
     end
@@ -1840,8 +1867,18 @@ local function PushCounts(clear)
     -- Positions and anchors count on the sidebar's Unlock Mode row
     -- ("_EUIUnlock", Panel), not on the module or Global Settings.
     -- list: the rows of its sidebar card (Panel); extra: the same as text.
+    -- With registered Unlock Mode elements the ghosts' own rules count
+    -- (Ghosts.Count); the raw position and anchor keys are the fallback.
     local unlockN, unlockLines, unlockList = 0, {}, {}
-    for folder in pairs(POSITION_KEYS) do
+    local byElem = Ghosts.Count and Ghosts.Count()
+    if byElem then
+        for _, r in ipairs(byElem) do
+            unlockList[#unlockList + 1] = r
+            unlockLines[#unlockLines + 1] = r.text .. ": " .. (r.note or Lf("only in %1$s", r.only or "?"))
+        end
+        unlockN = #byElem
+    end
+    for folder in pairs(byElem and {} or POSITION_KEYS) do
         local m = PositionCount(folder)
         if m > 0 then
             unlockN = unlockN + m
@@ -1851,7 +1888,7 @@ local function PushCounts(clear)
         end
     end
     local names = AnchorNames(S.raw["_EUIGlobal"])
-    local gN = S.rawN["_EUIGlobal"] or 0
+    local gN = not byElem and S.rawN["_EUIGlobal"] or 0
     if gN > 0 then
         unlockN = unlockN + (#names > 0 and #names or gN)
         unlockLines[#unlockLines + 1] = #names > 0
@@ -2078,6 +2115,7 @@ StopPeek = function()
     if not S.peeking then return end
     S.peeking = false
     ApplyStrikes()
+    if EllesmereUI.SetStrike then ClearStrikes() end
     UpdateShows()
     if CanFastRefresh() then EllesmereUI:RefreshPage() end
     local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
@@ -2092,8 +2130,7 @@ end
 --  only its tag takes the mouse, for hover. Not MakeGhostSet: those ghosts
 --  are dragged and write link offsets.
 -------------------------------------------------------------------------------
-local Ghosts = {}
-do
+do   -- Ghosts (declared with the forwards of the strip)
     local bT              -- { pos = key -> flat|false, anchors, hidden, pinned }
     local ghosts, labels = {}, {}   -- key -> frame, reused across sessions
     local ticker, rebuildQueued = nil, false
@@ -2348,13 +2385,15 @@ do
         return f
     end
 
-    local function SyncKey(key, m)
-        local text, place
-        local elem = EllesmereUI._unlockRegisteredElements and EllesmereUI._unlockRegisteredElements[key]
+    -- What B shows for one element: text (a label), place (B's own point
+    -- for a ghost) and kind (the sidebar card's note). Shared by the ghosts
+    -- and the Unlock Mode count, so both name the same elements.
+    local function Decide(key, elem)
+        local text, place, kind
         if bT.hidden[key] then
-            text = Lf("Only in %s", S.aName or "?")
+            text, kind = Lf("Only in %s", S.aName or "?"), "onlyA"
         elseif bT.pinned[key] then
-            text = Lf("%s: attached to another frame", S.bName or "?")
+            text, kind = Lf("%s: attached to another frame", S.bName or "?"), "pinned"
         else
             local live = EllesmereUIDB and EllesmereUIDB.unlockAnchors
             local aL = FlatAnchor(live and live[key])
@@ -2366,6 +2405,7 @@ do
                 if not SameLink(aL, bL) then
                     text = bL and Lf("%1$s: anchored to %2$s", S.bName or "?", Label(bL.target))
                         or Lf("%s: not anchored", S.bName or "?")
+                    kind = "anchor"
                     if not bL and bT.pos[key] then place = bT.pos[key] end
                 end
             else
@@ -2373,12 +2413,18 @@ do
                 local a = PosFor(key, elem, LiveProfileOf("EllesmereUICooldownManager"),
                     LiveProfileOf("EllesmereUIActionBars"))
                 if b and not SamePos(a, b) then
-                    place = b
+                    place, kind = b, "moved"
                 elseif not b and a then
-                    text = Lf("%s: default position", S.bName or "?")
+                    text, kind = Lf("%s: default position", S.bName or "?"), "default"
                 end
             end
         end
+        return text, place, kind
+    end
+
+    local function SyncKey(key, m)
+        local elem = EllesmereUI._unlockRegisteredElements and EllesmereUI._unlockRegisteredElements[key]
+        local text, place = Decide(key, elem)
         local lab = labels[key]
         if lab and lab:GetParent() ~= m then lab:Hide(); lab = nil end
         if text then
@@ -2500,20 +2546,31 @@ do
         b = "Shows the other profile's positions; the active profile's movers fade.",
     }
 
-    local function EnsureBar(uf)
+    -- The top bar's frame: the Unlock Mode child that owns the public anchor
+    -- (read only, no Unlock Mode file changed). A child of it shares its
+    -- strata above every mover and its slide, hover and Shift fades.
+    local function TopBar(uf, anchor)
+        if not anchor then return nil end
+        local kids = { uf:GetChildren() }
+        for i = 1, #kids do
+            if kids[i]._hoverZone == anchor then return kids[i] end
+        end
+    end
+
+    local function EnsureBar(parent)
         if bar then
-            if bar:GetParent() ~= uf then bar:SetParent(uf) end
+            if bar:GetParent() ~= parent then bar:SetParent(parent) end
+            bar:SetFrameLevel(parent:GetFrameLevel() + 20)
             return bar
         end
-        bar = CreateFrame("Frame", nil, uf)
-        bar:SetFrameStrata("FULLSCREEN_DIALOG")
-        bar:SetFrameLevel(uf:GetFrameLevel() + 60)
+        bar = CreateFrame("Frame", nil, parent)
+        bar:SetFrameLevel(parent:GetFrameLevel() + 20)
         bar:EnableMouse(true)
         PP.Height(bar, 40)
         local bg = bar:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
-        bg:SetColorTexture(0.05, 0.06, 0.065, 0.94)
-        EllesmereUI.MakeRoundedBorder(bar, CMP_R, CMP_G, CMP_B, 0.7, bg)
+        bg:SetColorTexture(0.03, 0.035, 0.04, 0.95)
+        EllesmereUI.MakeRoundedBorder(bar, 1, 1, 1, 0.12, bg)
         local lbl = EllesmereUI.MakeFont(bar, 13, nil, CMP_R, CMP_G, CMP_B, 1)
         lbl:SetPoint("LEFT", bar, "LEFT", 14, 0)
         lbl:SetText(L("Comparing"))
@@ -2591,12 +2648,16 @@ do
     local function ShowBar()
         local uf = _G.EllesmereUnlockMode
         if not (uf and S.active) then return end
-        local b = EnsureBar(uf)
+        local top = EllesmereUI.GetUnlockModeTopBarAnchor and EllesmereUI:GetUnlockModeTopBarAnchor()
+        local hud = TopBar(uf, top)
+        local b = EnsureBar(hud or uf)
+        if not hud then b:SetFrameStrata("FULLSCREEN_DIALOG") end
         LayoutBar()
         PaintBar()
         b:ClearAllPoints()
-        local top = EllesmereUI.GetUnlockModeTopBarAnchor and EllesmereUI:GetUnlockModeTopBarAnchor()
-        if top then b:SetPoint("TOP", top, "BOTTOM", 0, -6)
+        -- Under the top bar's visible edge, right of the logo that hangs
+        -- below its middle.
+        if top then b:SetPoint("TOPLEFT", top, "BOTTOM", 56, -4)
         else b:SetPoint("TOP", UIParent, "TOP", 0, -72) end
         b:Show()
         if not screenFrame then
@@ -2608,6 +2669,45 @@ do
         end
         if screenFrame:GetParent() ~= uf then screenFrame:SetParent(uf) end
         screenFrame:Show()
+    end
+
+    local KIND_NOTE = { moved = "moved", anchor = "anchor", pinned = "attached", default = "default position" }
+
+    -- The Unlock Mode row's count and card rows, by the ghosts' rules: every
+    -- registered element shown in A (not hidden there) that B moves, links,
+    -- attaches, leaves at default or lacks. B is read for this (Build) and
+    -- the session's own table is put back.
+    function Ghosts.Count()
+        local elems = EllesmereUI._unlockRegisteredElements
+        if not (S.active and elems) then return nil end
+        local keep = bT
+        Build()
+        local rows = {}
+        if bT then
+            local cdmA = LiveProfileOf("EllesmereUICooldownManager")
+            for key, elem in pairs(elems) do
+                if type(key) == "string" then
+                    local shownA = true
+                    if key:sub(1, 4) == "CDM_" then
+                        local bar = CdmBar(cdmA, key:sub(5))
+                        shownA = bar and bar.enabled ~= false and not bar.isGhostBar and true or false
+                    elseif elem.isHidden then
+                        local ok, h = pcall(elem.isHidden, key)
+                        shownA = not (ok and h)
+                    end
+                    if shownA then
+                        local _, _, kind = Decide(key, elem)
+                        if kind then
+                            rows[#rows + 1] = { text = Label(key), only = kind == "onlyA" and S.aName or nil,
+                                note = kind ~= "onlyA" and L(KIND_NOTE[kind]) or nil }
+                        end
+                    end
+                end
+            end
+        end
+        if keep or Ghosts.UnlockOpen() then bT = bT or keep else bT = keep end
+        table.sort(rows, function(x, y) return x.text < y.text end)
+        return rows
     end
 
     function Ghosts.Sync()
@@ -2797,6 +2897,7 @@ end
 End = function(keep)
     local wasPeeking = S.peeking
     S.peeking, S.onlyInA = false, false
+    if EllesmereUI.SetStrike then ClearStrikes() end
     S.active = false
     if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
     S.token = S.token + 1
