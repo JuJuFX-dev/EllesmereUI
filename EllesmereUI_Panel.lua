@@ -2208,8 +2208,15 @@ local function BuildSidebar()
                 local n = d.pages and d.pages[page]
                 if n and n > 0 then
                     rows[#rows + 1] = { text = TabLabel(folder, page), n = n }
+                    -- e.spells: of e.n, the Cooldown Manager spells whose settings differ (own line)
                     for _, e in ipairs(d.entries and d.entries[page] or {}) do
-                        rows[#rows + 1] = { text = e.text, n = e.n, only = e.only, sub = true }
+                        local sp = e.spells or 0
+                        if e.only or e.n - sp > 0 then
+                            rows[#rows + 1] = { text = e.text, n = e.only and e.n or (e.n - sp), only = e.only, sub = true }
+                        end
+                        if sp > 0 and not e.only then
+                            rows[#rows + 1] = { text = EllesmereUI.Lf("%1$s: spells", e.text), n = sp, sub = true }
+                        end
                     end
                 end
             end

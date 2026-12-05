@@ -114,6 +114,10 @@ end
 -- InvalidateSpecKey) plus BuildAllCDMBars' head as belt -- every profile apply, import, layout
 -- switch and options rebuild passes through one of those.
 function ns.GetActiveSpecProfiles()
+    -- Compare Profiles reads the other profile: its throwaway copy, set only
+    -- inside one synchronous read (the reference memos rebuild on the root change).
+    local cmp = EllesmereUI._cdmCompareSpecProfiles
+    if cmp then return cmp end
     local sp = ns._cachedSpecProfiles
     if sp then return sp end
     sp = ns.GetSpecProfilesForProfile(ns.GetActiveProfileName())

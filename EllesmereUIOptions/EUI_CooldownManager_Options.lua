@@ -2328,6 +2328,10 @@ initFrame:SetScript("OnEvent", function(self)
                     return BuildRotationAssistIconPage(pageName, parent, yOffset)
                 elseif pageName == PAGE_BAR_GLOWS then
                     return BuildBarGlowsPage(pageName, parent, yOffset)
+                elseif pageName == PAGE_BUFF_BARS and EllesmereUI._comparePrebuild then
+                    -- Compare Profiles only: the builder skips every live part
+                    -- (bars, placeholders, popout, header) while _prebuilding.
+                    return BuildBuffBarsPage(pageName, parent, yOffset)
                 end
                 return
             end
@@ -2382,6 +2386,10 @@ initFrame:SetScript("OnEvent", function(self)
         -- Profiles, EllesmereUI.WalkPageRows): every bar, since two profiles can
         -- differ on any one of them.
         getPrebuildVariants = function(pageName, allInstances)
+            -- Tracking Bars: Compare Profiles only (one variant per bar).
+            if pageName == PAGE_BUFF_BARS then
+                return allInstances and ns._TBBCompareVariants and ns._TBBCompareVariants() or nil
+            end
             if pageName ~= PAGE_CDM_BARS then return nil end
             local p = DB()
             local bars = p and p.cdmBars and p.cdmBars.bars
