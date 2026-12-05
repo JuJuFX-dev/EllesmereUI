@@ -753,14 +753,20 @@ end
 
 -- The badge's card: a table in the house tooltip look (MakeTooltipLook /
 -- PaintTooltipLook), under the badge. The column heads are the profiles: a
--- grey dot and A's name with "(active)", a teal dot and B's name; a hairline
+-- dot in the accent and A's name with "(active)", a teal dot and B's name; a hairline
 -- above every setting; a colour value gets a swatch before its hex. Its own
 -- frame: the widget tooltip holds one text block. Built once, cells pooled;
 -- parented to the panel body so it follows the Window Scale.
 local card, cardCells, cardSeps, cardSwatches, cardDots = nil, {}, {}, {}, nil
 local CARD_PAD, CARD_GAP, CARD_ROW, CARD_SEP = 8, 14, 15, 4
 local SWATCH, DOT = 10, 7
-local A_R, A_G, A_B = 0.71, 0.71, 0.74
+-- The active profile (A) in the live theme accent (ELLESMERE_GREEN is
+-- updated in place on an accent change), read at paint time.
+local function AccentRGB()
+    local c = EllesmereUI.ELLESMERE_GREEN
+    if c and c.r then return c.r, c.g, c.b end
+    return 1, 1, 1
+end
 
 local function CardCell(i)
     local fs = cardCells[i]
@@ -808,9 +814,10 @@ ShowCard = function(owner, title, diffs, header)
         card:SetFrameLevel(200)
         EllesmereUI.MakeTooltipLook(card)
         cardDots = { EllesmereUI.MakePill(card, DOT), EllesmereUI.MakePill(card, DOT) }
-        cardDots[1]:SetFill(A_R, A_G, A_B, 1)
         cardDots[2]:SetFill(CMP_R, CMP_G, CMP_B, 1)
     end
+    local acR, acG, acB = AccentRGB()
+    cardDots[1]:SetFill(acR, acG, acB, 1)
     local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
     local profHead = not header
     local head
@@ -841,6 +848,7 @@ ShowCard = function(owner, title, diffs, header)
             elseif r == 2 then
                 if not profHead then fs:SetTextColor(1, 1, 1, 0.5)
                 elseif c == 3 then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+                elseif c == 2 then fs:SetTextColor(acR, acG, acB, 1)
                 else fs:SetTextColor(1, 1, 1, 1) end
             elseif c == 3 then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
             elseif c == 1 then fs:SetTextColor(1, 1, 1, 0.7)
@@ -912,21 +920,173 @@ HideCard = function()
     if card then card:Hide() end
 end
 
+local ShortName   -- forward (selector menus)
+
+-- The sidebar's card (EllesmereUI.ShowCompareList, called by Panel): the
+-- module, a Tab | Rows head, a hairline and a count circle per tab, selector
+-- entries indented under their tab behind a tree corner with their count or
+-- "only in". rows = { { text, n, only, sub }, ... }; a row without n and
+-- only is a plain line (Unlock Mode's positions). Own frame and pools, so
+-- the badge card keeps its cells.
+do
+    local list, cells, pills, trees, seps
+    local PAD, GAP, MAIN_H, SUB_H, TREE_W = 8, 18, 24, 18, 14
+    local function Cell(i)
+        local fs = cells[i]
+        if not fs then
+            fs = EllesmereUI.MakeFont(list, 11, nil, 1, 1, 1, 0.85)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(false)
+            cells[i] = fs
+        end
+        fs:Show()
+        return fs
+    end
+    local function Pill(i)
+        local p = pills[i]
+        if not p then
+            p = EllesmereUI.MakeCompareCountPill(list)
+            pills[i] = p
+        end
+        p:Show()
+        return p
+    end
+    -- A tree corner: a 1 px stem down from the row above and a 1 px arm to the text.
+    local function Tree(i)
+        local t = trees[i]
+        if not t then
+            t = { v = list:CreateTexture(nil, "ARTWORK"), h = list:CreateTexture(nil, "ARTWORK") }
+            t.v:SetColorTexture(1, 1, 1, 0.3)
+            t.h:SetColorTexture(1, 1, 1, 0.3)
+            trees[i] = t
+        end
+        t.v:Show(); t.h:Show()
+        return t
+    end
+    local function Sep(i)
+        local t = seps[i]
+        if not t then
+            t = list:CreateTexture(nil, "ARTWORK")
+            t:SetColorTexture(1, 1, 1, 0.1)
+            seps[i] = t
+        end
+        t:Show()
+        return t
+    end
+
+    function EllesmereUI.ShowCompareList(owner, title, rows)
+        if not list then
+            list = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
+            list:SetFrameStrata("TOOLTIP")
+            list:SetFrameLevel(200)
+            EllesmereUI.MakeTooltipLook(list)
+            cells, pills, trees, seps = {}, {}, {}, {}
+        end
+        local nc, np, nt, ns = 0, 0, 0, 0
+        local function NextCell(text, r, g, b, a)
+            nc = nc + 1
+            local fs = Cell(nc)
+            fs:SetText((tostring(text or ""):gsub("|", "||")))
+            fs:SetTextColor(r, g, b, a)
+            return fs
+        end
+        local titleFS = NextCell(title, 1, 1, 1, 1)
+        local headL = NextCell(L("Tab"), 1, 1, 1, 0.45)
+        local headR = NextCell(L("Rows"), 1, 1, 1, 0.45)
+        local D = EllesmereUI.COMPARE_COUNT_D or 20
+        local col1, col2 = headL:GetStringWidth() or 0, math.max(D, headR:GetStringWidth() or 0)
+        local laid = {}
+        for i = 1, #rows do
+            local row = rows[i]
+            local fs = NextCell(row.text, 1, 1, 1, row.sub and 0.7 or 0.9)
+            local ind = row.sub and TREE_W or 0
+            col1 = math.max(col1, math.min(fs:GetStringWidth() or 0, 220) + ind)
+            local right
+            if row.only then
+                right = NextCell(Lf("only in %1$s", ShortName(row.only)), CMP_R, CMP_G, CMP_B, 1)
+            elseif row.n and row.sub then
+                right = NextCell(tostring(row.n), 1, 1, 1, 0.85)
+            end
+            if right then col2 = math.max(col2, right:GetStringWidth() or 0) end
+            laid[i] = { fs = fs, right = right, ind = ind }
+        end
+        local w = math.max(PAD * 2 + col1 + GAP + col2, (titleFS:GetStringWidth() or 0) + PAD * 2)
+        local xR = w - PAD
+        titleFS:ClearAllPoints()
+        titleFS:SetPoint("TOPLEFT", list, "TOPLEFT", PAD, -PAD)
+        local y = -PAD - 16
+        headL:ClearAllPoints(); headL:SetPoint("TOPLEFT", list, "TOPLEFT", PAD, y)
+        headR:ClearAllPoints(); headR:SetPoint("TOPRIGHT", list, "TOPLEFT", xR, y)
+        y = y - 15
+        for i = 1, #rows do
+            local row, l = rows[i], laid[i]
+            local h = row.sub and SUB_H or MAIN_H
+            if not row.sub then
+                ns = ns + 1
+                local sep = Sep(ns)
+                sep:ClearAllPoints()
+                PP.Point(sep, "TOPLEFT", list, "TOPLEFT", PAD, y - 1)
+                PP.Size(sep, w - 2 * PAD, 1)
+                y = y - 3
+            end
+            local mid = y - h / 2
+            l.fs:ClearAllPoints()
+            l.fs:SetPoint("LEFT", list, "TOPLEFT", PAD + l.ind, mid)
+            l.fs:SetWidth(col1 - l.ind + 1)
+            if row.sub then
+                nt = nt + 1
+                local t = Tree(nt)
+                t.v:ClearAllPoints(); t.h:ClearAllPoints()
+                PP.Point(t.v, "TOP", list, "TOPLEFT", PAD + 4, y + 3)
+                PP.Size(t.v, 1, h / 2 + 3)
+                PP.Point(t.h, "LEFT", list, "TOPLEFT", PAD + 4, mid)
+                PP.Size(t.h, TREE_W - 7, 1)
+            end
+            if l.right then
+                l.right:ClearAllPoints()
+                l.right:SetPoint("RIGHT", list, "TOPLEFT", xR, mid)
+            elseif row.n and not row.sub then
+                np = np + 1
+                local p = Pill(np)
+                p:SetCount(tostring(row.n))
+                p:ClearAllPoints()
+                p:SetPoint("RIGHT", list, "TOPLEFT", xR, mid)
+            end
+            y = y - h
+        end
+        for i = nc + 1, #cells do cells[i]:Hide() end
+        for i = np + 1, #pills do pills[i]:Hide() end
+        for i = nt + 1, #trees do trees[i].v:Hide(); trees[i].h:Hide() end
+        for i = ns + 1, #seps do seps[i]:Hide() end
+        list:SetSize(w, -y + PAD - 2)
+        list:ClearAllPoints()
+        list:SetPoint("TOPLEFT", owner, "TOPRIGHT", 10, 6)
+        list:SetClampedToScreen(true)
+        list:Show()
+        if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(list) end
+        list._rows = rows   -- for the harness
+    end
+
+    function EllesmereUI.HideCompareList()
+        if list then list:Hide() end
+    end
+end
+
 -------------------------------------------------------------------------------
---  Strip: one line in the page stack under the preview (or the tabs), placed
---  by EllesmereUI.SetCompareStrip (Panel): "Comparing", a pill per profile
+--  Strip: one line in the module header, in the description's place,
+--  placed by EllesmereUI.SetCompareStrip (Panel): "Comparing", a pill per profile
 --  (a dot on the one the page shows, B while peeking), Only differences,
 --  Hold to Peek and Close. A "Preview: <profile>" hint sits at
 --  the top right of the content header when the page has one.
 -------------------------------------------------------------------------------
-local STRIP_H, STRIP_BOX_H, NAME_MAX_W = 64, 50, 170
+local STRIP_H, STRIP_BOX_H, NAME_MAX_W = 40, 40, 170
 local banner, bannerText, previewHint
 local End, RequestWalk, Start   -- forward
 
 -- The house button (MakeStyledButton, the look of the page buttons).
 local function BannerButton(parent, w, text, onClick)
     local btn = CreateFrame("Button", nil, parent)
-    PP.Size(btn, w, 32)
+    PP.Size(btn, w, 28)
     btn:SetFrameLevel(parent:GetFrameLevel() + 2)
     local _, brd, lbl = EllesmereUI.MakeStyledButton(btn, text, 13, EllesmereUI.WB_COLOURS, onClick)
     btn._brd, btn._lbl = brd, lbl
@@ -1011,9 +1171,11 @@ local function SetProfilePill(p, name, shown)
     p._text:ClearAllPoints()
     p._text:SetPoint("LEFT", p, "LEFT", shown and 22 or 12, 0)
     p:SetPillWidth(w + (shown and 34 or 24))
-    local r, g, b = 1, 1, 1
+    local r, g, b = AccentRGB()
     if p._isB then r, g, b = CMP_R, CMP_G, CMP_B end
     p:SetFill(r, g, b, shown and 0.16 or 0.06)
+    p._text:SetTextColor(r, g, b, 1)
+    p._dot:SetFill(r, g, b, 1)
 end
 
 local function UpdateShows()
@@ -1092,8 +1254,8 @@ local function EnsureBanner()
     banner:SetSize(800, STRIP_H)
     local pad = EllesmereUI.CONTENT_PAD or 45
     local box = CreateFrame("Frame", nil, banner)
-    PP.Point(box, "TOPLEFT", banner, "TOPLEFT", pad - 12, -8)
-    PP.Point(box, "TOPRIGHT", banner, "TOPRIGHT", -(pad - 12), -8)
+    PP.Point(box, "TOPLEFT", banner, "TOPLEFT", pad - 12, 0)
+    PP.Point(box, "TOPRIGHT", banner, "TOPRIGHT", -(pad - 12), 0)
     PP.Height(box, STRIP_BOX_H)
     local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -1392,7 +1554,7 @@ end
 --  Data Bars build their own menus and ask CompareMenuNote/CompareMenuExtras.
 --  Every tracked button's _invalidateMenu runs at Start, End and pass end.
 -------------------------------------------------------------------------------
-local function ShortName(name)
+ShortName = function(name)
     name = tostring(name or "?")
     if #name <= 14 then return name end
     -- Cut on a whole UTF-8 character.
@@ -1643,32 +1805,34 @@ local function PushCounts(clear)
         counts[folder] = n
         details[folder] = { pages = pn, labels = pl }
     end
-    -- Per selector entry (the sidebar tooltip lists them under the tabs).
+    -- Per selector entry (the sidebar tooltip lists them under their tab):
+    -- details[folder].entries[page] = { { text, n, only }, ... }.
     for folder, pages in pairs(S.rows) do
         for page, r in pairs(pages) do
-            if r.variants then
-                local parts = SelectorEntries(folder, page)
-                local line = {}
-                for _, e in ipairs(parts or {}) do
-                    if e.n and e.n > 0 then line[#line + 1] = e.text .. ": " .. e.n end
+            local d = details[folder]
+            if r.variants and d then
+                local list = {}
+                for _, e in ipairs(SelectorEntries(folder, page) or {}) do
+                    if e.n and e.n > 0 then list[#list + 1] = e end
                 end
-                if #line > 0 then
-                    local d = details[folder]
-                    d.extra = d.extra or {}
-                    d.extra[#d.extra + 1] = L(page) .. " - " .. table.concat(line, ", ")
+                if #list > 0 then
+                    d.entries = d.entries or {}
+                    d.entries[page] = list
                 end
             end
         end
     end
     -- Positions and anchors count on the sidebar's Unlock Mode row
     -- ("_EUIUnlock", Panel), not on the module or Global Settings.
-    local unlockN, unlockLines = 0, {}
+    -- list: the rows of its sidebar card (Panel); extra: the same as text.
+    local unlockN, unlockLines, unlockList = 0, {}, {}
     for folder in pairs(POSITION_KEYS) do
         local m = PositionCount(folder)
         if m > 0 then
             unlockN = unlockN + m
             local title = EllesmereUI.GetModuleTitle and EllesmereUI:GetModuleTitle(folder)
             unlockLines[#unlockLines + 1] = Lf("%1$s: %2$d positions", L(title or folder), m)
+            unlockList[#unlockList + 1] = { text = L(title or folder), n = m }
         end
     end
     local names = AnchorNames(S.raw["_EUIGlobal"])
@@ -1678,10 +1842,13 @@ local function PushCounts(clear)
         unlockLines[#unlockLines + 1] = #names > 0
             and Lf("Anchors: %1$s", table.concat(names, ", "))
             or Lf("%1$d layout differences.", gN)
+        unlockList[#unlockList + 1] = { text = L("Anchors"), n = #names > 0 and #names or gN }
+        for _, nm in ipairs(names) do unlockList[#unlockList + 1] = { text = nm, sub = true } end
     end
     if unlockN > 0 then
         counts["_EUIUnlock"] = unlockN
-        details["_EUIUnlock"] = { title = L("Unlock Mode"), pages = {}, labels = {}, extra = unlockLines }
+        details["_EUIUnlock"] = { title = L("Unlock Mode"), pages = {}, labels = {}, extra = unlockLines,
+            list = unlockList }
     end
     fn(counts, details)
     UpdateSelectorBadges()

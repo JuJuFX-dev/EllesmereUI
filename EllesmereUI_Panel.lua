@@ -2196,15 +2196,33 @@ local function BuildSidebar()
         local function TabLabel(folder, page)
             return EllesmereUI.L(EUI_NS.GetTabLabel(folder, page))
         end
-        local function SidebarTip(folder, d)
+        -- The sidebar card's title and rows (EllesmereUI.ShowCompareList):
+        -- a row per tab with a count, its selector entries (d.entries[page])
+        -- under it, then d.extra as plain lines.
+        local function SidebarRows(folder, d)
             local cfg = modules[folder]
-            local lines = { "|cffffffff" .. (d.title or EllesmereUI.L(cfg and cfg.title or folder)) .. "|r" }
-            local order = cfg and cfg.pages or {}
-            for _, page in ipairs(order) do
+            local title = d.title or EllesmereUI.L(cfg and cfg.title or folder)
+            if d.list then return title, d.list end
+            local rows = {}
+            for _, page in ipairs(cfg and cfg.pages or {}) do
                 local n = d.pages and d.pages[page]
-                if n and n > 0 then lines[#lines + 1] = TabLabel(folder, page) .. ": " .. n end
+                if n and n > 0 then
+                    rows[#rows + 1] = { text = TabLabel(folder, page), n = n }
+                    for _, e in ipairs(d.entries and d.entries[page] or {}) do
+                        rows[#rows + 1] = { text = e.text, n = e.n, only = e.only, sub = true }
+                    end
+                end
             end
-            for _, line in ipairs(d.extra or {}) do lines[#lines + 1] = line end
+            for _, line in ipairs(d.extra or {}) do rows[#rows + 1] = { text = line } end
+            return title, rows
+        end
+        -- Plain text of the same rows, without the compare card.
+        local function SidebarTip(title, rows)
+            local lines = { "|cffffffff" .. title .. "|r" }
+            for _, r in ipairs(rows) do
+                local t = r.only and (r.text .. ": " .. r.only) or r.n and (r.text .. ": " .. r.n) or r.text
+                lines[#lines + 1] = (r.sub and "   " or "") .. t
+            end
             return table.concat(lines, "\n")
         end
         -- A tab's tooltip: its rows by name, a repeated name (one per selector
@@ -2271,11 +2289,14 @@ local function BuildSidebar()
                     hit:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", 4, -4)
                     hit:SetFrameLevel(btn:GetFrameLevel() + 5)
                     hit:SetScript("OnEnter", function(self)
-                        if btn._cmpTip and EllesmereUI.ShowWidgetTooltip then
+                        if btn._cmpRows and EllesmereUI.ShowCompareList then
+                            EllesmereUI.ShowCompareList(self, btn._cmpTitle, btn._cmpRows)
+                        elseif btn._cmpTip and EllesmereUI.ShowWidgetTooltip then
                             EllesmereUI.ShowWidgetTooltip(self, btn._cmpTip)
                         end
                     end)
                     hit:SetScript("OnLeave", function()
+                        if EllesmereUI.HideCompareList then EllesmereUI.HideCompareList() end
                         if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
                     end)
                     hit:SetMouseClickEnabled(false)
@@ -2288,7 +2309,11 @@ local function BuildSidebar()
                     if on then fs:SetCount(tostring(n)) end
                     fs:SetShown(on)
                     btn._cmpHit:SetShown(on)
-                    btn._cmpTip = on and d and SidebarTip(folder, d) or nil
+                    btn._cmpTitle, btn._cmpRows, btn._cmpTip = nil, nil, nil
+                    if on and d then
+                        btn._cmpTitle, btn._cmpRows = SidebarRows(folder, d)
+                        btn._cmpTip = SidebarTip(btn._cmpTitle, btn._cmpRows)
+                    end
                     -- Only labels BuildSidebar right-anchored: a LEFT-only label
                     -- (Unlock Mode) given a RIGHT anchor would center between both.
                     local label = btn._label
@@ -2641,27 +2666,19 @@ local function BuildContent()
     PanelPP.Point(contentHeaderDiv, "BOTTOMRIGHT", contentHeaderFrame, "BOTTOMRIGHT", 0, 0)
     contentHeaderDiv:SetHeight(1)
 
-    -- Compare strip (EllesmereUI.SetCompareStrip): sits under the content
-    -- header (or the tabs), the scroll area starts below it.
-    local stripFrame, stripH = nil, 0
-
     local function ApplyContentLayout()
         local wasSuppressed = suppressScrollRangeChanged
         suppressScrollRangeChanged = true
 
-        if stripFrame then
-            stripFrame:ClearAllPoints()
-            PanelPP.Point(stripFrame, "TOPLEFT", clickArea, "TOPLEFT", rightX, -(contentBaseTop + contentHeaderH))
-        end
         scrollFrame:ClearAllPoints()
-        PanelPP.Point(scrollFrame, "TOPLEFT", clickArea, "TOPLEFT", rightX, -(contentBaseTop + contentHeaderH + stripH))
+        PanelPP.Point(scrollFrame, "TOPLEFT", clickArea, "TOPLEFT", rightX, -(contentBaseTop + contentHeaderH))
         -- Anchor bottom to footer top so WoW resolves height from both edges, avoiding
         -- the PanelPP.Point vs PanelPP.Height rounding mismatch (1px flicker at the
         -- scroll area's bottom edge when the content header height changes).
         if footerFrame then
             PanelPP.Point(scrollFrame, "BOTTOMRIGHT", footerFrame, "TOPRIGHT", 0, 0)
         else
-            local newH = contentMaxH - contentHeaderH - stripH
+            local newH = contentMaxH - contentHeaderH
             PanelPP.Height(scrollFrame, newH)
         end
 
@@ -2669,19 +2686,22 @@ local function BuildContent()
         UpdateScrollThumb()
     end
 
-    -- frame: shown at full content width and height h between the content
-    -- header and the rows; nil removes the current one. Tabs and header stay.
+    -- Compare strip: frame takes the module description's place in the
+    -- header (full content width, height h, its top at the description's
+    -- top) and the description fades out; nil removes it. Nothing below moves.
+    local stripFrame
     function EllesmereUI.SetCompareStrip(frame, h)
         if stripFrame and stripFrame ~= frame then stripFrame:Hide() end
         stripFrame = frame
-        stripH = frame and (h or 0) or 0
+        headerDesc:SetAlpha(frame and 0 or 1)
         if frame then
-            frame:SetParent(clickArea)
-            frame:SetFrameLevel(clickArea:GetFrameLevel() + 4)
-            PanelPP.Size(frame, rightW, stripH)
+            frame:SetParent(headerFrame)
+            frame:SetFrameLevel(headerFrame:GetFrameLevel() + 5)
+            PanelPP.Size(frame, rightW, h or 0)
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", headerDesc, "TOPLEFT", -(CONTENT_PAD + 2), 0)
             frame:Show()
         end
-        ApplyContentLayout()
     end
 
     -----------------------------------------------------------------------
