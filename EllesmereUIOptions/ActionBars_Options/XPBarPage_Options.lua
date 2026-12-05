@@ -684,6 +684,8 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         return { type="dropdown", text=EntryLabel(e), values=PH_VALUES, order=PH_ORDER,
               disabled=function() return EntryLocked(e) end, disabledTooltip=SlotLockTip, rawTooltip=_blizzDis,
               getValue=function() return SlotRaw(stem, i) or "none" end,
+              -- Compare Profiles: Remove shows nothing in that profile
+              cmpGone=function(v) return v == "none" end,
               setValue=function(v)
                   S()[SlotKey(stem, i)] = v
                   ns.ApplyDataBarLayout(XP)

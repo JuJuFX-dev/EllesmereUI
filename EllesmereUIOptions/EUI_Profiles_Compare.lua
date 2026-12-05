@@ -654,7 +654,7 @@ local function EnsureMark(region)
     -- Badge: a round count (EllesmereUI.MakeCountPill, Panel), motion-only
     -- and click-through, as the gold override info badge
     -- (EUI_SpecOverrides_Borders.lua); the slot's top-right corner is empty.
-    local badge = EllesmereUI.MakeCountPill(m, 18, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
+    local badge = EllesmereUI.MakeCountPill(m, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
     badge:SetPoint("TOPRIGHT", m, "TOPRIGHT", -4, -4)
     badge:SetScript("OnEnter", function()
         badge:SetFill(CMP_R, CMP_G, CMP_B, 1)
@@ -739,8 +739,12 @@ local function ShowMark(region, title, diffs)
     m._tint:Show()
     m:Show()
     marked[region] = true
-    local gone = #diffs > 0
-    for i = 1, #diffs do if not diffs[i].bGone then gone = false; break end end
+    local gone, slotGone = #diffs > 0, false
+    for i = 1, #diffs do
+        if diffs[i].slotGone then slotGone = true end
+        if not diffs[i].bGone then gone = false end
+    end
+    gone = gone or slotGone
     m._gone = gone or nil
     local want = gone and S.peeking or false
     if want or m._struck then StrikeSlot(region, want) end
@@ -911,12 +915,12 @@ end
 -------------------------------------------------------------------------------
 --  Strip: one line in the page stack under the preview (or the tabs), placed
 --  by EllesmereUI.SetCompareStrip (Panel): "Comparing", a pill per profile
---  (a dot on the one the page shows, B while peeking), the status line, Only
---  differences, Hold to Peek and Close. A "Preview: <profile>" hint sits at
+--  (a dot on the one the page shows, B while peeking), Only differences,
+--  Hold to Peek and Close. A "Preview: <profile>" hint sits at
 --  the top right of the content header when the page has one.
 -------------------------------------------------------------------------------
 local STRIP_H, STRIP_BOX_H, NAME_MAX_W = 64, 50, 170
-local banner, bannerText, bannerStatus, previewHint
+local banner, bannerText, previewHint
 local End, RequestWalk, Start   -- forward
 
 -- The house button (MakeStyledButton, the look of the page buttons).
@@ -1151,18 +1155,6 @@ local function EnsureBanner()
     banner._only = only
     UpdateOnlyButton()
 
-    -- One line, cut at the controls; the whole text in the tooltip.
-    local status = CreateFrame("Frame", nil, box)
-    status:SetPoint("LEFT", pillB, "RIGHT", 14, 0)
-    status:SetPoint("RIGHT", only, "LEFT", -14, 0)
-    status:SetHeight(STRIP_BOX_H)
-    bannerStatus = EllesmereUI.MakeFont(status, 13, nil, 1, 1, 1, 0.75)
-    bannerStatus:SetPoint("LEFT", status, "LEFT", 0, 0)
-    bannerStatus:SetPoint("RIGHT", status, "RIGHT", 0, 0)
-    bannerStatus:SetJustifyH("LEFT")
-    bannerStatus:SetWordWrap(false)
-    HoverTip(status, function() return bannerStatus:GetText() or "" end)
-
     previewHint = EllesmereUI.MakePill(banner, 24)
     previewHint:SetFill(1, 1, 1, 0.08)
     previewHint._text = EllesmereUI.MakeFont(previewHint._top, 12, nil, 1, 1, 1, 0.8)
@@ -1177,7 +1169,7 @@ local function EnsureBanner()
     return banner
 end
 
--- Unlock Mode anchors that differ, by name (Global Settings counts them).
+-- Unlock Mode anchors that differ, by name (the Unlock Mode row's tooltip).
 local function AnchorNames(raw)
     local names, seen = {}, {}
     local pat = "^_EUIGlobal" .. FS .. "unlockLayout" .. PS .. "anchors" .. PS .. "([^" .. PS .. "]+)"
@@ -1189,37 +1181,11 @@ local function AnchorNames(raw)
     return names
 end
 
--- Only rows that can be marked are named: stored values without a row and
--- rows the swap cannot read are left out of the text (and of every count).
-local function UpdateBanner(excluded, pageN, restN)
+-- The strip shows no counts (sidebar, tabs and badges carry them); excluded
+-- pages drop Hold to Peek and Only differences.
+local function UpdateBanner(excluded)
     if not banner then return end
     UpdateShows()
-    local s
-    local module = EllesmereUI:GetActiveModule()
-    local rootN = excluded and module and ROOT_MODULES[module] and S.rawN[module] or 0
-    if rootN > 0 then
-        local names = AnchorNames(S.raw[module])
-        if #names > 0 then
-            s = Lf("Unlock Mode anchors differ: %1$s", table.concat(names, ", "))
-        else
-            s = Lf("%1$d Unlock Mode layout differences.", rootN)
-        end
-    elseif excluded then
-        s = ""
-    elseif S.onlyInA then
-        s = Lf("This entry exists only in '%1$s'.", S.aName or "?")
-    else
-        if pageN == 0 then s = L("No differences on this page.")
-        elseif pageN == 1 then s = L("1 row differs on this page.")
-        else s = Lf("%1$d rows differ on this page.", pageN) end
-        if restN and restN > 0 then
-            s = s .. "  " .. Lf("%1$d more in this module.", restN)
-        end
-    end
-    if not S.passDone and not excluded then
-        s = s .. "  " .. L("Counting the other pages...")
-    end
-    bannerStatus:SetText(s)
     if banner._peek then banner._peek:SetShown(not excluded) end
     if banner._only then banner._only:SetShown(not excluded) end
 end
@@ -1304,11 +1270,14 @@ local function RowDiffs(cfg, aRow, bRow)
             local ta, ar, ag, ab = ChipText(acc, aRow[j])
             local tb, br, bg, bb = ChipText(acc, bRow[j])
             local av, bv = aRow[j][1], bRow[j][1]
+            local bGone = (bv == nil and av ~= nil) or (GoneIn(acc, bv) and not GoneIn(acc, av))
             diffs[#diffs + 1] = {
                 part = L(acc.text or cfg.text or "Value"),
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
                 b = tb or "?", bR = br, bG = bg, bB = bb,
-                bGone = (bv == nil and av ~= nil) or (GoneIn(acc, bv) and not GoneIn(acc, av)),
+                -- slotGone: the slot's own content (cmpGone) is missing in B,
+                -- so the whole slot is, whatever its colours or size say.
+                bGone = bGone, slotGone = (bGone and acc.cmpGone) and true or nil,
             }
         end
     end
@@ -1528,7 +1497,7 @@ local function SelectorBadge(btn)
         if b._stale then b._stale = nil; b:SetFrameLevel(btn:GetFrameLevel() + 6) end
         return b
     end
-    b = EllesmereUI.MakeCountPill(btn, 18, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
+    b = EllesmereUI.MakeCountPill(btn, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
     b:SetPoint("CENTER", btn, "TOPRIGHT", -2, -1)
     b:SetFrameLevel(btn:GetFrameLevel() + 6)
     b:SetScript("OnEnter", function()
@@ -1566,7 +1535,7 @@ local function UpdateSelectorBadges()
             for _, e in ipairs(entries or {}) do
                 if e.n and e.n > 0 then
                     n = n + 1
-                    rows[#rows + 1] = { part = e.text, a = e.only and "-" or tostring(e.n), b = e.only or "",
+                    rows[#rows + 1] = { part = e.text, a = e.only and "-" or tostring(e.n), b = e.only or "-",
                         partGone = e.only ~= nil and e.only == S.aName }
                 end
             end
@@ -1718,17 +1687,6 @@ local function PushCounts(clear)
     UpdateSelectorBadges()
 end
 
--- Rows that differ in the shown module outside the shown page.
-local function ModuleRest(module, page)
-    local pages = module and S.rows[module]
-    if not (S.passDone and pages) then return nil end
-    local n = 0
-    for p, r in pairs(pages) do
-        if p ~= page then n = n + (r.n or 0) end
-    end
-    return n
-end
-
 local passQueue = {}
 local function RunPass(only)
     local Walker = EllesmereUI.WalkPageRows
@@ -1869,7 +1827,7 @@ local function Walk()
             EllesmereUI.SetInlineRowFilter(S.onlyDiff and RowShowsDiff or nil)
         end
     end
-    UpdateBanner(false, pageN, ModuleRest(module, page))
+    UpdateBanner(false)
 end
 
 local function WalkNow()
@@ -2618,7 +2576,7 @@ Start = function(bName, keep)
             PushCounts()
             EnsureBanner()
             if EllesmereUI.SetCompareStrip then EllesmereUI.SetCompareStrip(banner, STRIP_H) end
-            UpdateBanner(IsExcludedPage(), 0)
+            UpdateBanner(IsExcludedPage())
             RequestWalk()
             Ghosts.Refresh()
         end)

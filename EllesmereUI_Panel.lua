@@ -2132,7 +2132,9 @@ local function BuildSidebar()
             end
             return f
         end
-        -- A count in a pill, sized to its text. pill._text is the font string.
+        -- A count in a circle of one size for every count up to two digits;
+        -- a wider text (three digits, a word) widens it to a pill. pill._text
+        -- is the font string.
         function EllesmereUI.MakeCountPill(parent, h, size, fill, textColor, frame)
             local p = EllesmereUI.MakePill(parent, h, nil, nil, frame)
             p:SetFill(fill[1], fill[2], fill[3], fill[4])
@@ -2142,8 +2144,13 @@ local function BuildSidebar()
             fs:SetJustifyV("MIDDLE")
             p._text = fs
             function p:SetCount(text)
+                if not p._w2 then
+                    fs:SetText("88")
+                    p._w2 = (fs:GetUnboundedStringWidth() or 0) + 0.5
+                end
                 fs:SetText(text)
-                p:SetPillWidth((fs:GetUnboundedStringWidth() or 0) + h * 0.7)
+                local w = fs:GetUnboundedStringWidth() or 0
+                p:SetPillWidth(w <= p._w2 and h or (w + h * 0.7))
             end
             return p
         end
@@ -2178,10 +2185,13 @@ local function BuildSidebar()
             ln:SetSize(math.max(1, w), PanelPP.mult or 1)
             ln:Show()
         end
+        -- Diameter of every compare count circle (two digits fit at 11 px).
+        EllesmereUI.COMPARE_COUNT_D = 20
         -- The count pill of the sidebar, tabs and menus: compare-colour text on a soft fill.
         function EllesmereUI.MakeCompareCountPill(parent, frame)
             local c = EllesmereUI.COMPARE_RGB
-            return EllesmereUI.MakeCountPill(parent, 18, 11, { c[1], c[2], c[3], 0.2 }, { c[1], c[2], c[3], 1 }, frame)
+            return EllesmereUI.MakeCountPill(parent, EllesmereUI.COMPARE_COUNT_D, 11,
+                { c[1], c[2], c[3], 0.2 }, { c[1], c[2], c[3], 1 }, frame)
         end
         local function TabLabel(folder, page)
             return EllesmereUI.L(EUI_NS.GetTabLabel(folder, page))

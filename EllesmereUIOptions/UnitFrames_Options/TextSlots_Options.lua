@@ -207,6 +207,8 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         else
             s.cfg.values = textValues
         end
+        -- Compare Profiles: a slot set to Remove shows nothing in that profile
+        s.cfg.cmpGone = function(v) return v == "none" end
         if s.cfg.getValue() ~= "none" then cells[#cells + 1] = s end
         -- The content pick as one diff step on the slot's row (s.rgn, set by
         -- Finish); the dropdown's own step hands over to it. Add calls rawSet.
@@ -301,6 +303,19 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         firstRow = firstRow or row
         local rgn = row[side]
         if cell == addCfg then
+            -- Compare Profiles (never Spec Overrides): the positions this
+            -- profile leaves free; the other profile's texts there mark this row.
+            local accs = {}
+            for i = 1, #slots do
+                local s = slots[i]
+                if not Assigned(s.key) then
+                    local get = s.cfg.getValue
+                    accs[#accs + 1] = { type = "dropdown", text = s.position, values = textValues,
+                        order = s.cfg.order,
+                        getValue = function() local v = get(); return v ~= "none" and v or nil end }
+                end
+            end
+            rgn._cmpCfg = #accs > 0 and { type = "multi", text = "Core Text Positions", accessors = accs } or nil
             if not EllesmereUI._prebuilding then
                 addFrame = rgn._control
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width=220,
