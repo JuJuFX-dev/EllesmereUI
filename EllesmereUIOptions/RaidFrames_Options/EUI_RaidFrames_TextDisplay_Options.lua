@@ -396,6 +396,19 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         firstRow = firstRow or row
         local rgn = row[side]
         if cell == addCfg then
+            -- Compare Profiles (never Spec Overrides): the texts this profile
+            -- hides; the other profile's shown ones mark this row.
+            local accs = {}
+            for i = 1, #TEXTS do
+                local t = TEXTS[i]
+                if addText[t.id] or (t.kind == "custom" and not Shown(t)) then
+                    accs[#accs + 1] = { type = "dropdown", text = t.label,
+                        values = t.kind == "custom" and { custom = "Custom Text" } or MODE_VALUES[t.kind],
+                        order = MODE_ORDER[t.kind],
+                        getValue = function() if Shown(t) then return ModeOf(t) end end }
+                end
+            end
+            rgn._cmpCfg = #accs > 0 and { type = "multi", text = "Hidden Texts", accessors = accs } or nil
             if not EllesmereUI._prebuilding then
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width = 220,
                     order = addOrder, values = addValues,
