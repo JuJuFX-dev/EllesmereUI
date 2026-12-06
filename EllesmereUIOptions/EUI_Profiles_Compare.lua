@@ -1398,6 +1398,16 @@ local function EnsureBanner()
     HoverTip(previewHint, function()
         return Lf("The preview shows '%1$s'.", previewHint._name or "?")
     end)
+    -- A page whose selector lists nothing in A: B's entries (names in the tip).
+    local obh = EllesmereUI.MakePill(banner, 24)
+    obh:SetFill(CMP_R, CMP_G, CMP_B, 0.12)
+    obh._text = EllesmereUI.MakeFont(obh._top, 12, nil, CMP_R, CMP_G, CMP_B, 1)
+    obh._text:SetPoint("LEFT", obh, "LEFT", 10, 0)
+    obh._text:SetWordWrap(false)
+    obh:SetPoint("LEFT", box, "RIGHT", 10, 0)
+    HoverTip(obh, function() return obh._tip end)
+    obh:Hide()
+    banner._onlyBHint = obh
     previewHint:Hide()
     banner:Hide()
     return banner
@@ -1442,6 +1452,19 @@ local function UpdateBanner(excluded)
     if banner._peek then banner._peek:SetShown(not excluded) end
     if banner._only then banner._only:SetShown(not excluded) end
     if banner.FitBox then banner.FitBox() end
+    local h = banner._onlyBHint
+    local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
+    local r = h and not excluded and S.rows[module or ""] and S.rows[module][page or ""]
+    if r and r.emptyA then
+        local names = {}
+        for i, e in ipairs(r.onlyB) do names[i] = e.text end
+        h._tip = Lf("Only in '%1$s':", S.bName or "?") .. "\n" .. table.concat(names, "\n")
+        h._text:SetText(Lf("%1$d only in '%2$s'", #names, ShortName(S.bName)))
+        h:SetPillWidth((h._text:GetUnboundedStringWidth() or 0) + 20)
+        h:Show()
+    elseif h then
+        h:Hide()
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -1579,13 +1602,17 @@ end
 -- Entries of a selector that exist in B only, by the rule of UnderBKey
 -- (same key, same identity): { key, text } each, nil without a selector.
 -- B's list is read under B; A's selection is put back after (reading the
--- CDM variants clamps the shared bar index to B's bar count).
+-- CDM variants clamps the shared bar index to B's bar count). A module
+-- whose selector lists nothing in A (no Data Bar) has every B entry here.
 local function OnlyInBEntries(folder, page)
     local PV = EllesmereUI.PageVariants
     local va = PV and PV(folder, page)
-    if not (va and va.keys) then return nil end
+    if not (va and va.keys) then
+        if not (PV and EllesmereUI.HasPageVariants and EllesmereUI.HasPageVariants(folder)) then return nil end
+        va = nil
+    end
     local idA = {}
-    for _, k in ipairs(va.keys) do idA[k] = va.identity and va.identity(k) or true end
+    for _, k in ipairs(va and va.keys or {}) do idA[k] = va.identity and va.identity(k) or true end
     local out = {}
     UnderB(function()
         local vb = PV(folder, page)
@@ -1600,8 +1627,25 @@ local function OnlyInBEntries(folder, page)
             end
         end
     end)
+    if not va then return out end
     if va.restore then pcall(va.restore) elseif va.currentKey ~= nil then pcall(va.setter, va.currentKey) end
     return out
+end
+
+-- A page without a selector entry in A: its rows, plus one per entry only
+-- in B where its module has a selector (r.emptyA: the strip says so).
+local function SetPageRows(folder, page, n, labels)
+    local pages = S.rows[folder]
+    if not pages then pages = {}; S.rows[folder] = pages end
+    local r = { n = n, labels = labels }
+    pages[page] = r
+    local ob = OnlyInBEntries(folder, page)
+    if not (ob and #ob > 0) then return end
+    r.onlyB, r.emptyA = ob, true
+    for _, e in ipairs(ob) do
+        r.n = r.n + 1
+        labels[#labels + 1] = Lf("%1$s (only in '%2$s')", e.text, S.bName or "?")
+    end
 end
 
 -- One selector entry's count; the page holds the sum of its entries.
@@ -2107,9 +2151,7 @@ local function OnPassPage(token, folder, page, key, cfgs, entry)
         for _, l in ipairs(sl or {}) do labels[#labels + 1] = l end
     end
     if key == nil then
-        local pages = S.rows[folder]
-        if not pages then pages = {}; S.rows[folder] = pages end
-        pages[page] = { n = n, labels = labels }
+        SetPageRows(folder, page, n, labels)
         return
     end
     SetVariant(folder, page, key, n, labels, onlyA, sn)
@@ -2353,9 +2395,7 @@ local function Walk()
         if selKey ~= nil then
             SetVariant(module, page, selKey, pageN, labels, S.onlyInA, spellN)
         else
-            local pages = S.rows[module]
-            if not pages then pages = {}; S.rows[module] = pages end
-            pages[page] = { n = pageN, labels = labels }
+            SetPageRows(module, page, pageN, labels)
         end
     end
     PushCounts()

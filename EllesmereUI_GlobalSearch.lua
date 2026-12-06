@@ -1498,6 +1498,11 @@ end
 function EllesmereUI.PageVariants(folder, page)
     return PageVariants(ns.modules and ns.modules[folder], page)
 end
+-- The module has a selector on some page (it may list no entry right now).
+function EllesmereUI.HasPageVariants(folder)
+    local config = ns.modules and ns.modules[folder]
+    return (config and config.getPrebuildVariants) and true or false
+end
 
 function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
     local jobs = {}
