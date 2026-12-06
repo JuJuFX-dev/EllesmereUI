@@ -497,16 +497,17 @@ initFrame:SetScript("OnEvent", function(self)
         -- The checklist in `rgn` (a DualRow half built from C.Cfg), its cog
         -- and its Apply to All link.
         function C.Build(rgn)
+            local items = { { key = "L", label = "Left Endcap" }, { key = "R", label = "Right Endcap" } }
+            local function Side(k)
+                local l, r = ns.AB_CapsSides(o.key())
+                if k == "L" then return l end
+                return r
+            end
+            EllesmereUI.CompareCheckItems(rgn, o.label, items, Side)
             if not EllesmereUI._prebuilding then
                 if rgn._control then rgn._control:Hide() end
                 local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                    rgn, 170, rgn:GetFrameLevel() + 2,
-                    { { key = "L", label = "Left Endcap" }, { key = "R", label = "Right Endcap" } },
-                    function(k)
-                        local l, r = ns.AB_CapsSides(o.key())
-                        if k == "L" then return l end
-                        return r
-                    end,
+                    rgn, 170, rgn:GetFrameLevel() + 2, items, Side,
                     function(k, v)
                         -- Both sides are written, the untouched one as the bar
                         -- shows it now: a written side never reads a default.

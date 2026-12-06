@@ -866,31 +866,32 @@ local function BuildBaseDetailDM(frame, fontPath)
             end
             return false
         end
+        local function FilterGet(k, neg)
+            if k == DM_ALL_KEY then return AllOn() end
+            if k == DM_DUR_KEY then return dm.hasDuration == true end
+            if k == DM_HIDE_EXH then return p.hideLustDebuff ~= false end
+            if k == DM_MATCH_ALL then return dm.match == "all" end
+            if k == DM_MATCH_ANY then return dm.match ~= "all" end
+            if k == "dispel_you" then
+                if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
+                return dm.dispel == true and dm.dispelMode ~= "typed"
+            elseif k == "dispel_typed" then
+                if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
+                return dm.dispel == true and dm.dispelMode == "typed"
+            end
+            -- Two flavors of ONE nonplayer category (dm.nonplayerMode).
+            if k == "nonplayer" or k == "anyplayer" then
+                if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
+                if neg then return NegHas("nonplayer") end
+                return dm.nonplayer == true
+            end
+            if neg then return NegHas(k) end
+            return dm[k] == true
+        end
+        EllesmereUI.CompareCheckItems(rgn, "Filters", FILTER_ITEMS, FilterGet)
         local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
-            FILTER_ITEMS,
-            function(k, neg)
-                if k == DM_ALL_KEY then return AllOn() end
-                if k == DM_DUR_KEY then return dm.hasDuration == true end
-                if k == DM_HIDE_EXH then return p.hideLustDebuff ~= false end
-                if k == DM_MATCH_ALL then return dm.match == "all" end
-                if k == DM_MATCH_ANY then return dm.match ~= "all" end
-                if k == "dispel_you" then
-                    if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
-                    return dm.dispel == true and dm.dispelMode ~= "typed"
-                elseif k == "dispel_typed" then
-                    if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
-                    return dm.dispel == true and dm.dispelMode == "typed"
-                end
-                -- Two flavors of ONE nonplayer category (dm.nonplayerMode).
-                if k == "nonplayer" or k == "anyplayer" then
-                    if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
-                    if neg then return NegHas("nonplayer") end
-                    return dm.nonplayer == true
-                end
-                if neg then return NegHas(k) end
-                return dm[k] == true
-            end,
+            FILTER_ITEMS, FilterGet,
             function(k, v, neg)
                 if k == DM_ALL_KEY then
                     -- Lanes persist across mode flips (the hide lane subtracts in

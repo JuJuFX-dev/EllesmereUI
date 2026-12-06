@@ -654,21 +654,22 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             end
             return items
         end
+        local function FilterGet(k, neg)
+            if k == PAB_ALL_BUFFS_KEY then return AllBuffsOn() end
+            if k == PAB_HAS_DURATION_KEY then return cfg.hasDuration == true end
+            if neg then
+                local nf = cfg.negFilters
+                return nf and nf[k] == true
+            end
+            local f = cfg.filters
+            return f and f[k] == true
+        end
+        EllesmereUI.CompareCheckItems(rgn, "Filters", FilterItems, FilterGet)
         local warnClosed
         local cbDD
         cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
-            FilterItems,
-            function(k, neg)
-                if k == PAB_ALL_BUFFS_KEY then return AllBuffsOn() end
-                if k == PAB_HAS_DURATION_KEY then return cfg.hasDuration == true end
-                if neg then
-                    local nf = cfg.negFilters
-                    return nf and nf[k] == true
-                end
-                local f = cfg.filters
-                return f and f[k] == true
-            end,
+            FilterItems, FilterGet,
             function(k, v, neg)
                 if k == PAB_ALL_BUFFS_KEY then
                     cfg.showAllBuffs = v
@@ -800,6 +801,7 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             for i = 1, #rest do items[#items + 1] = rest[i] end
             return items
         end
+        EllesmereUI.CompareCheckItems(rgn, "Extra Spells", ExtraItems, HasDirect)
         local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
             ExtraItems,
@@ -942,24 +944,25 @@ local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
                 if not next(cfg.negClassFilters) then cfg.negClassFilters = nil end
             end
         end
+        local function FilterGet(k, neg)
+            if k == PAB_ALL_DEBUFFS_KEY then return AllOn() end
+            if k == PAB_DEBUFF_HAS_DUR_KEY then return cfg.hasDuration == true end
+            if k == PAB_HIDE_EXH_KEY then return cfg.hideExhaustion == true end
+            if k == PAB_MATCH_ANY_KEY or k == PAB_MATCH_ALL_KEY then
+                return (k == PAB_MATCH_ALL_KEY) == MatchAll()
+            end
+            if neg then
+                local nf = cfg.negClassFilters
+                return nf and nf[k] == true
+            end
+            local f = cfg.classFilters
+            return f and f[k] == true
+        end
+        EllesmereUI.CompareCheckItems(rgn, "Filters", FilterItems, FilterGet)
         local warnClosed
         local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
-            FilterItems,
-            function(k, neg)
-                if k == PAB_ALL_DEBUFFS_KEY then return AllOn() end
-                if k == PAB_DEBUFF_HAS_DUR_KEY then return cfg.hasDuration == true end
-                if k == PAB_HIDE_EXH_KEY then return cfg.hideExhaustion == true end
-                if k == PAB_MATCH_ANY_KEY or k == PAB_MATCH_ALL_KEY then
-                    return (k == PAB_MATCH_ALL_KEY) == MatchAll()
-                end
-                if neg then
-                    local nf = cfg.negClassFilters
-                    return nf and nf[k] == true
-                end
-                local f = cfg.classFilters
-                return f and f[k] == true
-            end,
+            FilterItems, FilterGet,
             function(k, v, neg)
                 if k == PAB_ALL_DEBUFFS_KEY then
                     -- Stores the raw boolean directly (nil must mean "on",
