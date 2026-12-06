@@ -1503,6 +1503,8 @@ initFrame:SetScript("OnEvent", function(self)
               disabled=Off, disabledTooltip=REQ,
               values={ _placeholder="..." }, order={ "_placeholder" },
               getValue=function() return "_placeholder" end, setValue=function() end });  y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(row._rightRegion, "Where to Show", TSB_WHERE_ITEMS, TSBWhereGet)
         if not EllesmereUI._prebuilding then
             local rrgn = row._rightRegion
             if rrgn._control then rrgn._control:Hide() end

@@ -171,6 +171,32 @@ end
 --  Returns: ddBtn, refreshFn. refreshFn(true) also reads a dynamic items list
 --  again while the menu is closed, for a change made outside the menu.
 -------------------------------------------------------------------------------
+-- Compare Profiles: a checklist row's real state, one accessor per box (a dual
+-- row's hide lane its own), as the row region's Compare-only cfg (_cmpCfg; the
+-- placeholder _captureCfg stays Spec Overrides'). The caller runs it on the
+-- index pass's stand-in row too, so the frameless count matches the page.
+-- items may be a function (read now). Compare never writes: no setter.
+function EllesmereUI.CompareCheckItems(rgn, label, items, getFn)
+    if type(rgn) ~= "table" or type(getFn) ~= "function" then return end
+    if type(items) == "function" then
+        local ok, r = pcall(items); items = ok and r or nil
+    end
+    local accs = {}
+    for _, it in ipairs(type(items) == "table" and items or {}) do
+        local k = it.key
+        if k ~= nil and not (it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
+            local name = type(it.label) == "string" and it.label or tostring(k)
+            accs[#accs + 1] = { type = "toggle", text = name,
+                getValue = function() return getFn(k) and true or false end }
+            if it.dual then
+                accs[#accs + 1] = { type = "toggle", text = name .. " (Hide)",
+                    getValue = function() return getFn(k, true) and true or false end }
+            end
+        end
+    end
+    rawset(rgn, "_cmpCfg", #accs > 0 and { type = "multi", text = label, accessors = accs } or nil)
+end
+
 function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, getFn, setFn, onChanged, maxVisibleItems, searchable, closeButton, onMenuClosed, opts)
     -- Search prebuild on an absorber row: the dropdown indexes nothing, so none is built.
     local standIn = StandIn(parentFrame)

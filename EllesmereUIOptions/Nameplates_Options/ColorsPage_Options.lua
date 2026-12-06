@@ -1578,6 +1578,19 @@ local function BuildColorsPage(pageName, parent, yOffset)
 
     -- Replace the Show Threat On placeholder with a multi-select checkbox dropdown,
     -- in whichever half of chanRow was built from chanCfg.
+    local function ThreatOn(k)
+        if k == "health" then return ns.GetThreatColorHealth() end
+        if k == "border" then return ns.GetThreatColorBorder() end
+        if k == "name"   then return ns.GetThreatColorName() end
+        return false
+    end
+    do
+        -- Compare Profiles reads the boxes, frameless pass included.
+        local l = chanRow._leftRegion
+        local held = (rawget(l, "_cfg") == chanCfg or rawget(l, "_widgetCfg") == chanCfg) and l or chanRow._rightRegion
+        EllesmereUI.CompareCheckItems(held, "Show Threat On", { { key = "health", label = "Health Bar" },
+            { key = "border", label = "Border" }, { key = "name", label = "Name" } }, ThreatOn)
+    end
     if not EllesmereUI._prebuilding then
         local rgn = chanRow._rightRegion
         if chanRow._leftRegion._cfg == chanCfg then rgn = chanRow._leftRegion end
@@ -1602,12 +1615,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             chanItems,
-            function(k)
-                if k == "health" then return ns.GetThreatColorHealth() end
-                if k == "border" then return ns.GetThreatColorBorder() end
-                if k == "name"   then return ns.GetThreatColorName() end
-                return false
-            end,
+            ThreatOn,
             function(k, v)
                 if k == "health" then DB().threatColorHealth = v
                 elseif k == "border" then DB().threatColorBorder = v

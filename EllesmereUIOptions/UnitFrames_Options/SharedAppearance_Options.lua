@@ -982,6 +982,17 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
           getValue=function() return SGet("frameStrata") or db.profile.frameStrata or "MEDIUM" end,
           setValue=function(v) SSet("frameStrata", v) end });  y = y - h
 
+    local function TipShown(k)
+        if k == "unit" then return SVal("showUnitTooltip", true) end
+        if k == "auras" then return SVal("showAuraTooltips", true) end
+        if k == "bossauras" then
+            return UNIT_DB_MAP["boss"]().showAuraTooltips ~= false
+        end
+        return false
+    end
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(tipStrataRow._leftRegion, "Show Tooltip For", { { key = "unit", label = "Unit Frame" },
+        { key = "auras", label = "Main Frames Auras" }, { key = "bossauras", label = "Boss Frames Auras" } }, TipShown)
     -- Show Tooltip For checkbox-dropdown (left region)
     if not EllesmereUI._prebuilding then
         local rgn = tipStrataRow._leftRegion
@@ -998,14 +1009,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 210, rgn:GetFrameLevel() + 2,
             tipItems,
-            function(k)
-                if k == "unit" then return SVal("showUnitTooltip", true) end
-                if k == "auras" then return SVal("showAuraTooltips", true) end
-                if k == "bossauras" then
-                    return UNIT_DB_MAP["boss"]().showAuraTooltips ~= false
-                end
-                return false
-            end,
+            TipShown,
             function(k, v)
                 if k == "unit" then
                     for _, key in ipairs(ALL_UNITS) do

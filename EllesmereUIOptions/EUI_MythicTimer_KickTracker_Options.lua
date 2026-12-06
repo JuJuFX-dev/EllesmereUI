@@ -262,6 +262,8 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
           disabled=Off, disabledTooltip=REQ,
           values={ __placeholder="..." }, order={ "__placeholder" },
           getValue=function() return "__placeholder" end, setValue=function() end });  y = y - h
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(row._rightRegion, "Where to Show", WhereItems, WhereGet)
     if not EllesmereUI._prebuilding then
         local rgn = row._rightRegion
         if rgn._control then rgn._control:Hide() end

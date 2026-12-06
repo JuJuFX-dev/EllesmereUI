@@ -4449,14 +4449,17 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         do
             local rgn = chargeHashRow._rightRegion
             if rgn._control then rgn._control:Hide() end
+            local function SmoothOn(k)
+                local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
+                if not s or s[k] == nil then return SMOOTH_DEFAULT[k] end
+                return s[k] == true
+            end
+            -- Compare Profiles reads the boxes, frameless pass included.
+            EllesmereUI.CompareCheckItems(rgn, "Smooth Bars", SMOOTH_ITEMS, SmoothOn)
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 SMOOTH_ITEMS,
-                function(k)
-                    local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
-                    if not s or s[k] == nil then return SMOOTH_DEFAULT[k] end
-                    return s[k] == true
-                end,
+                SmoothOn,
                 function(k, v)
                     local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
                     if s then s[k] = v and true or false end
