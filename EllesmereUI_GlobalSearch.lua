@@ -1505,6 +1505,15 @@ function EllesmereUI.HasPageVariants(folder)
     local config = ns.modules and ns.modules[folder]
     return (config and config.getPrebuildVariants) and true or false
 end
+-- Runs fn in the read context of a page its module set only while building
+-- it (config.compareReadPage(page, fn), e.g. Raid Frames' party keys), so a
+-- page read after its hidden build, or cached off screen, reads its own keys.
+function EllesmereUI.ComparePageContext(folder, page, fn)
+    local config = ns.modules and ns.modules[folder]
+    local ctx = config and config.compareReadPage
+    if ctx then return ctx(page, fn) end
+    return fn()
+end
 
 -- CompareRebind(fn): a page builder that keeps a profile table in an upvalue
 -- for its getters passes fn, which points that upvalue at the current table
