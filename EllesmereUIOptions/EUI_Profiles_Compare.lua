@@ -70,6 +70,7 @@ local S = {
     peeking = false,
     onlyInA = false,     -- the selected entry of the shown page exists in A only
     peekBuild = nil,     -- the peek shows the page as built under B
+    peekBuilding = nil,  -- that build runs (EllesmereUI.CompareInA)
     onlyDiff = false,    -- Only differences: same rows hidden (kept for the session)
     filterPending = false, -- the next walk applies or lifts that filter
     rows = {},           -- folder -> page -> { n, labels[, variants] } (row counts)
@@ -467,6 +468,7 @@ UnderB = function(fn, ...)
         end
     end
     if npSet then pcall(npSet, npDB.profile) end
+    S.npSet, S.npDB = npSet, npDB
     -- Page builders that keep a profile table for their getters follow the
     -- swap the same way (EllesmereUI.CompareRebind), here and after it.
     local rebind = EllesmereUI.RunCompareRebinds
@@ -500,7 +502,7 @@ UnderB = function(fn, ...)
         for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
     end
     if savedFonts then EllesmereUIDB.fonts = savedFonts end
-    S.swapped = nil
+    S.swapped, S.npSet, S.npDB = nil, nil, nil
     -- Caches filled from B during the call are dropped (each rebuilds from A).
     if savedFields then
         if savedFonts and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
@@ -550,6 +552,28 @@ end
 local function Pack(ok, ...)
     if not ok then return nil end
     return { n = select("#", ...), ... }
+end
+
+-- Hold to Peek's build of a page (S.peekBuilding, inside the swap): fn runs
+-- with the real profiles for the one call (db.profile, Nameplates' alias and
+-- the kept tables of EllesmereUI.CompareRebind; root data stays on B), so a
+-- slot builder can keep what only A shows and the peek strikes it. Nil
+-- outside that build.  EllesmereUI.CompareInA(fn, ...) -> fn's results
+do
+    local function Point(toReal)
+        for db, real in pairs(S.swapped) do
+            db.profile = toReal and real or S.copies[db.folder]
+        end
+        if S.npSet then pcall(S.npSet, S.npDB.profile) end
+        if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
+    end
+    function EllesmereUI.CompareInA(fn, ...)
+        if not (S.peekBuilding and S.swapped) then return nil end
+        Point(true)
+        local r = Pack(pcall(fn, ...))
+        Point(false)
+        if r then return unpack(r, 1, r.n) end
+    end
 end
 
 local function ReadAccessor(acc)
@@ -1511,7 +1535,8 @@ local function Accessors(cfg)
 end
 
 -- Every accessor of each cfg, read in the current profile state; gated
--- accessors also read their gate (GatedOff).
+-- accessors also read their gate (GatedOff). acc.cmpShown() false: the
+-- setting shows nothing in this profile (a hidden text), read as unset.
 local function ReadCfgs(cfgs)
     local vals = {}
     for i = 1, #cfgs do
@@ -1519,7 +1544,9 @@ local function ReadCfgs(cfgs)
         local row = {}
         for j = 1, #accs do
             local acc = accs[j]
-            row[j] = ReadAccessor(acc)
+            local okS, shown = true, true
+            if acc.cmpShown then okS, shown = pcall(acc.cmpShown) end
+            row[j] = (okS and shown == false) and { n = 1 } or ReadAccessor(acc)
             if acc.cmpGate then
                 local ok, on = pcall(acc.cmpGate)
                 row.gate = row.gate or {}
@@ -2499,7 +2526,9 @@ StartPeek = function()
     S.peekBuild = true
     local ok, inB = UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), function()
         -- The build reports its own errors (RunPagePass); the re-read runs anyway.
+        S.peekBuilding = true
         pcall(EllesmereUI.RefreshPage, EllesmereUI, true)
+        S.peekBuilding = nil
         RefreshWidgetsQuietly()
     end)
     if inB == false then S.peekBuild = nil end

@@ -190,6 +190,9 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         undoAt = nil
     end
     local addFrame
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile has keeps its cell there (struck, EllesmereUI.CompareInA).
+    local CIA = EllesmereUI.CompareInA
     for i = 1, #slots do
         local s = slots[i]
         order[i], values[s.key], byKey[s.key] = s.key, s.position, s
@@ -209,7 +212,9 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         end
         -- Compare Profiles: a slot set to Remove shows nothing in that profile
         s.cfg.cmpGone = function(v) return v == "none" end
-        if s.cfg.getValue() ~= "none" then cells[#cells + 1] = s end
+        if s.cfg.getValue() ~= "none" or (CIA and (CIA(s.cfg.getValue) or "none") ~= "none") then
+            cells[#cells + 1] = s
+        end
         -- The content pick as one diff step on the slot's row (s.rgn, set by
         -- Finish); the dropdown's own step hands over to it. Add calls rawSet.
         local rawSet = s.cfg.setValue
@@ -225,6 +230,7 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         local s = byKey[key]
         return s and s.cfg.getValue() ~= "none"
     end
+    local function Kept(key) return Assigned(key) or (CIA and CIA(Assigned, key)) or false end
     local function Full()
         for i = 1, #slots do
             if not Assigned(slots[i].key) then return false end
@@ -308,7 +314,7 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
             local accs = {}
             for i = 1, #slots do
                 local s = slots[i]
-                if not Assigned(s.key) then
+                if not Kept(s.key) then
                     local get = s.cfg.getValue
                     accs[#accs + 1] = { type = "dropdown", text = s.position, values = textValues,
                         order = s.cfg.order,

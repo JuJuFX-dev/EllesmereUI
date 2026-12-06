@@ -303,10 +303,19 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
     end
 
     -- Shown texts in grid order (a shared position: in text order).
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile shows keeps its tile there, at its own position (struck,
+    -- EllesmereUI.CompareInA). Kept() is Shown() outside that build.
+    local CIA = EllesmereUI.CompareInA
+    local function Kept(t) return Shown(t) or (CIA and CIA(Shown, t)) or false end
     local shown = {}
     for i = 1, #TEXTS do
         local t = TEXTS[i]
-        if Shown(t) then shown[#shown + 1] = { text = t, i = i, pos = PosOf(t) } end
+        if Shown(t) then
+            shown[#shown + 1] = { text = t, i = i, pos = PosOf(t) }
+        elseif Kept(t) then
+            shown[#shown + 1] = { text = t, i = i, pos = CIA(PosOf, t) }
+        end
     end
     table.sort(shown, function(a, b)
         local pa, pb = POS_INDEX[a.pos] or 99, POS_INDEX[b.pos] or 99
@@ -324,7 +333,9 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         local cfg = { type = "dropdown", text = POS[cell.pos] or cell.pos, order = MODE_ORDER[t.kind],
             undoDeep = true, undoCogShallow = true, undoColorShallow = true,
             getValue = function() return ModeOf(t) end,
-            setValue = function(v) SetMode(t, v) end }
+            setValue = function(v) SetMode(t, v) end,
+            -- Compare Profiles: a text hidden in that profile shows nothing
+            cmpShown = function() return Shown(t) end }
         if t.kind == "pp" then
             cfg.tooltip = "Shows only on frames whose power bar shows."
         elseif t.kind == "name" and kit then
@@ -350,7 +361,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
     local nameShown = Shown(TEXTS[1])
     for i = 1, #TEXTS do
         local t = TEXTS[i]
-        local hidden = not Shown(t)
+        local hidden = not Kept(t)
         -- An attached level shows in the name tile while the name does; with the
         -- name hidden (the Top Name Bar may still use it) it can go on its own spot.
         if t.kind == "level" and ATTACH_VALUE[PosOf(t)] and nameShown then hidden = false end
@@ -401,7 +412,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
             local accs = {}
             for i = 1, #TEXTS do
                 local t = TEXTS[i]
-                if addText[t.id] or (t.kind == "custom" and not Shown(t)) then
+                if addText[t.id] or (t.kind == "custom" and not Kept(t)) then
                     accs[#accs + 1] = { type = "dropdown", text = t.label,
                         values = t.kind == "custom" and { custom = "Custom Text" } or MODE_VALUES[t.kind],
                         order = MODE_ORDER[t.kind],

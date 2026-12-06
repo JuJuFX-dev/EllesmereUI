@@ -635,11 +635,14 @@ local function BuildXPBarPage(pageName, parent, yOffset)
 
     -- The texts that show something, in position order; a position's second
     -- and third are numbered.
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile shows keeps its entry there (struck, EllesmereUI.CompareInA).
+    local CIA = EllesmereUI.CompareInA
     local entries = {}
     for _, p in ipairs(POSITIONS) do
         local rank = 0
         for i = 1, TEXTS_PER_POS do
-            if Shows(p.stem, i) then
+            if Shows(p.stem, i) or (CIA and CIA(Shows, p.stem, i)) then
                 rank = rank + 1
                 entries[#entries + 1] = { pos = p, i = i, rank = rank }
             end
