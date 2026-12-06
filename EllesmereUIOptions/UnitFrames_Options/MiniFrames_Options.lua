@@ -2924,19 +2924,20 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                 })
             end
             -- Right slot: Boss Buff Filter (two-lane checkbox dropdown).
+            local function BossBuffGet(k, neg)
+                if neg then
+                    local m = db.profile.boss.buffNegClasses
+                    local sk = BOSS_BUFF_NEG_SKEYS[k]
+                    return m ~= nil and sk ~= nil and m[sk] == true
+                end
+                return db.profile.boss[BUFF_FILTER_KEYS[k]] or false
+            end
+            EllesmereUI.CompareCheckItems(filterRow._rightRegion, "Boss Buff Filter", buffFilterItems, BossBuffGet)
             if not EllesmereUI._prebuilding then
                 local rgn = filterRow._rightRegion
                 if rgn._control then rgn._control:Hide() end
                 local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                    rgn, 210, rgn:GetFrameLevel() + 2, buffFilterItems,
-                    function(k, neg)
-                        if neg then
-                            local m = db.profile.boss.buffNegClasses
-                            local sk = BOSS_BUFF_NEG_SKEYS[k]
-                            return m ~= nil and sk ~= nil and m[sk] == true
-                        end
-                        return db.profile.boss[BUFF_FILTER_KEYS[k]] or false
-                    end,
+                    rgn, 210, rgn:GetFrameLevel() + 2, buffFilterItems, BossBuffGet,
                     function(k, v, neg)
                         local bt = db.profile.boss
                         local sk = BOSS_BUFF_NEG_SKEYS[k]

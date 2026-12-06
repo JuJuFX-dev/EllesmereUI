@@ -704,12 +704,14 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return APGet("texture", "none") end,
               setValue=function(v) APSet("texture", v) end });  y = y - h
 
+        local function VisGet(key) return APGet(key, true) == true end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EUI.CompareCheckItems(visRow._leftRegion, VIS_LABEL, VIS_ITEMS, VisGet)
         if not EUI._prebuilding then
             local rgn = visRow._leftRegion
             if rgn._control then rgn._control:Hide() end
             local visDD, visDDRefresh = EUI.BuildVisOptsCBDropdown(
-                rgn, 210, rgn:GetFrameLevel() + 2, VIS_ITEMS,
-                function(key) return APGet(key, true) == true end,
+                rgn, 210, rgn:GetFrameLevel() + 2, VIS_ITEMS, VisGet,
                 function(key, v) APSet(key, v and true or false) end,
                 nil, nil, nil, nil, nil, { undo = true, disabled = APOff, disabledTooltip = APOffTip })
             EUI.PanelPP.Point(visDD, "RIGHT", rgn, "RIGHT", -20, 0)

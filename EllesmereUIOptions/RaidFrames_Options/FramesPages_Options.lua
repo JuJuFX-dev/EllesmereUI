@@ -998,22 +998,23 @@ local function BuildMainPage(pageName, parent, yOffset)
                 autoResizeSlot);  y = y - h
         end
         -- Overlay the checkbox dropdown onto the right region, mirroring the "Hover Borders" conversion pattern.
+        local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
+        local arItems = {
+            { key = "indicators",   label = "Indicators & Auras" },
+            { key = "trackedBuffs", label = "Tracked Buffs" },
+        }
+        local function ARGet(k)
+            -- Tracked Buffs defaults on, Indicators & Auras off.
+            if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
+            return SVal(arKeyMap[k], false)
+        end
+        EllesmereUI.CompareCheckItems(autoResizeRow._rightRegion, "Auto Resize Icons", arItems, ARGet)
         if not EllesmereUI._prebuilding then
             local rightRgn = autoResizeRow._rightRegion
             if rightRgn._control then rightRgn._control:Hide() end
-            local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
-            local arItems = {
-                { key = "indicators",   label = "Indicators & Auras" },
-                { key = "trackedBuffs", label = "Tracked Buffs" },
-            }
             local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
-                arItems,
-                function(k)
-                    -- Tracked Buffs defaults on, Indicators & Auras off.
-                    if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
-                    return SVal(arKeyMap[k], false)
-                end,
+                arItems, ARGet,
                 function(k, v) SSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
@@ -2094,22 +2095,23 @@ local function BuildPartyPage(pageName, parent, yOffset)
               end,
               disabled=PartyCompactBlocked, disabledTooltip=PARTY_COMPACT_TIP },
         } })
+        local arKeyMap = { indicators = "partyAutoResizeIndicators", trackedBuffs = "partyAutoResizeTrackedBuffs" }
+        local arItems = {
+            { key = "indicators",   label = "Indicators & Auras" },
+            { key = "trackedBuffs", label = "Tracked Buffs" },
+        }
+        local function ARGet(k)
+            -- Tracked Buffs defaults on, Indicators & Auras off.
+            if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
+            return SVal(arKeyMap[k], false)
+        end
+        EllesmereUI.CompareCheckItems(partyAutoResizeRow._leftRegion, "Auto Resize Icons", arItems, ARGet)
         if not EllesmereUI._prebuilding then
             local leftRgn = partyAutoResizeRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
-            local arKeyMap = { indicators = "partyAutoResizeIndicators", trackedBuffs = "partyAutoResizeTrackedBuffs" }
-            local arItems = {
-                { key = "indicators",   label = "Indicators & Auras" },
-                { key = "trackedBuffs", label = "Tracked Buffs" },
-            }
             local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
                 leftRgn, 170, leftRgn:GetFrameLevel() + 2,
-                arItems,
-                function(k)
-                    -- Tracked Buffs defaults on, Indicators & Auras off.
-                    if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
-                    return SVal(arKeyMap[k], false)
-                end,
+                arItems, ARGet,
                 function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
