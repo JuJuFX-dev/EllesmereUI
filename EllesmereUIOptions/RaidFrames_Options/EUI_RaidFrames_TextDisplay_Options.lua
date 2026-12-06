@@ -334,8 +334,10 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
             undoDeep = true, undoCogShallow = true, undoColorShallow = true,
             getValue = function() return ModeOf(t) end,
             setValue = function(v) SetMode(t, v) end,
-            -- Compare Profiles: a text hidden in that profile shows nothing
-            cmpShown = function() return Shown(t) end }
+            -- Compare Profiles: a text hidden in that profile shows nothing;
+            -- the mode is the tile's content (Hold to Peek strikes the tile)
+            cmpShown = function() return Shown(t) end,
+            cmpGone = function(v) return v == "none" end }
         if t.kind == "pp" then
             cfg.tooltip = "Shows only on frames whose power bar shows."
         elseif t.kind == "name" and kit then
