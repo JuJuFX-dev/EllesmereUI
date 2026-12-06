@@ -971,7 +971,7 @@ initFrame:SetScript("OnEvent", function(self)
     function ns._UpdatePvModeChrome()
         if not next(pvModeCtrls) then return end
         local text
-        if (db.profile.previewMode or "overlay") == "real" then
+        if ns._RFPvMode() == "real" then
             -- Editing-as session: preview shows THAT session's values (effective overlay off there by design), so name it.
             local sessName = EllesmereUI.SpecOverrides_EditSessionName()
             if sessName then
@@ -995,9 +995,19 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
+    -- The mode that drives the live preview: Hold to Peek's build (Compare
+    -- Profiles) reads the active profile's, so the preview keeps its mode.
+    do
+        local function Get() return db.profile.previewMode or "overlay" end
+        function ns._RFPvMode()
+            local CIA = EllesmereUI.CompareInA
+            return (CIA and CIA(Get)) or Get()
+        end
+    end
+
     -- True when preview is disabled; eyeball toggles gray out.
     local function IsPreviewOff()
-        return (db.profile.previewMode or "overlay") == "none"
+        return ns._RFPvMode() == "none"
     end
 
     -- Builds the "Preview Mode" row at the top of a page; returns the new y.
@@ -1095,7 +1105,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         if ns._UpdatePvModeChrome then ns._UpdatePvModeChrome() end
 
-        ns._previewMode = db.profile.previewMode or "overlay"
+        ns._previewMode = ns._RFPvMode()
         return y
     end
 
@@ -1171,7 +1181,7 @@ initFrame:SetScript("OnEvent", function(self)
         if ns.HidePreview then ns.HidePreview() end
         local activePage = EllesmereUI:GetActivePage()
         if activePage == PAGE_MAIN then
-            local mode = db.profile.previewMode or "overlay"
+            local mode = ns._RFPvMode()
             if mode ~= "none" and ns.ShowPreview then
                 C_Timer.After(0, function() if ns.ShowPreview then ns.ShowPreview() end end)
             end
@@ -1798,7 +1808,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Drop the BM / DM / CC roots when switching away.
             DropManagerRoots(pageName)
             if pageName == PAGE_MAIN then
-                local mode = db.profile.previewMode or "overlay"
+                local mode = ns._RFPvMode()
                 -- Skip-restore keeps real party frames hidden under the preview so they don't flash on return to the party tab; restore only for "none", where real frames are meant to be visible.
                 if ns.HidePartyPreview then ns.HidePartyPreview(mode ~= "none") end
                 if mode ~= "none" and ns.ShowPreview then
@@ -1807,7 +1817,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ns.HidePreview()
                 end
             elseif pageName == PAGE_PARTY then
-                local mode = db.profile.previewMode or "overlay"
+                local mode = ns._RFPvMode()
                 -- Skip-restore avoids a one-frame flash of the real frames before the deferred ShowPartyPreview.
                 if ns.HidePreview then ns.HidePreview(mode ~= "none") end
                 if mode ~= "none" and ns.ShowPartyPreview then
