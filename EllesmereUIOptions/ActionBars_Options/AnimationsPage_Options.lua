@@ -350,6 +350,8 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         local y = yOffset
         local _, h, row
         local p = EAB.db.profile
+        -- Compare Profiles: the getters below read the other profile while it shows.
+        EllesmereUI.CompareRebind(function() p = EAB.db.profile end)
 
         -- No content header for animations page (global settings, no bar selector)
         EllesmereUI:ClearContentHeader()

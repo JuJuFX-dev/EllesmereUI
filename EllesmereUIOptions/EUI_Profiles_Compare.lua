@@ -467,6 +467,10 @@ UnderB = function(fn, ...)
         end
     end
     if npSet then pcall(npSet, npDB.profile) end
+    -- Page builders that keep a profile table for their getters follow the
+    -- swap the same way (EllesmereUI.CompareRebind), here and after it.
+    local rebind = EllesmereUI.RunCompareRebinds
+    if rebind then rebind() end
     -- Profile-root data: the same rule, put back before UnderB returns.
     local r, aRoot = S.root, S.aRoot
     local savedFields, savedFonts
@@ -491,6 +495,7 @@ UnderB = function(fn, ...)
     EllesmereUI._cdmCompareSpecProfiles = nil
     for db, real in pairs(saved) do db.profile = real end
     if npSet then pcall(npSet, npDB.profile) end
+    if rebind then rebind() end
     if savedFields then
         for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
     end
@@ -531,6 +536,8 @@ local function UnderBKey(folder, page, fn)
         if inB and vb.identity and vb.identity(key) ~= idA then inB = false end
         if not inB then return end
         vb.setter(key)
+        -- a builder's kept table may hang off the selection
+        if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
         fn()
     end)
     if v.restore then pcall(v.restore) else pcall(v.setter, key) end

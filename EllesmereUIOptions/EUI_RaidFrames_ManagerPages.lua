@@ -698,6 +698,8 @@ local function BuildBaseDetailDM(frame, fontPath)
     local p = DmProfile()
     local dm = DmTable()
     if not (W and p and dm) then return 0 end
+    -- Compare Profiles: the getters below read the other profile while it shows.
+    EllesmereUI.CompareRebind(function() p = DmProfile() or p; dm = DmTable() or dm end)
     frame._showRowDivider = true
     local sy, hh = 0, 0
     -- A local _: the global _ would hold the last row, and through it the page.
@@ -1160,6 +1162,14 @@ end
 local function BuildTileDetail(frame, fontPath, t)
     local W = EllesmereUI.Widgets
     if not W then return 0 end
+    -- Compare Profiles: the same tile (by id) in the profile that shows.
+    local tileId = t.id
+    EllesmereUI.CompareRebind(function()
+        local list = ns.DM_BucketTiles and ns.DM_BucketTiles(dmSpecSel)
+        for i = 1, #(list or {}) do
+            if list[i].id == tileId then t = list[i]; return end
+        end
+    end)
     frame._showRowDivider = true
     local sy, hh = 0, 0
     -- A local _: the global _ would hold the last row, and through it the page.
@@ -1173,6 +1183,7 @@ local function BuildTileDetail(frame, fontPath, t)
         -- (nil = inherit; getters show the effective value).
         local p = DmProfile() or {}
         local dm = DmTable() or {}
+        EllesmereUI.CompareRebind(function() p = DmProfile() or p; dm = DmTable() or dm end)
         local function TEff(key, baseKey, default)
             local v = t[key]
             if key == "borderSizePx" and v == nil and (t.borderSize ~= nil or t.borderTexture ~= nil) then return false end
@@ -2217,6 +2228,8 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
 
     local p = DmProfile()
     if not p then EllesmereUI._EndRootRender("rf.dm"); return 0 end
+    -- Compare Profiles: the getters below read the other profile while it shows.
+    EllesmereUI.CompareRebind(function() p = DmProfile() or p end)
 
     -- No header bar (matches the redesigned Buff Manager page): content
     -- starts at the top of the viewport.

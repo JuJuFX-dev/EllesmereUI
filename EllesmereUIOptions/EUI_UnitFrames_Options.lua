@@ -613,6 +613,7 @@ end
 -- border's own color, startKeys the keys of own it changes.
 function ns.UFO_FrameBorderGradientSwatch(rgn, unitKey, own, getBorder, readOnly, onChange, setStart, startKeys)
     local db = ns._UFO_OptEnv.db
+    ns.UFO_RebindUnit(own, function(t) own = t end)
     local dress = PoolGen(rgn)
     local function Gradient()
         return ns.UF_BorderGradientSettings(getBorder(), unitKey)
@@ -760,6 +761,7 @@ end
 -- onChange repaints. Returns the height built. On ns: the page builders sit at
 -- their upvalue caps.
 function ns.UF_BossFrameBorderRows(W, parent, y, B, onChange)
+    ns.UFO_RebindUnit(B, function(t) B = t end)
     local BS = EllesmereUI.BlizzStyle
     local y0 = y
     local function Inheriting() return B.borderCustom ~= true end

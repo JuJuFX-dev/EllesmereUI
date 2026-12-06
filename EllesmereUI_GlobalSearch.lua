@@ -1506,6 +1506,28 @@ function EllesmereUI.HasPageVariants(folder)
     return (config and config.getPrebuildVariants) and true or false
 end
 
+-- CompareRebind(fn): a page builder that keeps a profile table in an upvalue
+-- for its getters passes fn, which points that upvalue at the current table
+-- again; Compare runs every fn while db.profile shows the other profile and
+-- once more after it is back (same shape as Nameplates' profileSetters). Live
+-- builds keep fn in the widget refresh list, so it is cached with the page;
+-- a pass build hands it to its job; the search index pass keeps none.
+local Rebinds = { live = setmetatable({}, { __mode = "k" }) }
+function EllesmereUI.CompareRebind(fn)
+    if EllesmereUI._prebuilding then
+        local sink = Rebinds.sink
+        if sink then sink[#sink + 1] = fn end
+        return
+    end
+    Rebinds.live[fn] = true
+    EllesmereUI.RegisterWidgetRefresh(function() pcall(fn) end)
+end
+function EllesmereUI.RunCompareRebinds()
+    local sink = Rebinds.sink
+    if sink then for i = 1, #sink do pcall(sink[i]) end end
+    for fn in pairs(Rebinds.live) do pcall(fn) end
+end
+
 function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
     local jobs = {}
     -- A variant job moves the selector only for its own synchronous build:
@@ -1580,7 +1602,9 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
         -- Pages read this flag to build what the index pass leaves out
         -- (Action Bars' Bar Display) and to keep their live state.
         EllesmereUI._comparePrebuild = true
+        Rebinds.sink = {}
         PrebuildJob(job)
+        Rebinds.sink = nil
         EllesmereUI._comparePrebuild = nil
         -- The player's selection back: restore() where the module stores it
         -- in the profile (the stored value, nil included), else the setter.

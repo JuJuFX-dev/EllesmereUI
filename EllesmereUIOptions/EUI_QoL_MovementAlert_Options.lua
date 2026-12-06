@@ -347,6 +347,8 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
     local EG = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
     local ma = MA()
     if not ma then return 0 end
+    -- Compare Profiles: the getters below read the other profile while it shows.
+    EllesmereUI.CompareRebind(function() ma = MA() or ma end)
     local y = yOffset
     local _, h, hdr
 

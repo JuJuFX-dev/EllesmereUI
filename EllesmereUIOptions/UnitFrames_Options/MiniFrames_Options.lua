@@ -42,7 +42,25 @@ local MINI_ENABLE_LABELS = {
 ---------------------------------------------------------------------------
 --  Shared mini frame settings builder
 ---------------------------------------------------------------------------
+-- Compare Profiles: a unit's settings table that a builder keeps for its
+-- getters follows the profile that shows (EllesmereUI.CompareRebind), found
+-- again under the key db.profile holds it under at build time.
+function ns.UFO_RebindUnit(t, set)
+    local db = ns._UFO_OptEnv and ns._UFO_OptEnv.db
+    if not (db and type(t) == "table" and type(db.profile) == "table") then return end
+    local key
+    for k, v in pairs(db.profile) do
+        if v == t then key = k; break end
+    end
+    if key == nil then return end
+    EllesmereUI.CompareRebind(function()
+        local x = db.profile[key]
+        if type(x) == "table" then set(x) end
+    end)
+end
+
 local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enableRow, afterSizeRow, opts)
+    ns.UFO_RebindUnit(settingsTable, function(t) settingsTable = t end)
     local env = ns._UFO_OptEnv
     local AddDarkModeBlock, BuildBarTexDropdown, BuildInactiveNotice, PP = env.AddDarkModeBlock, env.BuildBarTexDropdown, env.BuildInactiveNotice, env.PP
     local RegisterWidgetRefresh, ReloadAndUpdate, db, healthTextOrder = env.RegisterWidgetRefresh, env.ReloadAndUpdate, env.db, env.healthTextOrder
@@ -1468,6 +1486,7 @@ end
 -- settings.portraitSide between "left" and "right" live; withArtStyle
 -- (Target of Target / Focus Target) adds the 2D / Class art choice.
 local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
+    ns.UFO_RebindUnit(settingsTable, function(t) settingsTable = t end)
     local env = ns._UFO_OptEnv
     local ReloadAndUpdate, UpdatePreview, classThemeSubOrder, classThemeSubValues = env.ReloadAndUpdate, env.UpdatePreview, env.classThemeSubOrder, env.classThemeSubValues
     local _, portraitShow
@@ -1680,6 +1699,7 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
     local AttachFrameSourceCog, BuildApplyAllRow, MINI_GROUP_ORDER, PromptReloadIfUnspawned = env.AttachFrameSourceCog, env.BuildApplyAllRow, env.MINI_GROUP_ORDER, env.PromptReloadIfUnspawned
     local ReloadAndUpdate, abs, db = env.ReloadAndUpdate, env.abs, env.db
     settingsTable = settingsTable or db.profile.targettarget
+    ns.UFO_RebindUnit(settingsTable, function(t) settingsTable = t end)
     unitKey = unitKey or "targettarget"
     local enableText = (unitKey == "focustarget") and "Enable Focus Target" or "Enable Target of Target"
     local _, h
@@ -1804,6 +1824,7 @@ function ns.UFO_BuildPetOptions(W, parent, y)
     if EllesmereUI.IS_FOREVER == true then
         petPower = ns.UF_PetHasPower and not EllesmereUI.BlizzStyle.Get("unitframes")
         local P = db.profile.pet
+        ns.UFO_RebindUnit(P, function(t) P = t end)
         local function happyOff() return P.happinessEnabled == false end
         -- The live icon repaints itself; the preview mirrors it.
         local function happyApply() ns.UF_ApplyPetHappiness(); UpdatePreview() end
@@ -1952,6 +1973,7 @@ function ns.UFO_BuildPetOptions(W, parent, y)
     -- built at login, so turning it on asks for a reload. Move it in Unlock Mode.
     if ns.GetUnitFrameSource("pet") == "eui" then
         local P = db.profile.pet
+        ns.UFO_RebindUnit(P, function(t) P = t end)
         local function castOff() return P.showCastbar ~= true end
         _, h = W:SectionHeader(parent, "CAST BAR", y);  y = y - h
         _, h = W:DualRow(parent, y,
@@ -2778,6 +2800,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
             -- of this section to keep border settings consistently last.
             local function AddBossAuraBorderSettings()
                 local B = db.profile.boss
+                ns.UFO_RebindUnit(B, function(t) B = t end)
                 local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
                 local borderRow
                 borderRow, hh = Ww:DualRow(pp, yy,
@@ -3101,6 +3124,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
     -- runtime + preview so both live-update. "Show Cast Bar" off (showCastbar=false) hides it entirely (runtime disables Castbar; preview zero-heights it).
     local function bossCastBar(Ww, pp, yy)
         local B = db.profile.boss
+        ns.UFO_RebindUnit(B, function(t) B = t end)
         local hh
 
         -- The Show Cast Bar toggle gates the rest of the section. AddCastBlock

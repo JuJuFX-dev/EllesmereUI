@@ -483,7 +483,18 @@ end
 -- "Selected" plus the "Custom Spell ID" action -- no "Presets" group, there is
 -- nothing to browse. Used by BOTH the default Buffs bar and every custom buff bar
 -- (unified onto one model).
+-- Compare Profiles: the bar a detail pane shows, looked up again in the profile
+-- that shows (EllesmereUI.CompareRebind). resolve is set while a pane builds;
+-- each field builder below points its own cfg parameter at the result.
+local CmpBar = {}
+function CmpBar.Rebind(set)
+    local resolve = CmpBar.resolve
+    if not resolve then return end
+    EllesmereUI.CompareRebind(function() local c = resolve(); if c then set(c) end end)
+end
+
 local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefault)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -836,6 +847,7 @@ end
 -- class and persist across mode flips. Used by BOTH the default Debuffs bar and
 -- every custom debuff bar.
 local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -1035,6 +1047,7 @@ end
 -- here (Sort Method's option set is now shared between buffs/debuffs, see
 -- SORT_METHOD_VALUES' doc comment) but kept for callers/future per-polarity fields.
 local function BuildCoreFields(frame, fontPath, sy, cfg, apply, isBuff)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -1215,6 +1228,7 @@ local function BuildCoreFields(frame, fontPath, sy, cfg, apply, isBuff)
 end
 
 local function FontOutlineField(cfg, apply)
+    CmpBar.Rebind(function(c) cfg = c end)
     return {
         type = "dropdown", text = "Font Outline",
         values = FONT_OUTLINE_VALUES, order = FONT_OUTLINE_ORDER,
@@ -1228,6 +1242,7 @@ end
 -- Spacing (+row-spacing cog); Icon Shape | Icon Zoom; remaining toggles are
 -- packed by polarity without placeholder slots.
 local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -1776,6 +1791,7 @@ end
 -- Default Buffs and Debuffs bars only. The shared Visibility row picks when the bar
 -- is shown; outside those conditions it dims to Hidden Opacity (0 = fully hidden).
 local function BuildVisibilityFields(frame, fontPath, sy, cfg)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     -- Neither row changes how the bar is drawn: only the visibility pass runs.
     local function apply()
@@ -1812,6 +1828,7 @@ local DISPEL_ICON_POS_VALUES = {
 local DISPEL_ICON_POS_ORDER = { "none", "topleft", "top", "topright", "left", "center", "right", "bottomleft", "bottom", "bottomright" }
 
 local function BuildDispelColorFields(frame, fontPath, sy, cfg, apply)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -2174,6 +2191,11 @@ local function BuildDefaultBarDetail(frame, fontPath, isBuff)
     -- reachable without them.
     if ns.PAB_EnsureBarEnable then ns.PAB_EnsureBarEnable(s) end
     local cfg = isBuff and ns.PAB_DefaultBuffsCfg(s) or ns.PAB_DefaultDebuffsCfg(s)
+    CmpBar.resolve = function()
+        local s2 = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
+        return s2 and (isBuff and ns.PAB_DefaultBuffsCfg(s2) or ns.PAB_DefaultDebuffsCfg(s2))
+    end
+    CmpBar.Rebind(function(c) cfg = c; s = ns.db.profile.playerAuraBars end)
 
     local function ApplyBar()
         if ns.PAB_Restyle then ns.PAB_Restyle() end
@@ -2202,6 +2224,7 @@ local function BuildDefaultBarDetail(frame, fontPath, isBuff)
         sy = BuildDispelColorFields(body, fontPath, sy, cfg, ApplyBar)
         sy = BuildFxEffects(body, sy, cfg, ApplyBar)
     end
+    CmpBar.resolve = nil
     FinalizeCompensatedBody(body, sy)
 end
 -- Sidebar tile: the shared manager tile at this page's 58px height, with a
@@ -2287,6 +2310,9 @@ local function BuildBuffBarDetail(frame, fontPath, bar)
     local sPAB = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
     if sPAB and ns.PAB_EnsureBarEnable then ns.PAB_EnsureBarEnable(sPAB) end
     local function ApplyBar() Apply(true, bar.id) end
+    local barId = bar.id
+    CmpBar.resolve = function() return ns.PAB_GetCustomBuffBar and ns.PAB_GetCustomBuffBar(barId) end
+    CmpBar.Rebind(function(c) bar = c end)
 
     local scrollTop = 0
     if ns.PAB_BuildPreviewBox then
@@ -2298,6 +2324,7 @@ local function BuildBuffBarDetail(frame, fontPath, bar)
     by = BuildAssignedBuffsFields(body, fontPath, by, bar, ApplyBar)
     by = BuildCoreFields(body, fontPath, by, bar, ApplyBar, true)
     by = BuildDisplayFields(body, fontPath, by, bar, ApplyBar, true)
+    CmpBar.resolve = nil
     FinalizeCompensatedBody(body, by)
 end
 
@@ -2314,6 +2341,9 @@ local function BuildDebuffBarDetail(frame, fontPath, bar)
     local sPAB = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
     if sPAB and ns.PAB_EnsureBarEnable then ns.PAB_EnsureBarEnable(sPAB) end
     local function ApplyBar() Apply(false, bar.id) end
+    local barId = bar.id
+    CmpBar.resolve = function() return ns.PAB_GetCustomDebuffBar and ns.PAB_GetCustomDebuffBar(barId) end
+    CmpBar.Rebind(function(c) bar = c end)
 
     local scrollTop = 0
     if ns.PAB_BuildPreviewBox then
@@ -2327,6 +2357,7 @@ local function BuildDebuffBarDetail(frame, fontPath, bar)
     by = BuildDisplayFields(body, fontPath, by, bar, ApplyBar, false)
     by = BuildDispelColorFields(body, fontPath, by, bar, ApplyBar)
     by = BuildFxEffects(body, by, bar, ApplyBar)
+    CmpBar.resolve = nil
     FinalizeCompensatedBody(body, by)
 end
 
