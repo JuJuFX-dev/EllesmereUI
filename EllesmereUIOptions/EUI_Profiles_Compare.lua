@@ -3637,3 +3637,13 @@ EllesmereUI.NewInternals(ns, "_profileCompare", {
     End = function() if S.active then End() end end,
     SpellsBar = function(barKey) return Spells.Bar(barKey) end,
 })
+
+-- DEV ONLY: drop before PR. Internals for the in-game self check (the
+-- local EllesmereUICompareCheck addon, .claude/tools/cmpcheck).
+EllesmereUI._compareDev = {
+    S = S, UnderB = UnderB, ReadCfgs = ReadCfgs, RowDiffs = RowDiffs, RowTitle = RowTitle,
+    CountRows = CountRows, CollectCfgs = CollectCfgs, CollectSlots = CollectSlots,
+    IsExcludedPage = IsExcludedPage, EXCLUDED = EXCLUDED, ROOT_MODULES = ROOT_MODULES,
+    SpellsCount = function(...) return Spells.Count(...) end,
+    StartPeek = function() StartPeek() end, StopPeek = function() StopPeek() end,
+}
