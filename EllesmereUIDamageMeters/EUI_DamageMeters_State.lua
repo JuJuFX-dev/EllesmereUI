@@ -368,6 +368,30 @@ ns.RegisterDMUnlock = function()
         for i = 1, #_windows do EUI.MatchPadChanged("EDM_Win" .. i) end
     end
 end
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the meter windows of the
+-- profile in use as plain geometry in UIParent units, read only (no window
+-- slot is created), so a window of the other profile gets a ghost where it
+-- has no mover. A window at its default spot has no point (no ghost).
+EUI._compareUnlockElements = EUI._compareUnlockElements or {}
+EUI._compareUnlockElements.EllesmereUIDamageMeters = function()
+    local cfg = DB()
+    local wins = cfg.windows or {}
+    local out = {}
+    for i = 1, math.max(1, cfg.windowCount or 1) do
+        local wdb = wins[i] or {}
+        local pos = wdb.position
+        local e = { key = "EDM_Win" .. i, label = EUI.Lf("Damage Meter %1$d", i),
+            w = wdb.width or 375, h = wdb.height or 150, x = 0, y = 0 }
+        if pos and pos.point then
+            e.point, e.relPoint, e.x, e.y = pos.point, pos.relPoint or pos.point, pos.x or 0, pos.y or 0
+        elseif pos and pos.x and pos.y then
+            e.point, e.relPoint, e.x, e.y = "TOPLEFT", "BOTTOMLEFT", pos.x, pos.y
+        end
+        out[#out + 1] = e
+    end
+    return out
+end
 local _combatEndTime = 0       -- GetTime() at combat end; control-flow sentinel (ticker teardown / freeze-once)
 local _needsFinalRefresh = false
 local _curViewFrozenDur = 0    -- final Current-session duration, pinned when combat ends

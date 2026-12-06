@@ -371,4 +371,23 @@ function ns.RegisterTBBUnlockElements()
 end
 _G._ECME_RegisterTBBUnlock = ns.RegisterTBBUnlockElements
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the active spec's tracking
+-- bars of the profile in use as plain geometry (UIParent units), read only,
+-- so a bar of the other profile gets a ghost where it has no mover. A bar
+-- at its default spot has no point (no ghost).
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.TrackingBars = function()
+    local tbb = ns.GetTrackedBuffBars()
+    local pos = ns.GetTBBPositions()
+    local out = {}
+    for i, cfg in ipairs((tbb and tbb.bars) or {}) do
+        local p = pos[tostring(i)]
+        out[#out + 1] = { key = "TBB_" .. i,
+            label = EllesmereUI.Lf("Tracking Bar: %s", ns.TBBCustomName(cfg) or cfg.name or EllesmereUI.Lf("Bar %d", i)),
+            w = cfg.width or 270, h = cfg.height or 24,
+            point = p and p.point, relPoint = p and (p.relPoint or p.point), x = p and p.x or 0, y = p and p.y or 0 }
+    end
+    return out
+end
+
 I.broken = false

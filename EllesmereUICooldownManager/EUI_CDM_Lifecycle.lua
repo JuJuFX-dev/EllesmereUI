@@ -788,5 +788,36 @@ function ECME:CDMFinishSetup()
     ns._pendingApplyOnReanchor = true
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the bars of the profile in
+-- use that would get a mover, as plain geometry in UIParent units, read only,
+-- so a bar of the other profile gets a ghost where it has no mover. The size
+-- is estimated from icon size, spacing, rows and the bar's tracked spells.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUICooldownManager = function()
+    local p = ECME.db and ECME.db.profile
+    local positions = (p and p.cdmBarPositions) or {}
+    local out = {}
+    for _, bd in ipairs((p and p.cdmBars and p.cdmBars.bars) or {}) do
+        local at = bd.anchorTo
+        if bd.enabled and not bd.isGhostBar and bd.key ~= FOCUSKICK_BAR_KEY
+            and at ~= "partyframe" and at ~= "playerframe" and at ~= "mouse" then
+            local sd = ns.GetBarSpellData and ns.GetBarSpellData(bd.key)
+            local n = math.max((sd and sd.assignedSpells and #sd.assignedSpells) or 0, bd.minSizeIcons or 1, 1)
+            local rows = math.max(1, math.min(bd.numRows or 1, n))
+            local perRow = math.ceil(n / rows)
+            local icon, gap = bd.iconSize or 36, bd.spacing or 2
+            local g = bd.growDirection or "CENTER"
+            local horiz = g == "RIGHT" or g == "LEFT" or (g == "CENTER" and not bd.verticalOrientation)
+            local along, across = perRow * icon + (perRow - 1) * gap, rows * icon + (rows - 1) * gap
+            local pos = positions[bd.key]
+            out[#out + 1] = { key = "CDM_" .. bd.key, label = "CDM: " .. tostring(bd.name),
+                w = horiz and along or across, h = horiz and across or along,
+                point = pos and pos.point ~= "" and pos.point or nil, relPoint = pos and (pos.relPoint or pos.point),
+                x = pos and pos.x or 0, y = pos and pos.y or 0 }
+        end
+    end
+    return out
+end
+
 I.RequestUpdate = RequestUpdate
 I.broken = false
