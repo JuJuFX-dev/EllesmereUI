@@ -887,10 +887,12 @@ local function HalfCfg(cfg)
     return nil
 end
 
+-- Every region is handed over, a cfg-less one too: a builder may give it a
+-- Compare-only cfg (_cmpCfg) after the row returns (a text slot's "+ Add").
 local function SinkRegion(rgn, cc, noCapture)
     rawset(rgn, "_noCapture", noCapture and true or false)
     rawset(rgn, "_captureCfg", cc or false)
-    if cc then _rowSink(rgn) end
+    _rowSink(rgn)
 end
 
 -- AddCaptureAccessor's rules (EllesmereUI_Widgets_Rows.lua) on a stand-in
@@ -1517,11 +1519,13 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
             sink = function(rgn)
                 if not seen[rgn] then seen[rgn] = true; regions[#regions + 1] = rgn end
             end,
-            -- Each region's cfg as the build left it (extras joined after the row).
+            -- Each region's cfg as the build left it (extras joined after the row);
+            -- a Compare-only cfg first, as on the live page. rawget: absorbers
+            -- answer every other key.
             onBuilt = function()
                 local cfgs = {}
                 for i = 1, #regions do
-                    local cc = rawget(regions[i], "_captureCfg")
+                    local cc = rawget(regions[i], "_cmpCfg") or rawget(regions[i], "_captureCfg")
                     if type(cc) == "table" then cfgs[#cfgs + 1] = cc end
                 end
                 onPage(folder, page, key, cfgs)

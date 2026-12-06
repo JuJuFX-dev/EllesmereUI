@@ -1483,9 +1483,10 @@ local function IsExcludedPage()
 end
 
 -- Visible slots with a capture cfg, in walk order; every other visible frame
--- loses a stale marker on the way (pooled regions change use).
+-- loses a stale marker on the way (pooled regions change use). A Compare-only
+-- cfg (_cmpCfg) wins over the slot's Spec Overrides cfg (a checklist's placeholder).
 local function CollectSlots(frame, out, forceOff)
-    local cfg = frame._captureCfg or frame._cmpCfg
+    local cfg = frame._cmpCfg or frame._captureCfg
     if cfg and not cfg.noCapture and not forceOff then
         out[#out + 1] = frame
     elseif frame._euiCmpMark then
@@ -1600,7 +1601,7 @@ local function CountRows(cfgs, folder, page)
 end
 
 local function CollectCfgs(frame, out)
-    local cfg = frame._captureCfg or frame._cmpCfg
+    local cfg = frame._cmpCfg or frame._captureCfg
     if cfg and not cfg.noCapture then out[#out + 1] = cfg end
     local kids = { frame:GetChildren() }
     for i = 1, #kids do
@@ -2369,7 +2370,7 @@ local function Walk()
     end
 
     local cfgs = {}
-    for i = 1, #slots do cfgs[i] = slots[i]._captureCfg or slots[i]._cmpCfg end
+    for i = 1, #slots do cfgs[i] = slots[i]._cmpCfg or slots[i]._captureCfg end
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local aVals = ReadCfgs(cfgs)
     local bVals
