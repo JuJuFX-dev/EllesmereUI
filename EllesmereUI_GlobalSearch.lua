@@ -2070,3 +2070,7 @@ for _, methodName in ipairs({ "Show", "Toggle", "ShowModule" }) do
         end
     end
 end
+
+-- DEV ONLY: drop before PR. The module registry for the in-game self check
+-- (EllesmereUICompareCheck wraps buildPage for a stack trace).
+EllesmereUI._compareDevModules = ns.modules
