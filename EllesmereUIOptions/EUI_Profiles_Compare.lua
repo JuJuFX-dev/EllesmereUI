@@ -2581,7 +2581,30 @@ do   -- Ghosts (declared with the forwards of the strip)
         end
         local cdm, ab = S.copies["EllesmereUICooldownManager"], S.copies["EllesmereUIActionBars"]
         local elems = EllesmereUI._unlockRegisteredElements or {}
+        -- Registered elements A hides (no mover there): a ghost of their own
+        -- where B shows them.
+        local hiddenA = {}
+        for key, elem in pairs(elems) do
+            if type(key) == "string" and key:sub(1, 4) ~= "CDM_" and elem.isHidden then
+                local ok, h = pcall(elem.isHidden, key)
+                hiddenA[key] = (ok and h) and true or nil
+            end
+        end
+        t.extra = {}
         UnderB(function()
+            -- Elements of B without a registration in A (a Data Bar, a CDM
+            -- bar, a tracking bar or meter window only B has): the modules'
+            -- plain geometry (EllesmereUI._compareUnlockElements).
+            for _, fn in pairs(EllesmereUI._compareUnlockElements or {}) do
+                local ok, list = pcall(fn)
+                for _, e in ipairs(ok and type(list) == "table" and list or {}) do
+                    if type(e) == "table" and type(e.key) == "string" and not elems[e.key] then
+                        local lp = PosFor(e.key, nil, cdm, ab, layer, base)
+                        if lp then e.point, e.relPoint, e.x, e.y = lp.point, lp.relPoint, lp.x, lp.y end
+                        if e.point and (e.w or 0) > 0 and (e.h or 0) > 0 then t.extra[e.key] = e end
+                    end
+                end
+            end
             for key, elem in pairs(elems) do
                 if type(key) == "string" then
                     t.pos[key] = PosFor(key, elem, cdm, ab, layer, base) or false
@@ -2606,6 +2629,16 @@ do   -- Ghosts (declared with the forwards of the strip)
             for key in pairs(EllesmereUI._abBarKeys or {}) do
                 if t.pos[key] == nil then t.pos[key] = PosFor(key, nil, cdm, ab, layer, base) or false end
             end
+            for key in pairs(hiddenA) do
+                local p = t.pos[key]
+                if p and not t.hidden[key] and not t.pinned[key] then
+                    local elem = elems[key]
+                    local ok, w, h = false, nil, nil
+                    if elem.getSize then ok, w, h = pcall(elem.getSize, key) end
+                    if not (ok and type(w) == "number" and w > 0 and type(h) == "number" and h > 0) then w, h = 120, 30 end
+                    t.extra[key] = { key = key, w = w, h = h, point = p.point, relPoint = p.relPoint, x = p.x, y = p.y }
+                end
+            end
         end)
         bT = t
     end
@@ -2622,9 +2655,43 @@ do   -- Ghosts (declared with the forwards of the strip)
     end
 
     local function Label(key)
+        local e = bT and bT.extra[key]
+        if e and e.label then return e.label end
         local fn = EllesmereUI.GetBarLabel
         local ok, s = pcall(fn or tostring, key)
         return ok and s or tostring(key)
+    end
+
+    -- A B-only element's rect from its stored point (UIParent units, from
+    -- UIParent's BOTTOMLEFT): left, bottom, width, height.
+    local function ExtraRect(e)
+        local function XY(pt, w, h)
+            pt = pt or "CENTER"
+            local x = pt:find("LEFT") and 0 or pt:find("RIGHT") and w or w / 2
+            local y = pt:find("BOTTOM") and 0 or pt:find("TOP") and h or h / 2
+            return x, y
+        end
+        local uw, uh = UIParent:GetWidth(), UIParent:GetHeight()
+        local rx, ry = XY(e.relPoint or e.point, uw, uh)
+        local px, py = XY(e.point, e.w, e.h)
+        return rx + (e.x or 0) - px, ry + (e.y or 0) - py, e.w, e.h
+    end
+
+    -- Where B's link puts an element of size cw x ch (UIParent units) on a
+    -- B-only target: the side rule of Unlock Mode's anchor apply
+    -- (EUI_UnlockMode.lua, read only), as a CENTER point.
+    local function LinkPlace(link, cw, ch)
+        local e = bT and bT.extra[link.target]
+        if not e then return nil end
+        local l, b, w, h = ExtraRect(e)
+        local side, ox, oy = link.side, link.x or 0, link.y or 0
+        local cx, cy = l + w / 2 + ox, b + h / 2 + oy
+        if side == "LEFT" then cx = l + ox - cw / 2
+        elseif side == "RIGHT" then cx = l + w + ox + cw / 2
+        elseif side == "TOP" then cy = b + h + oy + ch / 2
+        elseif side == "BOTTOM" then cy = b + oy - ch / 2 end
+        local uw, uh = UIParent:GetWidth(), UIParent:GetHeight()
+        return { point = "CENTER", relPoint = "CENTER", x = cx - uw / 2, y = cy - uh / 2 }
     end
 
     -- One physical pixel in the frame's own units.
@@ -2674,6 +2741,10 @@ do   -- Ghosts (declared with the forwards of the strip)
     local function ShowOffset(tag)
         local g = tag:GetParent()
         local m = g and g:GetParent()
+        if g._extra then
+            EllesmereUI.ShowWidgetTooltip(tag, Lf("Only in '%1$s': '%2$s' has no such element.", S.bName or "?", S.aName or "?"))
+            return
+        end
         local gx, gy = g:GetCenter()
         local mx, my = m:GetCenter()
         if not (gx and mx) then return end
@@ -2770,6 +2841,8 @@ do   -- Ghosts (declared with the forwards of the strip)
                         or Lf("%s: not anchored", S.bName or "?")
                     kind = "anchor"
                     if not bL and bT.pos[key] then place = bT.pos[key] end
+                    -- Linked to an element only B has: placed on its ghost.
+                    if bL and bT.extra[bL.target] then place = { link = bL } end
                 end
             else
                 local b = bT.pos[key]
@@ -2786,6 +2859,7 @@ do   -- Ghosts (declared with the forwards of the strip)
     end
 
     local function SyncKey(key, m)
+        if bT.extra[key] then return end   -- A hides it: its ghost stands alone (SyncExtras)
         local elem = EllesmereUI._unlockRegisteredElements and EllesmereUI._unlockRegisteredElements[key]
         local text, place, kind = Decide(key, elem)
         local lab = labels[key]
@@ -2817,6 +2891,10 @@ do   -- Ghosts (declared with the forwards of the strip)
         g:SetSize(w, h)
         -- Stored coordinates are UIParent units; offsets apply in the ghost's own.
         local r = UIParent:GetEffectiveScale() / g:GetEffectiveScale()
+        if place.link then
+            place = LinkPlace(place.link, w / r, h / r)
+            if not place then g:Hide(); return end
+        end
         g:ClearAllPoints()
         g:SetPoint(place.point, UIParent, place.relPoint, place.x * r, place.y * r)
         Dashes(g, w, h)
@@ -2833,6 +2911,39 @@ do   -- Ghosts (declared with the forwards of the strip)
             local ui = UIParent:GetEffectiveScale()
             local gs, ms = g:GetEffectiveScale() / ui, m:GetEffectiveScale() / ui
             if SamePixels(gx * gs, mx * ms) and SamePixels(gy * gs, my * ms) then g:Hide() end
+        end
+    end
+
+    -- Elements only B shows (bT.extra): a ghost without a mover, on the
+    -- Unlock Mode frame, at B's point and size (or on its B link), no line.
+    local function SyncExtras(uf)
+        for key, g in pairs(ghosts) do
+            if g._extra and not bT.extra[key] then g:Hide() end
+        end
+        for key, e in pairs(bT.extra) do
+            local g = ghosts[key]
+            if g and g:GetParent() ~= uf then g:Hide(); g = nil end
+            if not g then
+                g = MakeGhost(uf)
+                g._line:Hide()
+                g._extra = true
+                g:SetFrameLevel(uf:GetFrameLevel() + 5)
+                ghosts[key] = g
+            end
+            local r = UIParent:GetEffectiveScale() / g:GetEffectiveScale()
+            local w, h = e.w * r, e.h * r
+            local link = bT.anchors and bT.anchors[key]
+            local place = (link and LinkPlace(link, e.w, e.h)) or e
+            g:SetSize(w, h)
+            g:ClearAllPoints()
+            g:SetPoint(place.point, UIParent, place.relPoint or place.point, (place.x or 0) * r, (place.y or 0) * r)
+            Dashes(g, w, h)
+            local tag = g._tag
+            tag._fs:SetText(Label(key))
+            tag._sub:SetText(Lf("Only in %s", S.bName or "?"))
+            tag:SetSize(math.max(20, math.min(w - 6, math.max(tag._fs:GetStringWidth(), tag._sub:GetStringWidth()) + 2)),
+                (tag._fs:GetStringHeight() or 10) + (tag._sub:GetStringHeight() or 8) + 3)
+            g:Show()
         end
     end
 
@@ -3071,6 +3182,9 @@ do   -- Ghosts (declared with the forwards of the strip)
                 end
             end
         end
+        for key in pairs(bT and bT.extra or {}) do
+            rows[#rows + 1] = { text = Label(key), only = S.bName }
+        end
         if keep or Ghosts.UnlockOpen() then bT = bT or keep else bT = keep end
         table.sort(rows, function(x, y) return x.text < y.text end)
         return rows
@@ -3086,6 +3200,7 @@ do   -- Ghosts (declared with the forwards of the strip)
             local m = kids[i]
             if m._barKey then SyncKey(m._barKey, m) end
         end
+        SyncExtras(uf)
         ApplyView()
     end
 
