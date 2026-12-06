@@ -502,6 +502,8 @@ function GO.AttachInline(rgn, desc, colorRgn)
         -- The swatches are the cog's first row (above).
     elseif caps.mode then
         local srgn = colorRgn or rgn
+        local cc0 = srgn._captureCfg
+        local nAcc = cc0 and #(cc0.accessors or { cc0 }) or 0
         local customSw, defaultSw, classSw = EllesmereUI.BuildTrioColorSwatch(srgn, level, {
             getMode = function() return desc.get("mode") or "custom" end,
             setMode = function(m) desc.set("mode", m) end,
@@ -517,6 +519,14 @@ function GO.AttachInline(rgn, desc, colorRgn)
             disabled = colorOff,
             overrideSize = 20,
         })
+        -- Compare Profiles (cmpGate, EUI_Profiles_Compare.lua): the swatches'
+        -- colours count only where the glow takes a colour in A or in B.
+        local cc = srgn._captureCfg
+        local accs = cc and (cc.accessors or { cc }) or {}
+        local function colorOn() return not colorOff() end
+        for i = nAcc + 1, #accs do
+            if accs[i].type == "colorpicker" then accs[i].cmpGate = colorOn end
+        end
         local anchor = srgn._lastInline or srgn._control
         if anchor then
             -- 8 left of the cog when it shares this half, else 12 left of the control.
