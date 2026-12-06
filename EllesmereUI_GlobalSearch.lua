@@ -1556,8 +1556,9 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
             onBuilt = function()
                 local cfgs = {}
                 for i = 1, #regions do
-                    local cc = rawget(regions[i], "_cmpCfg") or rawget(regions[i], "_captureCfg")
-                    if type(cc) == "table" then cfgs[#cfgs + 1] = cc end
+                    -- (EUI_Profiles_Compare.lua: the job runs for a Compare pass only)
+                    local cc = EllesmereUI.CompareSlotCfg(regions[i])
+                    if cc then cfgs[#cfgs + 1] = cc end
                 end
                 onPage(folder, page, key, cfgs)
             end,

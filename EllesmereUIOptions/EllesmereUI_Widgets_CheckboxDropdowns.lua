@@ -176,16 +176,16 @@ end
 -- placeholder _captureCfg stays Spec Overrides'). The caller runs it on the
 -- index pass's stand-in row too, so the frameless count matches the page.
 -- items may be a function (read now). Compare never writes: no setter.
-function EllesmereUI.CompareCheckItems(rgn, label, items, getFn)
-    if type(rgn) ~= "table" or type(getFn) ~= "function" then return end
+-- One toggle accessor per checkable item into accs (prefix: "<row>: " for a
+-- cog's list).
+local function CheckAccessors(accs, items, getFn, prefix)
     if type(items) == "function" then
         local ok, r = pcall(items); items = ok and r or nil
     end
-    local accs = {}
     for _, it in ipairs(type(items) == "table" and items or {}) do
         local k = it.key
         if k ~= nil and not (it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
-            local name = type(it.label) == "string" and it.label or tostring(k)
+            local name = (prefix or "") .. (type(it.label) == "string" and it.label or tostring(k))
             accs[#accs + 1] = { type = "toggle", text = name,
                 getValue = function() return getFn(k) and true or false end }
             if it.dual then
@@ -194,7 +194,46 @@ function EllesmereUI.CompareCheckItems(rgn, label, items, getFn)
             end
         end
     end
+    return accs
+end
+
+function EllesmereUI.CompareCheckItems(rgn, label, items, getFn)
+    if type(rgn) ~= "table" or type(getFn) ~= "function" then return end
+    local accs = CheckAccessors({}, items, getFn)
     rawset(rgn, "_cmpCfg", #accs > 0 and { type = "multi", text = label, accessors = accs } or nil)
+end
+
+-- Compare Profiles: the checklists (reordercheck rows) of an inline cog on
+-- rgn, one toggle per item in rgn._cmpExtra. Spec Overrides skips these rows,
+-- so they stay out of _captureCfg; a row with captureRows is captured already.
+-- Item order is not compared.
+function EllesmereUI.CompareCogChecklists(rgn, opts)
+    if type(rgn) ~= "table" or type(opts) ~= "table" then return end
+    local rows = opts.rows
+    if opts.sections then
+        rows = {}
+        for _, sec in ipairs(opts.sections) do
+            for _, row in ipairs(sec.rows or {}) do rows[#rows + 1] = row end
+        end
+    end
+    local accs = {}
+    for _, row in ipairs(type(rows) == "table" and rows or {}) do
+        if row.type == "reordercheck" and type(row.get) == "function"
+           and not row.captureRows and not row.noCapture then
+            local lbl = type(row.label) == "string" and row.label or nil
+            CheckAccessors(accs, row.items, row.get, lbl and (lbl .. ": "))
+        end
+    end
+    if #accs == 0 then return end
+    -- A second cog on the region joins; the same cog built again does not.
+    local prev = rawget(rgn, "_cmpExtra")
+    if prev and prev.from[opts] then return end
+    if prev then
+        prev.from[opts] = true
+        for i = 1, #accs do prev.accessors[#prev.accessors + 1] = accs[i] end
+    else
+        rawset(rgn, "_cmpExtra", { type = "multi", text = opts.title, accessors = accs, from = { [opts] = true } })
+    end
 end
 
 function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, getFn, setFn, onChanged, maxVisibleItems, searchable, closeButton, onMenuClosed, opts)
