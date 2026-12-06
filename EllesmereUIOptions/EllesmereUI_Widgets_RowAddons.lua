@@ -582,6 +582,7 @@ end
 local function BuildInlineCog(rgn, opts)
     -- No-op until the optional EllesmereUI_GlobalSearch.lua defines it.
     local searchKey = EllesmereUI._RegisterCogSearch and EllesmereUI._RegisterCogSearch(rgn, opts)
+    EllesmereUI.CompareCogChecklists(rgn, opts)
     if EllesmereUI._prebuilding then
         -- Compare Profiles' row pass: the rows BuildCogPopup's capture adds to
         -- captureRegion (EllesmereUI_Widgets_CogPopup.lua, same row rules).
