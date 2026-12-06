@@ -1438,6 +1438,9 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                 },
             })
         end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(row._leftRegion, "Show Power Bar For", showForItems,
+            function(k) return SVal(showForKeyMap[k], true) end)
         if not EllesmereUI._prebuilding then
             local rgn = row._leftRegion
             if rgn._control then rgn._control:Hide() end

@@ -393,6 +393,11 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
           values={ __placeholder = "All Roles" }, order={ "__placeholder" },
           getValue=function() return "__placeholder" end,
           setValue=function() end });  y = y - h
+    local roleKeyMap = { tank = "showRoleForTank", healer = "showRoleForHealer", dps = "showRoleForDPS" }
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(row._rightRegion, "Show Role", { { key = "tank", label = "Tank" },
+        { key = "healer", label = "Healer" }, { key = "dps", label = "DPS" } },
+        function(k) return SVal(roleKeyMap[k], true) end)
     -- Right side placeholder dropdown is swapped for a checkbox dropdown.
     if not EllesmereUI._prebuilding then
         local rightRgn = row._rightRegion
@@ -420,7 +425,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             end
             return items
         end
-        local roleKeyMap = { tank = "showRoleForTank", healer = "showRoleForHealer", dps = "showRoleForDPS" }
         local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 170, rightRgn:GetFrameLevel() + 2,
             ShowRoleItems,

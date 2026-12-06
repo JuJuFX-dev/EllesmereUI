@@ -832,6 +832,11 @@ initFrame:SetScript("OnEvent", function(self)
               values={ _placeholder="..." }, order={ "_placeholder" },
               getValue=function() return "_placeholder" end, setValue=function() end },
             rightCfg or { type="label", text="" })
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(row._leftRegion, "Where to Show", cfg.whereItems or WHERE_ITEMS, WhereGet(cfg.whereStore))
+        if cfg.showWhenStore then
+            EllesmereUI.CompareCheckItems(row._rightRegion, "Show When", SHOWWHEN_ITEMS, WhenGet(cfg.showWhenStore))
+        end
         -- The dropdowns make frames; the sound cog stays outside so the index pass reads its rows.
         if not EllesmereUI._prebuilding then
             local lrgn = row._leftRegion
@@ -2662,12 +2667,14 @@ initFrame:SetScript("OnEvent", function(self)
             if warlockRow._rightRegion._label then warlockRow._rightRegion._label:SetTextColor(wcc.r, wcc.g, wcc.b, 1) end
         end
 
+        local function PetAllowed(k) local c = CDB(); return c and c.wrongPetAllowed and c.wrongPetAllowed[k] end
+        EllesmereUI.CompareCheckItems(warlockCtrlRow._rightRegion, "Allowed Demons", WARLOCK_PET_ITEMS, PetAllowed)
         if not EllesmereUI._prebuilding then
             local rrgn = warlockCtrlRow._rightRegion
             if rrgn._control then rrgn._control:Hide() end
             local petDD, petDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rrgn, 220, rrgn:GetFrameLevel() + 2, WARLOCK_PET_ITEMS,
-                function(k) local c = CDB(); return c and c.wrongPetAllowed and c.wrongPetAllowed[k] end,
+                PetAllowed,
                 function(k, v)
                     local c = CDB()
                     if c then

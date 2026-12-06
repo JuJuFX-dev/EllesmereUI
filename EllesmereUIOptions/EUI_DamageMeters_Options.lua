@@ -1849,6 +1849,8 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return "__placeholder" end,
               setValue = function() end }
         );  y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(iconVisRow._rightRegion, "Visibility Options", SH_ICON_VIS_ITEMS, function(k) return SHDB()[k] or false end)
         if not EllesmereUI._prebuilding then
             local rgn = iconVisRow._rightRegion
             if rgn._control then rgn._control:Hide() end
@@ -1962,6 +1964,8 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return "__placeholder" end,
               setValue = function() end }
         );  y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(barVisRow._rightRegion, "Visibility Options", SH_BAR_VIS_ITEMS, function(k) return SHDB()[k] or false end)
         if not EllesmereUI._prebuilding then
             local rgn = barVisRow._rightRegion
             if rgn._control then rgn._control:Hide() end

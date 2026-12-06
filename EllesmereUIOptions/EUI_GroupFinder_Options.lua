@@ -610,6 +610,8 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return "__placeholder" end,
               setValue = function() end })
         y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EUI.CompareCheckItems(applicantRow._rightRegion, "Hide Applicant Info", HIDE_INFO_ITEMS, function(key) return ns.OwnListGet(key) == true end)
         if not EUI._prebuilding then
             local rgn = applicantRow._rightRegion
             if rgn._control then rgn._control:Hide() end

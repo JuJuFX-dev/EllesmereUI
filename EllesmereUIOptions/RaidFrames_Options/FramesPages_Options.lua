@@ -1557,6 +1557,8 @@ local function BuildMainPage(pageName, parent, yOffset)
             ReloadAndUpdate()
         end
 
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(rgn, "Show Groups", groupItems, GroupVisible)
         if not EllesmereUI._prebuilding then
             local cbDD, cbDDRefresh
             if useCustomOrder then
@@ -1846,6 +1848,14 @@ local function BuildPartyPage(pageName, parent, yOffset)
     end
 
     -- Left dropdown becomes a per-section sync checkbox dropdown.
+    -- Checked = synced (using raid settings); default: all synced.
+    local function Synced(k)
+        local ss = db.profile.partySyncSections
+        if not ss then return true end
+        return ss[k] ~= false
+    end
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(syncRow._leftRegion, "Use Raid Settings For", syncItems, Synced)
     if not EllesmereUI._prebuilding then
         local rgn = syncRow._leftRegion
         if rgn._control then rgn._control:Hide() end
@@ -1854,12 +1864,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             syncItems,
-            function(k)
-                -- Checked = synced (using raid settings).
-                local ss = db.profile.partySyncSections
-                if not ss then return true end  -- default: all synced
-                return ss[k] ~= false
-            end,
+            Synced,
             function(k, v)
                 local function ApplySync()
                     if not db.profile.partySyncSections then

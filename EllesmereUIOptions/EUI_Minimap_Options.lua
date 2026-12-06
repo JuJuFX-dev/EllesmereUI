@@ -783,6 +783,19 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -- Replace placeholder dropdown with checkbox dropdown
+        local function Ungrouped(k)
+            local m = MinimapDB(); if not m then return false end
+            return m.ungroupedButtons and m.ungroupedButtons[k] and true or false
+        end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(ungroupRow._leftRegion, "Ungroup Minimap Buttons", function()
+            local items = {}
+            for _, btn in ipairs(_G._EBS_CachedAddonButtons or {}) do
+                local name = btn:GetName()
+                if name then items[#items + 1] = { key = name, label = (ns.MinimapButtonLabel(btn)) } end
+            end
+            return items
+        end, Ungrouped)
         if not EllesmereUI._prebuilding then
             local leftRgn = ungroupRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
@@ -824,10 +837,7 @@ initFrame:SetScript("OnEvent", function(self)
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 leftRgn, 210, leftRgn:GetFrameLevel() + 2,
                 GetUngroupItems(),
-                function(k)
-                    local m = MinimapDB(); if not m then return false end
-                    return m.ungroupedButtons and m.ungroupedButtons[k] and true or false
-                end,
+                Ungrouped,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
                     if not m.ungroupedButtons then m.ungroupedButtons = {} end
@@ -1271,22 +1281,25 @@ initFrame:SetScript("OnEvent", function(self)
                 m.scrollZoom = v
                 RefreshMinimap()
               end }); y = y - h
+        local function BlizzShown(k)
+            local m = MinimapDB(); if not m then return false end
+            for _, el in ipairs(blizzElements) do
+                if el.key == k then
+                    if el.direct then return m[el.hideKey] or false
+                    else return not m[el.hideKey] end
+                end
+            end
+            return false
+        end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(blizzRow._leftRegion, "Show Blizzard Elements", blizzElements, BlizzShown)
         if not EllesmereUI._prebuilding then
             local rgn = blizzRow._leftRegion
             if rgn._control then rgn._control:Hide() end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 blizzElements,
-                function(k)
-                    local m = MinimapDB(); if not m then return false end
-                    for _, el in ipairs(blizzElements) do
-                        if el.key == k then
-                            if el.direct then return m[el.hideKey] or false
-                            else return not m[el.hideKey] end
-                        end
-                    end
-                    return false
-                end,
+                BlizzShown,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
                     for _, el in ipairs(blizzElements) do
