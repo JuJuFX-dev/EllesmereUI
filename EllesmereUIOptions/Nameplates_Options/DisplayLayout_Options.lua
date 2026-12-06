@@ -2815,10 +2815,14 @@ local function BuildDisplayLayout(parent, y, ctx)
           disabled=function() return AddBlocked() ~= nil end,
           disabledTooltip=function() return AddBlocked() end, rawTooltip=true }
 
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile has keeps its cell there (struck, EllesmereUI.CompareInA).
+    local CIA = EllesmereUI.CompareInA
+    local function Kept(k) return IsAssigned(k) or (CIA and CIA(IsAssigned, k)) or false end
     local cells = {}
     for i = 1, #ns.NPO_TEXT_SLOTS do
         local s = ns.NPO_TEXT_SLOTS[i]
-        if IsAssigned(s.key) then cells[#cells + 1] = s end
+        if Kept(s.key) then cells[#cells + 1] = s end
     end
     cells[#cells + 1] = addCfg
     local function CellCfg(c)
@@ -2841,7 +2845,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             local accs = {}
             for i = 1, #ns.NPO_TEXT_SLOTS do
                 local s = ns.NPO_TEXT_SLOTS[i]
-                if not IsAssigned(s.key) then
+                if not Kept(s.key) then
                     accs[#accs + 1] = { type = "dropdown", text = s.label, values = textElementValues,
                         order = textElementOrder,
                         getValue = function() local v = DBVal(s.key); return KNOWN[v] and v or nil end }
