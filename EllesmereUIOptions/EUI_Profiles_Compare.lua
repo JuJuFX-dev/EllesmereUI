@@ -584,7 +584,7 @@ local function ChipText(acc, p, full)
         local gamePP = EllesmereUI.PP
         if gamePP and gamePP.ToPixels then v = gamePP.ToPixels(v) end
     end
-    if t == "dropdown" and acc.values ~= nil then
+    if t == "dropdown" and acc.values ~= nil and v ~= nil then
         local values, order = acc.values, acc.order
         if type(values) == "function" then
             local ok, r = pcall(values); values = ok and r or nil
@@ -611,7 +611,7 @@ local function ChipText(acc, p, full)
         if not full and #v > 24 then v = v:sub(1, 23) .. "..." end
         return v
     end
-    if v == nil then return L("(not set)") end
+    if v == nil then return "-" end
     return "{...}"
 end
 
@@ -698,7 +698,7 @@ end
 -- (hidden) pages too, not only the one on screen.
 local marked = setmetatable({}, { __mode = "k" })
 
--- A slot whose every difference is "(not set)" in B exists only in A: while
+-- A slot whose every difference is unset ("-") in B exists only in A: while
 -- Hold to Peek shows B, its label and its control's text are struck through
 -- (EllesmereUI.SetStrike). Outside the peek the page shows A, where it exists.
 local function FrameText(c)
@@ -1983,7 +1983,7 @@ do
             local be = B.eff[key]
             if be == nil then
                 res[key] = { name = SpellName(key), onlyA = true, diffs = { { part = L("Spell"),
-                    a = L("Tracked"), b = L("(not set)"), bGone = true } } }
+                    a = L("Tracked"), b = "-", bGone = true } } }
                 n = n + 1
             else
                 local d = Diffs(A.eff[key], be)
@@ -2394,7 +2394,7 @@ local function RefreshWidgetsQuietly()
     if repaint then pcall(repaint) end
 end
 
--- Strikes follow the peek: the slots whose values are all "(not set)" in B
+-- Strikes follow the peek: the slots whose values are all unset in B
 -- and the selector button of an entry only in A.
 local function ApplyStrikes()
     for region in pairs(marked) do
@@ -2882,7 +2882,7 @@ do   -- Ghosts (declared with the forwards of the strip)
         local bg = bar:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
         bg:SetColorTexture(0.03, 0.035, 0.04, 0.95)
-        EllesmereUI.MakeRoundedBorder(bar, 1, 1, 1, 0.12, bg)
+        EllesmereUI.MakeRoundedBorder(bar, CMP_R, CMP_G, CMP_B, 0.9, bg)
         local lbl = EllesmereUI.MakeFont(bar, 13, nil, CMP_R, CMP_G, CMP_B, 1)
         lbl:SetPoint("LEFT", bar, "LEFT", 14, 0)
         lbl:SetText(L("Comparing"))
