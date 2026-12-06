@@ -168,6 +168,9 @@ end
 -- modifiers; the wheel is taken only while armed, so the page scrolls over the button at rest).
 -- Returns btn, refresh.
 function EllesmereUI.BuildKeybindButton(parent, opts)
+    -- Search prebuild on an absorber row: nothing to index, so none is built.
+    local standIn = WI.PrebuildStandIn(parent)
+    if standIn then return standIn, standIn end
     local btn = CreateFrame("Button", nil, parent)
     local pp = opts.pp or PP
     pp.Size(btn, opts.w, opts.h)
