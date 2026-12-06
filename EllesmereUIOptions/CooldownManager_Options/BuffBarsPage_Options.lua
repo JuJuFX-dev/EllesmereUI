@@ -1871,8 +1871,15 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         -- reading the bar list, so the page always shows them.
         -- A hidden build (Compare Profiles) touches no live bars, header or upvalue.
         local hidden = EllesmereUI._prebuilding
+        -- The live bars and their placeholders: Compare Profiles' Hold to
+        -- Peek builds this page under the other profile, the bars on screen
+        -- stay the active profile's (CompareInA, nil outside the peek).
+        local function Live(fn)
+            local CIA = EllesmereUI.CompareInA
+            if not (CIA and CIA(function() fn(); return true end)) then fn() end
+        end
         if not hidden and ns.EnsureTBBAutoBars and ns.EnsureTBBAutoBars() > 0 then
-            ns.BuildTrackedBuffBars()
+            Live(ns.BuildTrackedBuffBars)
         end
 
         local tbb = ns.GetTrackedBuffBars()
@@ -3613,9 +3620,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             end
 
             -- Ensure bar frames exist before showing placeholders
-            ns.BuildTrackedBuffBars()
-            UpdateTBBPlaceholder()
-            RefreshTBBPopout()
+            if not hidden then
+                Live(function() ns.BuildTrackedBuffBars(); UpdateTBBPlaceholder() end)
+                RefreshTBBPopout()
+            end
             return math.abs(y)
         end
 
@@ -3623,7 +3631,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         --  Scrollable settings (bar mode)
         -------------------------------------------------------------------
         if not SelectedTBB() then
-            HideTBBPlaceholder()
+            -- The rebuild hides bars an earlier build left (a peek at a
+            -- profile with bars this one lacks).
+            if not hidden then
+                Live(ns.BuildTrackedBuffBars)
+                HideTBBPlaceholder()
+            end
             return math.abs(y)
         end
 
@@ -5229,8 +5242,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         -- Ensure bar frames exist before showing placeholders
         if not hidden then
-            ns.BuildTrackedBuffBars()
-            UpdateTBBPlaceholder()
+            Live(function() ns.BuildTrackedBuffBars(); UpdateTBBPlaceholder() end)
             RefreshTBBPopout()
         end
         return math.abs(y)
