@@ -1556,8 +1556,16 @@ local function RowDiffs(cfg, aRow, bRow)
                 -- slotGone: the slot's own content (cmpGone) is missing in B,
                 -- so the whole slot is, whatever its colours or size say.
                 bGone = bGone, slotGone = (bGone and acc.cmpGone) and true or nil,
+                acc = j,
             }
         end
+    end
+    -- A slot only B fills (cmpGone content unset in A, Hold to Peek's build
+    -- shows it): one difference, its content, as A's view counts it.
+    local d1, acc1 = diffs and diffs[1], accs[1]
+    if d1 and d1.acc == 1 and #diffs > 1 and acc1.cmpGone then
+        local av, bv = aRow[1][1], bRow[1][1]
+        if (av == nil or GoneIn(acc1, av)) and bv ~= nil and not GoneIn(acc1, bv) then diffs = { d1 } end
     end
     return diffs
 end
@@ -2485,6 +2493,18 @@ StartPeek = function()
     if S.peekBuild then
         S.filterPending = true
         WalkNow()
+        -- A build that shows its preview a frame later (Raid Frames:
+        -- C_Timer.After(0, ShowPreview)) paints it under A: repainted under B
+        -- after that frame and the next, while the peek still shows B.
+        local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
+        if repaint then
+            local function Again(more)
+                if not S.peekBuild then return end
+                UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), repaint)
+                if more then C_Timer.After(0, function() Again(false) end) end
+            end
+            C_Timer.After(0, function() Again(true) end)
+        end
     end
     ApplyStrikes()
 end
@@ -2885,6 +2905,10 @@ do   -- Ghosts (declared with the forwards of the strip)
         if bT.extra[key] then return end   -- A hides it: its ghost stands alone (SyncExtras)
         local elem = EllesmereUI._unlockRegisteredElements and EllesmereUI._unlockRegisteredElements[key]
         local text, place, kind = Decide(key, elem)
+        -- Linked onto an element only B has: the link's text sits on the
+        -- ghost (where B puts it), not on A's mover.
+        local ghostText = place and place.link and text or nil
+        if ghostText then text = nil end
         local lab = labels[key]
         if lab and lab:GetParent() ~= m then lab:Hide(); lab = nil end
         if text then
@@ -2923,7 +2947,7 @@ do   -- Ghosts (declared with the forwards of the strip)
         Dashes(g, w, h)
         local tag = g._tag
         tag._fs:SetText(Label(key))
-        tag._sub:SetText(Lf("Profile: %1$s", S.bName or "?"))
+        tag._sub:SetText(ghostText or Lf("Profile: %1$s", S.bName or "?"))
         tag:SetSize(math.min(w - 6, math.max(tag._fs:GetStringWidth(), tag._sub:GetStringWidth()) + 2),
             (tag._fs:GetStringHeight() or 10) + (tag._sub:GetStringHeight() or 8) + 3)
         g:Show()
