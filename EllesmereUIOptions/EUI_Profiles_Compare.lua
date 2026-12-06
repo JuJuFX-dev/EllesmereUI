@@ -1806,7 +1806,14 @@ local function SelectorBadge(btn)
         return b
     end
     b = EllesmereUI.MakeCountPill(btn, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
-    b:SetPoint("CENTER", btn, "TOPRIGHT", -2, -1)
+    -- The content header clips its children (Data Bars' selector sits in
+    -- it): there the badge stays inside the button's top edge.
+    local inHeader, f = false, btn
+    while f and not inHeader do
+        inHeader = f == EllesmereUI._contentHeader
+        f = f:GetParent()
+    end
+    b:SetPoint("CENTER", btn, "TOPRIGHT", -2, inHeader and -8 or -1)
     b:SetFrameLevel(btn:GetFrameLevel() + 6)
     b:SetScript("OnEnter", function()
         b:SetFill(CMP_R, CMP_G, CMP_B, 1)
