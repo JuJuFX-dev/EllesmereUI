@@ -1769,6 +1769,13 @@ initFrame:SetScript("OnEvent", function(self)
         searchTerms = rfSearchTerms,
         -- Compare Profiles reads a page's rows after its hidden build (or from
         -- the cache, off screen): with that page's party context, as built.
+        -- Compare Profiles only: one variant per Debuff Manager entry; the
+        -- page draws on the scroll frame, so every entry is built hidden.
+        getPrebuildVariants = function(pageName, allInstances)
+            if pageName ~= PAGE_DM or not allInstances then return nil end
+            return ns.DMP_CompareVariants and ns.DMP_CompareVariants() or nil
+        end,
+        compareRootPages = { [PAGE_DM] = true },
         compareReadPage = function(pageName, fn)
             local saved = optState._partyCtx
             optState._partyCtx = (pageName == PAGE_PARTY)
@@ -1780,6 +1787,11 @@ initFrame:SetScript("OnEvent", function(self)
             --
             -- The pre-build must not leave the live page's _partyCtx changed.
             if EllesmereUI._prebuilding then
+                -- Compare Profiles builds the Debuff Manager per entry (its
+                -- rows only, see DMP_BuildPage).
+                if pageName == PAGE_DM and EllesmereUI._comparePrebuild and ns.DMP_BuildPage then
+                    return ns.DMP_BuildPage(pageName, parent, yOffset)
+                end
                 if pageName == PAGE_MAIN or pageName == PAGE_PARTY then
                     local saved = optState._partyCtx
                     optState._partyCtx = (pageName == PAGE_PARTY)

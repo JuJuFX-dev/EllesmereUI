@@ -3458,7 +3458,12 @@ initFrame:SetScript("OnEvent", function(self)
         noSearchPages = { [PAGE_AURA_BARS] = true },
         searchTerms = ufSearchTerms,
         buildPage   = function(pageName, parent, yOffset)
+            -- Hidden builds skip Player Aura Bars, except Compare Profiles'
+            -- (one per bar: its fields only, see PABMP_BuildPage).
             if EllesmereUI._prebuilding and pageName == PAGE_AURA_BARS then
+                if EllesmereUI._comparePrebuild and ns.PABMP_BuildPage then
+                    return ns.PABMP_BuildPage(pageName, parent, yOffset)
+                end
                 return
             end
             -- Clean up Player Aura Bars root when switching away. Needed here AND in
@@ -3497,7 +3502,11 @@ initFrame:SetScript("OnEvent", function(self)
         -- always "player"/"targettarget"), so a hidden pre-build that only builds the
         -- default leaves other units' settings unsearchable until picked live. Both
         -- unit lists are small and fixed, so build once per unit rather than collapsing to representative shapes.
-        getPrebuildVariants = function(pageName)
+        getPrebuildVariants = function(pageName, allInstances)
+            -- Compare Profiles only: one variant per Player Aura Bar.
+            if pageName == PAGE_AURA_BARS then
+                return allInstances and ns.PABMP_CompareVariants and ns.PABMP_CompareVariants() or nil
+            end
             -- label: the unit's menu name (Compare Profiles' selector card).
             if pageName == PAGE_DISPLAY then
                 return { setter = EllesmereUI._setUnitFrameUnit, keys = unitOrder, currentKey = optState.selectedUnit,
@@ -3511,6 +3520,9 @@ initFrame:SetScript("OnEvent", function(self)
         -- Another unit of the cached page may be built hidden: that build keeps
         -- the live preview and header builders (keepLive in the page builders).
         comparePrebuildCached = true,
+        -- Player Aura Bars draws on the scroll frame, not the page: Compare
+        -- builds every bar hidden, the selected one too.
+        compareRootPages = { [PAGE_AURA_BARS] = true },
         onPageCacheRestore = function(pageName)
             local textCheck = ns._ufTextChecks and ns._ufTextChecks[pageName]
             if textCheck and textCheck() then

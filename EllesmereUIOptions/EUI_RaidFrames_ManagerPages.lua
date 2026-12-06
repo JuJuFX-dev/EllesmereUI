@@ -571,8 +571,9 @@ local function BuildFxEffects(frame, sy, fxOwner)
 
         local hdrRgn
         hdrRgn, hh = W:SectionHeader(frame, "ICON EFFECTS", sy); sy = sy - hh
-        -- Remove X right after the section title text
-        if hdrRgn then
+        -- Remove X right after the section title text (none on a hidden
+        -- build's absorber row)
+        if hdrRgn and not EllesmereUI._prebuilding then
             local del = CreateFrame("Button", nil, hdrRgn)
             del:SetSize(14, 14)
             if hdrRgn._label then
@@ -2111,7 +2112,61 @@ function ns.DMP_RefreshPreview()
     pv._dmGlowUsed = nil
 end
 
+-- Compare Profiles: one variant per Debuff Manager entry ("base", then every
+-- tile id of every editing-spec bucket). The setter selects the entry in its
+-- own bucket; restore puts the sidebar selection back as it was when read.
+function ns.DMP_CompareVariants()
+    -- Read only: DmTable() would create the table.
+    local p = DmProfile()
+    if not p then return nil end
+    local dm = p.dmDebuff or {}
+    local keys, names, buckets = { "base" }, { base = L("Base Icons") }, { base = "allspecs" }
+    local function AddList(list, bucket)
+        for i = 1, #(list or {}) do
+            local t = list[i]
+            if t.id ~= nil and not names[t.id] then
+                keys[#keys + 1], names[t.id], buckets[t.id] = t.id, TileName(t), bucket
+            end
+        end
+    end
+    AddList(dm.tiles, "allspecs")
+    local order = {}
+    for bk in pairs(dm.specTiles or {}) do order[#order + 1] = bk end
+    table.sort(order)
+    for _, bk in ipairs(order) do AddList(dm.specTiles[bk].tiles, bk) end
+    -- An inherited row shows its owner entry: that entry's key.
+    local cur = dmInhSel and dmInhSel.id or dmSel
+    if not names[cur] then cur = nil end
+    local spec, sel = dmSpecSel, dmSel
+    local inh = dmInhSel and { group = dmInhSel.group, id = dmInhSel.id }
+    return {
+        keys = keys, currentKey = cur,
+        label = function(k) return names[k] end,
+        -- No page refresh: Compare calls it inside its profile swap.
+        setter = function(k)
+            dmSel, dmInhSel, dmSpecSel = k, nil, buckets[k] or "allspecs"
+        end,
+        restore = function()
+            dmSpecSel, dmSel = spec, sel
+            dmInhSel = inh and { group = inh.group, id = inh.id }
+        end,
+    }
+end
+
 function ns.DMP_BuildPage(pageName, parent, yOffset)
+    -- A Compare hidden build: the selected entry's rows on `parent`, with
+    -- none of the page's live parts (root, preview, override prelude, undo view).
+    if EllesmereUI._comparePrebuild then
+        local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
+        if dmSel ~= "base" then
+            local list = ns.DM_BucketTiles and ns.DM_BucketTiles(dmSpecSel) or {}
+            for i = 1, #list do
+                if list[i].id == dmSel then return math.abs(BuildTileDetail(parent, fontPath, list[i]) or 0) end
+            end
+            return 0
+        end
+        return math.abs(BuildBaseDetailDM(parent, fontPath) or 0)
+    end
     local scrollFrame = EllesmereUI._scrollFrame
     if not scrollFrame then return 0 end
     local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
@@ -2266,16 +2321,26 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     end)
 
     local tileY = 0
+    -- A sidebar tile with its Compare Profiles count (opts.cmpKey: the
+    -- entry's key, as DMP_CompareVariants names it).
+    local function Tile(y, opts)
+        local h, tile = EllesmereUI.BuildManagerTile(sidebarChild, y, opts)
+        if EllesmereUI.CompareTile then
+            EllesmereUI.CompareTile(tile, "EllesmereUIRaidFrames", "Debuff Manager", opts.cmpKey)
+        end
+        return h
+    end
 
     -- Pinned Base Icons tile (All Specs view): undeletable, no toggle (an
     -- empty grid is expressed through the filters).
     if baseOwn then
-        tileY = tileY - EllesmereUI.BuildManagerTile(sidebarChild, tileY, {
+        tileY = tileY - Tile(tileY, {
             width = sidebarW, fontPath = fontPath,
             icon = SampleDebuffTexture(1),
             title = L("Base Icons"),
             posText = "(" .. L(POS_VALUES[p.debuffPosition or "bottomright"] or "") .. ")",
             subtitle = L("The standard debuff grid"),
+            cmpKey = "base",
             selected = (dmSel == "base" and not dmInhSel),
             enabled = true,
             onSelect = function()
@@ -2288,12 +2353,13 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         -- Concrete spec view: the All Specs base grid as an INHERITED row
         -- (read-only here; the pill is this spec's own on/off).
         local disHere = ns.DM_BaseDisabled and ns.DM_BaseDisabled(dmSpecSel)
-        tileY = tileY - EllesmereUI.BuildManagerTile(sidebarChild, tileY, {
+        tileY = tileY - Tile(tileY, {
             width = sidebarW, fontPath = fontPath,
             icon = SampleDebuffTexture(1),
             title = L("Base Icons"),
             posText = "(" .. L(POS_VALUES[p.debuffPosition or "bottomright"] or "") .. ")",
             subtitle = allSpecsName,
+            cmpKey = "base",
             inheritedTooltip = EllesmereUI.Lf("Inherited from %1$s. Editable only there.", allSpecsName),
             selected = inhSelBase,
             enabled = (not disHere) and true or false,
@@ -2325,12 +2391,13 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                     posText = "(" .. L(POS_VALUES[t.position or "top"] or "") .. ")"
                 end
                 local disHere = ns.DM_InhDisabled and ns.DM_InhDisabled(dmSpecSel, t.id)
-                tileY = tileY - EllesmereUI.BuildManagerTile(sidebarChild, tileY, {
+                tileY = tileY - Tile(tileY, {
                     width = sidebarW, fontPath = fontPath,
                     icon = TileFaceTexture(t),
                     title = TileName(t),
                     posText = posText,
                     subtitle = gname,
+                    cmpKey = t.id,
                     inheritedTooltip = EllesmereUI.Lf("Inherited from %1$s. Editable only there.", gname),
                     selected = (dmInhSel and dmInhSel.group == gkey
                         and dmInhSel.id == t.id) and true or false,
@@ -2362,7 +2429,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         if t.type == "icons" or t.type == "square" or t.type == "bar" then
             posText = "(" .. L(POS_VALUES[t.position or "top"] or "") .. ")"
         end
-        tileY = tileY - EllesmereUI.BuildManagerTile(sidebarChild, tileY, {
+        tileY = tileY - Tile(tileY, {
             width = sidebarW, fontPath = fontPath,
             icon = TileFaceTexture(t),
             -- User-typed name over the type-name default. Display-only
@@ -2372,6 +2439,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
             posText = posText,
             -- Live: filter and Match Mode clicks refresh without a rebuild.
             subtitleFn = function() return TileSubtitle(t) end,
+            cmpKey = t.id,
             selected = (dmSel == t.id and not dmInhSel),
             enabled = t.enabled and true or false,
             showToggle = true,

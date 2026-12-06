@@ -1581,9 +1581,13 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
                     -- allInstances: one variant per instance, not per shape
                     -- (a difference can sit on any one of them).
                     local variants = PageVariants(config, page)
-                    if variants and #variants.keys > 0 and not cached then
+                    -- compareRootPages: a page drawn outside its wrapper
+                    -- (Player Aura Bars) has no live rows to read, so
+                    -- every selection is built hidden, cached or not.
+                    local root = config.compareRootPages and config.compareRootPages[page]
+                    if variants and #variants.keys > 0 and (root or not cached) then
                         for _, key in ipairs(variants.keys) do
-                            Add(folder, page, config, variants.setter, key)
+                            Add(folder, page, config, variants.setter, key, root)
                         end
                     elseif variants and #variants.keys > 0 then
                         -- A cached page: its live frames count the current

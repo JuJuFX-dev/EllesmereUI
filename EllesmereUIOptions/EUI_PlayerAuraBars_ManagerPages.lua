@@ -1940,8 +1940,9 @@ local function BuildFxEffects(frame, sy, cfg, apply)
 
         local hdrRgn
         hdrRgn, hh = W:SectionHeader(frame, "ICON EFFECTS", sy); sy = sy - hh
-        -- Remove X right after the section title text
-        if hdrRgn then
+        -- Remove X right after the section title text (none on a hidden
+        -- build's absorber row)
+        if hdrRgn and not EllesmereUI._prebuilding then
             local del = CreateFrame("Button", nil, hdrRgn)
             del:SetSize(14, 14)
             if hdrRgn._label then
@@ -2232,10 +2233,15 @@ local function BuildDefaultBarDetail(frame, fontPath, isBuff)
 end
 -- Sidebar tile: the shared manager tile at this page's 58px height, with a
 -- 14px pencil and a narrower text inset when there is no pill.
+-- cmpKey: the bar's Compare Profiles key ("buff:default", "debuff:7").
 local function BuildTile(parentFrame, y, opts)
     opts.height, opts.textRight = TILE_H, opts.showToggle and -52 or -16
     opts.editSize, opts.editSnap = 14, true
-    return EllesmereUI.BuildManagerTile(parentFrame, y, opts)
+    local h, tile = EllesmereUI.BuildManagerTile(parentFrame, y, opts)
+    if opts.cmpKey and EllesmereUI.CompareTile then
+        EllesmereUI.CompareTile(tile, "EllesmereUIUnitFrames", "Player Aura Bars", opts.cmpKey)
+    end
+    return h, tile
 end
 
 -- Sidebar "Add New" button (Raid Frames Buff Manager parity: solid green
@@ -3067,6 +3073,110 @@ local function ShowAddBarPopup(anchorBtn, kind, fontPath)
 end
 
 -------------------------------------------------------------------------------
+--  Compare Profiles: one variant per bar ("buff:default", "debuff:7"), in
+--  every editing-spec bucket. The setter selects the bar in its own bucket;
+--  restore puts the sidebar selection back as it was when read.
+-------------------------------------------------------------------------------
+function CmpBar.Parse(key)
+    local kind, id = tostring(key):match("^(%a+):(.+)$")
+    if id ~= "default" then id = tonumber(id) or id end
+    return kind, id
+end
+
+function ns.PABMP_CompareVariants()
+    local s = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
+    if not s then return nil end
+    local keys, names, buckets = {}, {}, {}
+    local function Add(kind, id, name, bucket)
+        local k = kind .. ":" .. tostring(id)
+        if names[k] then return end
+        keys[#keys + 1], names[k], buckets[k] = k, name, bucket
+    end
+    local function AddList(kind, list, fallback, bucket)
+        for i = 1, #(list or {}) do Add(kind, list[i].id, L(list[i].name or fallback), bucket) end
+    end
+    -- The built-in bars stand down under Use Blizzard Buffs (their tiles hide).
+    if s.useBlizzardBuffs ~= true then
+        -- Read only: PAB_DefaultBuffsCfg would create the table.
+        Add("buff", "default", DefaultBuffBarName(s.defaultBuffs or {}), "allspecs")
+        Add("debuff", "default", L("Debuffs"), "allspecs")
+    end
+    AddList("buff", s.customBuffBars, "Buff Bar", "allspecs")
+    AddList("debuff", s.customDebuffBars, "Debuff Bar", "allspecs")
+    local st, order = s.pabSpecBars, {}
+    for bk in pairs(st or {}) do order[#order + 1] = bk end
+    table.sort(order)
+    for _, bk in ipairs(order) do
+        AddList("buff", st[bk].buffBars, "Buff Bar", bk)
+        AddList("debuff", st[bk].debuffBars, "Debuff Bar", bk)
+    end
+    -- An inherited tile shows its owner bar: that bar's key.
+    local cur = pabInhSel or pabSel
+    cur = cur and (cur.kind .. ":" .. tostring(cur.id))
+    if cur and not names[cur] then cur = nil end
+    local spec = pabSpecSel
+    local sel = pabSel and { kind = pabSel.kind, id = pabSel.id }
+    local inh = pabInhSel and { kind = pabInhSel.kind, group = pabInhSel.group, id = pabInhSel.id }
+    return {
+        keys = keys, currentKey = cur,
+        label = function(k) return names[k] end,
+        -- No page refresh: Compare calls it inside its profile swap.
+        setter = function(k)
+            local kind, id = CmpBar.Parse(k)
+            pabSel, pabInhSel = { kind = kind, id = id }, nil
+            pabSpecSel = buckets[k] or "allspecs"
+        end,
+        restore = function()
+            pabSpecSel = spec
+            pabSel = sel and { kind = sel.kind, id = sel.id }
+            pabInhSel = inh and { kind = inh.kind, group = inh.group, id = inh.id }
+        end,
+    }
+end
+
+-- A Compare hidden build: the selected bar's fields on `parent`, with none of
+-- the page's live parts (root, preview box, title, filter import, undo view).
+function CmpBar.Build(parent, yOffset)
+    local s = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
+    if not (s and pabSel) then return 0 end
+    local fontPath = (EllesmereUI.GetFontPath("unitFrames")) or "Fonts\\FRIZQT__.TTF"
+    local isBuff, id = pabSel.kind == "buff", pabSel.id
+    local isDefault = id == "default"
+    local apply
+    if isDefault then
+        CmpBar.resolve = function()
+            local s2 = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
+            return s2 and (isBuff and ns.PAB_DefaultBuffsCfg(s2) or ns.PAB_DefaultDebuffsCfg(s2))
+        end
+        apply = function()
+            if ns.PAB_Restyle then ns.PAB_Restyle() end
+            if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(isBuff) end
+        end
+    else
+        local get = isBuff and ns.PAB_GetCustomBuffBar or ns.PAB_GetCustomDebuffBar
+        CmpBar.resolve = function() return get and get(id) end
+        apply = function() Apply(isBuff, id) end
+    end
+    local cfg = CmpBar.resolve()
+    if not cfg then CmpBar.resolve = nil; return 0 end
+    local y = yOffset or 0
+    if isBuff then
+        y = BuildAssignedBuffsFields(parent, fontPath, y, cfg, apply, isDefault or nil)
+    else
+        y = BuildAssignedDebuffsFields(parent, fontPath, y, cfg, apply)
+    end
+    y = BuildCoreFields(parent, fontPath, y, cfg, apply, isBuff)
+    y = BuildDisplayFields(parent, fontPath, y, cfg, apply, isBuff)
+    if isDefault then y = BuildVisibilityFields(parent, fontPath, y, cfg) end
+    if not isBuff then
+        y = BuildDispelColorFields(parent, fontPath, y, cfg, apply)
+        y = BuildFxEffects(parent, y, cfg, apply)
+    end
+    CmpBar.resolve = nil
+    return math.abs(y)
+end
+
+-------------------------------------------------------------------------------
 --  Page entry point
 -------------------------------------------------------------------------------
 
@@ -3088,6 +3198,8 @@ function ns.PABMP_ParkRoot()
 end
 
 function ns.PABMP_BuildPage(pageName, parent, yOffset)
+    CmpBar.resolve = nil
+    if EllesmereUI._comparePrebuild then return CmpBar.Build(parent, yOffset) end
     local scrollFrame = EllesmereUI._scrollFrame
     if not scrollFrame then return 0 end
     -- The refresh callbacks of the previous render of this root leave the live
@@ -3504,6 +3616,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                     width = sidebarW, fontPath = fontPath,
                     title = L(bar.name or (isBuff and "Buff Bar" or "Debuff Bar")),
                     subtitle = gname,
+                    cmpKey = kind .. ":" .. tostring(bar.id),
                     inheritedTooltip = EllesmereUI.Lf("Inherited from %1$s. Editable only there.", gname),
                     selected = (pabInhSel and pabInhSel.kind == kind
                         and pabInhSel.group == gkey and pabInhSel.id == bar.id) and true or false,
@@ -3545,6 +3658,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             width = sidebarW, fontPath = fontPath,
             title = DefaultBuffBarName(defBuffCfg),
             subtitle = L("Default"),
+            cmpKey = "buff:default",
             selected = (pabSel and pabSel.kind == "buff" and pabSel.id == "default"
                 and not pabInhSel) and true or false,
             -- Enable toggle (cfg.enabled, nil = enabled): disables the bar without
@@ -3569,6 +3683,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 width = sidebarW, fontPath = fontPath,
                 title = L(bar.name or "Buff Bar"),
                 subtitleFn = function() return BuildBuffBarSubtitle(bar) end,
+                cmpKey = "buff:" .. tostring(bar.id),
                 selected = (pabSel and pabSel.kind == "buff" and pabSel.id == bar.id
                     and not pabInhSel) and true or false,
                 enabled = bar.enabled and true or false,
@@ -3650,6 +3765,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             width = sidebarW, fontPath = fontPath,
             title = L("Debuffs"),
             subtitle = L("Default"),
+            cmpKey = "debuff:default",
             selected = (pabSel and pabSel.kind == "debuff" and pabSel.id == "default"
                 and not pabInhSel) and true or false,
             -- Enable toggle (cfg.enabled, nil = enabled): custom-bar parity.
@@ -3674,6 +3790,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 width = sidebarW, fontPath = fontPath,
                 title = L(bar.name or "Debuff Bar"),
                 subtitleFn = function() return BuildDebuffBarSubtitle(bar) end,
+                cmpKey = "debuff:" .. tostring(bar.id),
                 selected = (pabSel and pabSel.kind == "debuff" and pabSel.id == bar.id
                     and not pabInhSel) and true or false,
                 enabled = bar.enabled and true or false,

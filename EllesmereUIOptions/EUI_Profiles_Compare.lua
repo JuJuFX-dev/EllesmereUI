@@ -1903,6 +1903,8 @@ local function SelectorBadge(btn)
     return b
 end
 
+local UpdateManagerTiles   -- forward (the manager-page tiles, below)
+
 -- Every tracked selector still dressed as one (btn._cmpSel, a Lua key the
 -- options pool clears when the button is dressed for something else).
 local function UpdateSelectorBadges()
@@ -1940,6 +1942,7 @@ local function UpdateSelectorBadges()
             btn._euiCmpStruck = nil
         end
     end
+    UpdateManagerTiles()
 end
 
 local function Track(btn, folder, page)
@@ -1969,6 +1972,62 @@ EllesmereUI.CompareMenuNote = MenuNote
 EllesmereUI.CompareMenuTip = MenuTip
 EllesmereUI.CompareMenuExtras = MenuExtras
 EllesmereUI.CompareMenuStrike = MenuStrike
+
+-- Manager-page sidebar tiles (Player Aura Bars, Debuff Manager): a count pill
+-- on each tile whose entry differs, its rows in the hover text. Tracked like
+-- the selector buttons (tile._cmpTile, cleared when the pool dresses the tile
+-- for something else) and updated with their badges.
+do
+    local tiles = setmetatable({}, { __mode = "k" })
+    local function Update(tile, info)
+        local r = S.active and S.passDone and S.rows[info.folder] and S.rows[info.folder][info.page]
+        local e = r and r.variants and r.variants[info.key]
+        local n = e and (e.onlyA and 1 or e.n) or 0
+        local p = tile._euiCmpTile
+        if n <= 0 then
+            if p then p:Hide() end
+            return
+        end
+        if not p then
+            p = EllesmereUI.MakeCountPill(tile, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
+            p:SetScript("OnEnter", function()
+                p:SetFill(CMP_R, CMP_G, CMP_B, 1)
+                if p._tip then EllesmereUI.ShowWidgetTooltip(p, p._tip) end
+            end)
+            p:SetScript("OnLeave", function()
+                p:SetFill(CMP_R, CMP_G, CMP_B, 0.9)
+                EllesmereUI.HideWidgetTooltip()
+            end)
+            p:SetMouseClickEnabled(false)
+            tile._euiCmpTile = p
+            local Pool = EllesmereUI._Pool
+            if Pool and Pool.Gen and Pool.Gen(tile) then
+                Pool.Attach(tile, p, "_euiCmpTile", function(h) h._tip = nil end)
+            end
+        end
+        -- Left of the toggle pill's column, centered on the tile.
+        p:ClearAllPoints()
+        p:SetPoint("CENTER", tile, "RIGHT", -58, 0)
+        p:SetFrameLevel(tile:GetFrameLevel() + 6)
+        p:SetCount(tostring(n))
+        p._tip = e.onlyA and Lf("Only in '%1$s'", S.aName or "?") or MenuTip(info.folder, info.page, info.key)
+        p:Show()
+    end
+    UpdateManagerTiles = function()
+        for tile, info in pairs(tiles) do
+            if tile._cmpTile == info then Update(tile, info)
+            elseif tile._euiCmpTile then tile._euiCmpTile:Hide() end
+        end
+    end
+    -- key: the tile's entry as the page's selector variants name it.
+    function EllesmereUI.CompareTile(tile, folder, page, key)
+        if not tile or key == nil then return end
+        local info = { folder = folder, page = page, key = key }
+        tile._cmpTile = info
+        tiles[tile] = info
+        Update(tile, info)
+    end
+end
 
 -------------------------------------------------------------------------------
 --  Cooldown Manager spells: each tracked spell's settings of a CDM bar, from
