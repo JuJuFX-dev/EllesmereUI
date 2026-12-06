@@ -69,6 +69,7 @@ local S = {
     root = nil,          -- B's profile-root data swapped in by UnderB (BuildRootCopies)
     peeking = false,
     onlyInA = false,     -- the selected entry of the shown page exists in A only
+    peekBuild = nil,     -- the peek shows the page as built under B
     onlyDiff = false,    -- Only differences: same rows hidden (kept for the session)
     filterPending = false, -- the next walk applies or lifts that filter
     rows = {},           -- folder -> page -> { n, labels[, variants] } (row counts)
@@ -2383,22 +2384,25 @@ local function Walk()
         pageN = pageN + spellN
         for _, l in ipairs(sl or {}) do labels[#labels + 1] = l end
     end
-    if module == CDM_FOLDER and page == CDM_PAGE and not S.onlyInA then
+    -- A peek shows B's build of the page (S.peekBuild): its rows are marked
+    -- against A, but no count, spell mark or pass state follows from them.
+    local peekBuild = S.peekBuild
+    if module == CDM_FOLDER and page == CDM_PAGE and not S.onlyInA and not peekBuild then
         Spells.MarkPreview(selKey)
     else
         Spells.ClearMarks()
     end
-    S.pageCount = pageN
+    if not peekBuild then S.pageCount = pageN end
     -- The page on screen replaces its pass count; on a selector page the
     -- selected entry's count, and the page sum follows.
-    if S.passDone and module and page then
+    if S.passDone and module and page and not peekBuild then
         if selKey ~= nil then
             SetVariant(module, page, selKey, pageN, labels, S.onlyInA, spellN)
         else
             SetPageRows(module, page, pageN, labels)
         end
     end
-    PushCounts()
+    if not peekBuild then PushCounts() end
     -- Only differences: applied after the marks of a new page are known, never
     -- on a write (a row would vanish under the control being dragged).
     if S.filterPending then
@@ -2430,9 +2434,11 @@ RequestWalk = function()
 end
 
 -------------------------------------------------------------------------------
---  Peek: one synchronous re-read of the page's widgets under B (RefreshPage's
---  fast path, never the forced rebuild), then the real profiles are back
---  while the widgets keep showing B. Release re-reads them under A.
+--  Peek: the page is built again under B (RefreshPage(true) in one swap, its
+--  widgets read once more under B), so rows only B has show too; the real
+--  profiles are back while the build keeps showing B, its rows marked against
+--  A (Walk with S.peekBuild: no counts). Release builds the page under A
+--  again. An entry only in A has nothing to build: its name is struck.
 -------------------------------------------------------------------------------
 local function CanFastRefresh()
     local list = EllesmereUI._widgetRefreshList
@@ -2463,13 +2469,23 @@ end
 -- An entry B lacks (inB false): the widgets stay on A, the peek only strikes
 -- its name, since B has nothing to show for it.
 StartPeek = function()
-    if not S.active or S.peeking or IsExcludedPage() or not CanFastRefresh() then return end
+    if not S.active or S.peeking or IsExcludedPage() then return end
     S.peeking = true
     Spells.ClearMarks()   -- the preview may repaint B's icons in the same slots
     UpdateShows()
-    local ok, inB = UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), RefreshWidgetsQuietly)
+    S.peekBuild = true
+    local ok, inB = UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), function()
+        -- The build reports its own errors (RunPagePass); the re-read runs anyway.
+        pcall(EllesmereUI.RefreshPage, EllesmereUI, true)
+        RefreshWidgetsQuietly()
+    end)
+    if inB == false then S.peekBuild = nil end
     if not ok then StopPeek(); return end
     if inB == false and not S.onlyInA then StopPeek(); return end
+    if S.peekBuild then
+        S.filterPending = true
+        WalkNow()
+    end
     ApplyStrikes()
 end
 
@@ -2479,7 +2495,14 @@ StopPeek = function()
     ApplyStrikes()
     if EllesmereUI.SetStrike then ClearStrikes() end
     UpdateShows()
-    if CanFastRefresh() then EllesmereUI:RefreshPage() end
+    if S.peekBuild then
+        EllesmereUI:RefreshPage(true)
+        S.peekBuild = nil
+        S.filterPending = true
+        WalkNow()
+    elseif CanFastRefresh() then
+        EllesmereUI:RefreshPage()
+    end
     local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
     if repaint then pcall(repaint) end
     RequestWalk()   -- the spell marks come back on A's icons
@@ -3300,6 +3323,8 @@ local function InstallHooks()
     if EllesmereUI.SelectPage then hooksecurefunc(EllesmereUI, "SelectPage", onNewPage) end
     if EllesmereUI.RefreshPage then
         hooksecurefunc(EllesmereUI, "RefreshPage", function(_, force)
+            -- The peek's own builds (StartPeek, StopPeek) walk by themselves.
+            if S.peekBuild then return end
             if force then
                 S.filterPending = true
                 -- Undo, a page or module reset: other pages may have changed too.
@@ -3377,7 +3402,8 @@ end
 -- filter and the expanded sections until the new pass has finished.
 End = function(keep)
     local wasPeeking = S.peeking
-    S.peeking, S.onlyInA = false, false
+    local peekBuilt = S.peekBuild
+    S.peeking, S.onlyInA, S.peekBuild = false, false, nil
     Spells.ClearMarks()
     if EllesmereUI.SetStrike then ClearStrikes() end
     S.active = false
@@ -3404,7 +3430,9 @@ End = function(keep)
         if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
         if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(false) end
     end
-    if wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
+    -- A peek showing B's build: the page is built under A again.
+    if peekBuilt then EllesmereUI:RefreshPage(true)
+    elseif wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
     local repaint = wasPeeking and PreviewRepaint(EllesmereUI:GetActiveModule())
     if repaint then pcall(repaint) end
 end
