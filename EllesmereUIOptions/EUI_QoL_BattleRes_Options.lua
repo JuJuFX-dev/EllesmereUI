@@ -1017,18 +1017,21 @@ _G._EUI_BuildBloodlustSection = function(parent, yOffset, W, PP)
             -- The slider's own "disabled" already blocks clicks on itself; the
             -- swatch is a manual inline extra, so it needs the same click-block
             -- overlay the ActionBars range-color swatch uses.
-            local readyColorBlock = CreateFrame("Frame", nil, swatch)
-            readyColorBlock:SetAllPoints()
-            readyColorBlock:SetFrameLevel(swatch:GetFrameLevel() + 10)
-            readyColorBlock:EnableMouse(true)
-            readyColorBlock:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Show Icon with Ready Text"))
-            end)
-            readyColorBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            EllesmereUI.RegisterWidgetRefresh(function()
+            -- A hidden build hands back a stand-in swatch: no frame to block.
+            if not EllesmereUI._prebuilding then
+                local readyColorBlock = CreateFrame("Frame", nil, swatch)
+                readyColorBlock:SetAllPoints()
+                readyColorBlock:SetFrameLevel(swatch:GetFrameLevel() + 10)
+                readyColorBlock:EnableMouse(true)
+                readyColorBlock:SetScript("OnEnter", function()
+                    EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Show Icon with Ready Text"))
+                end)
+                readyColorBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                EllesmereUI.RegisterWidgetRefresh(function()
+                    readyColorBlock:SetShown(readyOff())
+                end)
                 readyColorBlock:SetShown(readyOff())
-            end)
-            readyColorBlock:SetShown(readyOff())
+            end
         end
     end
     end   -- close Bloodlust hidden-while-Never gate
