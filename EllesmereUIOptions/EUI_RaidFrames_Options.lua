@@ -1757,6 +1757,13 @@ initFrame:SetScript("OnEvent", function(self)
         -- The managers draw over the scroll frame: no inline search there.
         noSearchPages = { [PAGE_BUFFS] = true, [PAGE_DM] = true, [PAGE_CLICKCAST] = true },
         searchTerms = rfSearchTerms,
+        -- Compare Profiles reads a page's rows after its hidden build (or from
+        -- the cache, off screen): with that page's party context, as built.
+        compareReadPage = function(pageName, fn)
+            local saved = optState._partyCtx
+            optState._partyCtx = (pageName == PAGE_PARTY)
+            return RestorePartyCtx(saved, xpcall(fn, WithStack))
+        end,
         buildPage   = function(pageName, parent, yOffset)
             -- The cleanup/preview logic below acts on live state (BM/CC roots, raid/party preview overlays over the player's real frames) keyed only on the pageName being built, not what the player is actually looking at. An off-screen search pre-build cycles pageName through every page in `pages`, so NONE of it may run here.
             -- PAGE_BUFFS / PAGE_CLICKCAST go further: their builders (BuildBuffManagerPage -> ns.BM_BuildPage, ns.CC_BuildPage) bypass `parent` and build directly onto the live shared EllesmereUI._scrollFrame, so building them here would inject visible UI over whatever is on screen. Skip them; they index normally on the player's first live visit.

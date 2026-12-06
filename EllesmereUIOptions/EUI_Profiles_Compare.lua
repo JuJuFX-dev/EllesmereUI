@@ -1620,9 +1620,15 @@ end
 
 local function CountRows(cfgs, folder, page)
     local n, labels = 0, {}
-    local aVals = ReadCfgs(cfgs)
-    local bVals
-    local _, inB = UnderBKey(folder, page, function() bVals = ReadCfgs(cfgs) end)
+    local aVals, bVals, inB
+    -- in the page's own read context (a pass reads after the build is done)
+    local function Read()
+        aVals = ReadCfgs(cfgs)
+        local _
+        _, inB = UnderBKey(folder, page, function() bVals = ReadCfgs(cfgs) end)
+    end
+    local Ctx = EllesmereUI.ComparePageContext
+    if Ctx then Ctx(folder, page, Read) else Read() end
     if inB == false then return OnlyInA() end
     if #cfgs == 0 or not bVals then return n, labels end
     for i = 1, #cfgs do
