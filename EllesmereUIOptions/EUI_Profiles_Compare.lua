@@ -556,13 +556,19 @@ end
 
 -- Hold to Peek's build of a page (S.peekBuilding, inside the swap): fn runs
 -- with the real profiles for the one call (db.profile, Nameplates' alias and
--- the kept tables of EllesmereUI.CompareRebind; root data stays on B), so a
--- slot builder can keep what only A shows and the peek strikes it. Nil
--- outside that build.  EllesmereUI.CompareInA(fn, ...) -> fn's results
+-- the kept tables of EllesmereUI.CompareRebind and the CDM spec store; root
+-- data stays on B), so a slot builder can keep what only A shows and the
+-- peek strikes it. Nil outside that build.  EllesmereUI.CompareInA(fn, ...) -> fn's results
 do
+    local keptSpell
     local function Point(toReal)
         for db, real in pairs(S.swapped) do
             db.profile = toReal and real or S.copies[db.folder]
+        end
+        if toReal then
+            keptSpell, EllesmereUI._cdmCompareSpecProfiles = EllesmereUI._cdmCompareSpecProfiles, nil
+        else
+            EllesmereUI._cdmCompareSpecProfiles, keptSpell = keptSpell, nil
         end
         if S.npSet then pcall(S.npSet, S.npDB.profile) end
         if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
