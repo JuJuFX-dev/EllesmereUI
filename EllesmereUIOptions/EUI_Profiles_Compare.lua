@@ -453,6 +453,19 @@ UnderB = function(fn, ...)
             db.profile = c
         end
     end
+    -- Nameplates keeps a profile alias per file (p, set through SetProfile):
+    -- pointed at B for the call, then at the real table, so getters reading
+    -- it follow the swap and none is left on the copy.
+    local npDB, npSet
+    for db in pairs(saved) do
+        if db.folder == "EllesmereUINameplates" then
+            local mns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUINameplates
+            local I = type(mns) == "table" and rawget(mns, "_npInternals")
+            npSet = type(I) == "table" and rawget(I, "SetProfile") or nil
+            npDB = npSet and db
+        end
+    end
+    if npSet then pcall(npSet, npDB.profile) end
     -- Profile-root data: the same rule, put back before UnderB returns.
     local r, aRoot = S.root, S.aRoot
     local savedFields, savedFonts
@@ -476,6 +489,7 @@ UnderB = function(fn, ...)
     local ok, err = pcall(fn, ...)
     EllesmereUI._cdmCompareSpecProfiles = nil
     for db, real in pairs(saved) do db.profile = real end
+    if npSet then pcall(npSet, npDB.profile) end
     if savedFields then
         for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
     end
