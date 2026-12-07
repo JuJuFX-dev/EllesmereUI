@@ -2258,6 +2258,34 @@ end
 
 local UpdateManagerTiles   -- forward (the manager-page tiles, below)
 
+-- A marked row's tint and 2px bar on a selector button or manager tile: its
+-- own frame on f (field: where f keeps it, pooled with f), shown when on.
+local function MarkTint(f, field, on)
+    local tint = f[field]
+    if on and not tint then
+        tint = CreateFrame("Frame", nil, f)
+        tint:SetAllPoints()
+        tint:EnableMouse(false)
+        local t = tint:CreateTexture(nil, "OVERLAY", nil, 6)
+        t:SetAllPoints()
+        t:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.12)
+        local bar = tint:CreateTexture(nil, "OVERLAY", nil, 7)
+        bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
+        bar:SetPoint("TOPLEFT", tint, "TOPLEFT", 0, 0)
+        bar:SetPoint("BOTTOMLEFT", tint, "BOTTOMLEFT", 0, 0)
+        bar:SetWidth(2)
+        f[field] = tint
+        local Pool = EllesmereUI._Pool
+        if Pool and Pool.Gen and Pool.Gen(f) then
+            Pool.Attach(f, tint, field, function(h) h:Hide() end)
+        end
+    end
+    if tint then
+        tint:SetFrameLevel(f:GetFrameLevel() + 1)
+        tint:SetShown(on and true or false)
+    end
+end
+
 -- Every tracked selector still dressed as one (btn._cmpSel, a Lua key the
 -- options pool clears when the button is dressed for something else).
 local function UpdateSelectorBadges()
@@ -2290,30 +2318,7 @@ local function UpdateSelectorBadges()
                 btn._euiCmpSel._rows = nil
             end
             -- a group selector (CompareGroupMenu) is tinted like a marked row
-            -- (its own frame on the button, as a row mark's tint)
-            local tint = btn._euiCmpSelTint
-            if n > 0 and info.tint and not tint then
-                tint = CreateFrame("Frame", nil, btn)
-                tint:SetAllPoints()
-                tint:EnableMouse(false)
-                local t = tint:CreateTexture(nil, "OVERLAY", nil, 6)
-                t:SetAllPoints()
-                t:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.12)
-                local bar = tint:CreateTexture(nil, "OVERLAY", nil, 7)
-                bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
-                bar:SetPoint("TOPLEFT", tint, "TOPLEFT", 0, 0)
-                bar:SetPoint("BOTTOMLEFT", tint, "BOTTOMLEFT", 0, 0)
-                bar:SetWidth(2)
-                btn._euiCmpSelTint = tint
-                local Pool = EllesmereUI._Pool
-                if Pool and Pool.Gen and Pool.Gen(btn) then
-                    Pool.Attach(btn, tint, "_euiCmpSelTint", function(h) h:Hide() end)
-                end
-            end
-            if tint then
-                tint:SetFrameLevel(btn:GetFrameLevel() + 1)
-                tint:SetShown(n > 0 and info.tint and true or false)
-            end
+            MarkTint(btn, "_euiCmpSelTint", n > 0 and info.tint)
         elseif btn._euiCmpStruck then
             -- Dressed for something else since: its strike goes.
             if EllesmereUI.SetStrike then Strike(btn._euiCmpStruck, false) end
@@ -2416,6 +2421,8 @@ do
         end
         local n = onlyB and 1 or e and (e.onlyA and 1 or e.n) or 0
         local p = tile._euiCmpTile
+        -- tinted like a marked row, with its circle
+        MarkTint(tile, "_euiCmpTileTint", n > 0)
         if n <= 0 then
             if p then p:Hide() end
             return
@@ -2449,7 +2456,10 @@ do
     UpdateManagerTiles = function()
         for tile, info in pairs(tiles) do
             if tile._cmpTile == info then Update(tile, info)
-            elseif tile._euiCmpTile then tile._euiCmpTile:Hide() end
+            else
+                if tile._euiCmpTile then tile._euiCmpTile:Hide() end
+                if tile._euiCmpTileTint then tile._euiCmpTileTint:Hide() end
+            end
         end
     end
     -- key: the tile's entry as the page's selector variants name it.
