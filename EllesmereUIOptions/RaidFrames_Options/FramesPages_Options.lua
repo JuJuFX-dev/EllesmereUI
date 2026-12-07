@@ -1624,8 +1624,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                   disabled=function() return InCombatLockdown() end,
                   disabledTooltip=EllesmereUI.L("Unavailable in combat"), rawTooltip=true },
         }
-        -- cmpToggles: Compare Profiles counts these switches (no Spec Overrides capture)
-        cogShow = select(2, EllesmereUI.BuildInlineCog(rgn, { title = "Show Groups", rows = cogRows, cmpToggles = true }))
+        cogShow = select(2, EllesmereUI.BuildInlineCog(rgn, { title = "Show Groups", rows = cogRows }))
     end
         end
 

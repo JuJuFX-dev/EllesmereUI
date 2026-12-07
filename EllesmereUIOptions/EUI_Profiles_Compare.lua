@@ -1681,8 +1681,8 @@ local function IsExcludedPage()
 end
 
 -- Compare Profiles: the cfg a region counts with. A Compare-only cfg
--- (_cmpCfg) wins over the slot's Spec Overrides cfg; a cog's checklists
--- (_cmpExtra, EllesmereUI.CompareCogChecklists) join it as one row, built
+-- (_cmpCfg) wins over the slot's Spec Overrides cfg; its cogs' settings
+-- (EllesmereUI.CompareCogCfg) join it as one row, built
 -- once per pair. A list of elements (_cmpItems, EllesmereUI.CompareItems)
 -- rides on the result as cmpItems, a row gate (_cmpShown,
 -- EllesmereUI.CompareGateRows) as cmpShown. rawget: absorbers answer every
@@ -1694,7 +1694,7 @@ do
     local function SlotCfg(region)
         local cfg = rawget(region, "_cmpCfg") or rawget(region, "_captureCfg")
         if type(cfg) ~= "table" or cfg.noCapture then cfg = nil end
-        local extra = rawget(region, "_cmpExtra")
+        local extra = EllesmereUI.CompareCogCfg and EllesmereUI.CompareCogCfg(region)
         if type(extra) ~= "table" then return cfg end
         if not cfg then return extra end
         local j = joined[extra]
@@ -1889,7 +1889,9 @@ local function RowDiffs(cfg, aRow, bRow)
                 ta, tb, bGone = table.concat(aList, ", "), table.concat(bList, ", "), false
             end
             diffs[#diffs + 1] = {
-                part = L(acc.text or cfg.text or "Value"),
+                -- a cog's setting: its cog or list name first, each translated
+                part = (acc.cmpPre and acc.text) and Lf("%1$s: %2$s", L(acc.cmpPre), L(acc.text))
+                    or L(acc.text or cfg.text or "Value"),
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
                 b = tb or "?", bR = br, bG = bg, bB = bb,
                 -- slotGone: the slot's own content (cmpGone) is missing in B,

@@ -5188,7 +5188,24 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 tip = StackThreshHelpTip(),
                 disabled = function() local bd = SelectedTBB(); return not (bd and bd.stackThresholdEnabled) end,
                 disabledTooltip = "Stack Threshold",
+                -- Compare Profiles: the editor's switch; its list is below
+                cmpRows = { { type = "toggle", label = "Use Multiple Thresholds",
+                    get = function() local bd = SelectedTBB(); return bd and bd.stackThresholdMulti or false end } },
             })
+            -- Compare Profiles: the editor's stops while they drive the bar,
+            -- one element per stack count
+            EllesmereUI.CompareItems(rgn, "Stack Thresholds", function()
+                local bd, out = SelectedTBB(), {}
+                if not (bd and bd.stackThresholdEnabled and bd.stackThresholdMulti) then return out end
+                for _, e in ipairs(type(bd.stackThresholds) == "table" and bd.stackThresholds or {}) do
+                    local v = tonumber(e.value)
+                    if v then
+                        out[#out + 1] = { key = v, text = EllesmereUI.Lf("%1$d Stacks", v), value = e,
+                            chip = string.format("#%02x%02x%02x", (e.r or 0) * 255 + 0.5, (e.g or 0) * 255 + 0.5, (e.b or 0) * 255 + 0.5) }
+                    end
+                end
+                return out
+            end)
 
             local threshSwatch, updateThreshSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, threshRow:GetFrameLevel() + 3,

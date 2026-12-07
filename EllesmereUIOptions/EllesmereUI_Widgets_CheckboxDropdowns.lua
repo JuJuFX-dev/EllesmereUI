@@ -176,8 +176,8 @@ end
 -- placeholder _captureCfg stays Spec Overrides'). The caller runs it on the
 -- index pass's stand-in row too, so the frameless count matches the page.
 -- items may be a function (read now). Compare never writes: no setter.
--- One toggle accessor per checkable item into accs (prefix: "<row>: " for a
--- cog's list).
+-- One toggle accessor per checkable item into accs (prefix: a cog list's row
+-- label, cmpPre; Compare shows "<prefix>: <item>").
 local function CheckAccessors(accs, items, getFn, prefix)
     if type(items) == "function" then
         local ok, r = pcall(items); items = ok and r or nil
@@ -185,11 +185,11 @@ local function CheckAccessors(accs, items, getFn, prefix)
     for _, it in ipairs(type(items) == "table" and items or {}) do
         local k = it.key
         if k ~= nil and not (it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
-            local name = (prefix or "") .. (type(it.label) == "string" and it.label or tostring(k))
-            accs[#accs + 1] = { type = "toggle", text = name,
+            local name = type(it.label) == "string" and it.label or tostring(k)
+            accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix,
                 getValue = function() return getFn(k) and true or false end }
             if it.dual then
-                accs[#accs + 1] = { type = "toggle", text = name .. " (Hide)",
+                accs[#accs + 1] = { type = "toggle", text = name .. " (Hide)", cmpPre = prefix,
                     getValue = function() return getFn(k, true) and true or false end }
             end
         end
@@ -232,52 +232,146 @@ function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn)
     rawset(rgn, "_cmpCfg", #accs > 0 and { type = "multi", text = label, accessors = accs } or nil)
 end
 
--- Compare Profiles: the checklists (reordercheck rows) of an inline cog on
--- rgn, one toggle per item in rgn._cmpExtra, plus the drag order of a row
--- with row.cmpOrder or row.openOrder; a reorder row (no boxes) adds its order
--- unless row.disabled() is true. Spec Overrides skips these rows, so they stay
--- out of _captureCfg; a row with captureRows is captured already.
-function EllesmereUI.CompareCogChecklists(rgn, opts)
-    if type(rgn) ~= "table" or type(opts) ~= "table" then return end
-    local rows = opts.rows
-    if opts.sections then
-        rows = {}
-        for _, sec in ipairs(opts.sections) do
-            for _, row in ipairs(sec.rows or {}) do rows[#rows + 1] = row end
+-- Compare Profiles: the settings of the inline cogs on rgn. A build only
+-- leaves the cog's opts on the region (_cmpCogs, more in _cmpCogsMore); the
+-- accessors are made by EllesmereUI.CompareCogCfg, which runs while Compare
+-- reads the page, once per cog. Every cog adds its checklists (reordercheck:
+-- one toggle per item, plus the order of row.cmpOrder or row.openOrder) and
+-- reorder rows (unless row.disabled() is true); a cog without captureRegion
+-- also adds every row Spec Overrides would capture (BuildInlineCog's rule),
+-- multiswatch and togglecolor rows, and opts.cmpRows (a custom popup's rows).
+do
+    local cogAccs = setmetatable({}, { __mode = "k" })    -- opts -> accessors
+    local regionCfg = setmetatable({}, { __mode = "k" })  -- rgn -> { cog, n, cfg }
+
+    local function Fn(f) return type(f) == "function" and f or nil end
+
+    local function Build(opts)
+        local accs = {}
+        local full = not opts.captureRegion
+        local title = type(opts.title) == "string" and opts.title or nil
+        local cmpOnly = false   -- opts.cmpRows: read only, no setter needed
+        local function Add(row, sec)
+            if type(row) ~= "table" or row.noCapture then return end
+            local first, t = #accs + 1, row.type
+            local pre = type(row.label) == "string" and row.label or nil
+            if row.captureRows then
+                -- with captureRegion these are in the slot's capture already
+                if full then
+                    for _, cr in ipairs(row.captureRows) do Add(cr) end
+                end
+            elseif t == "reordercheck" and Fn(row.get) then
+                CheckAccessors(accs, row.items, row.get, pre)
+                local of = row.cmpOrder or row.openOrder
+                if of then
+                    OrderAccessor(accs, row.items, of, row.get, "Order")
+                    accs[#accs].cmpPre = pre
+                end
+            elseif t == "reorder" and row.items then
+                OrderAccessor(accs, row.items, function()
+                    if Fn(row.disabled) and row.disabled() then return nil end
+                    return row.cmpOrder and row.cmpOrder() or {}
+                end, nil, "Order")
+                accs[#accs].cmpPre = pre
+            elseif not full then
+                return
+            elseif t == "togglecolor" then
+                -- the switch, and its colour while it is on in A or B
+                local getT = Fn(row.getToggle) or Fn(row.get)
+                if getT then
+                    accs[#accs + 1] = { type = "toggle", text = row.label, cmpPre = title, getValue = getT }
+                end
+                if Fn(row.getColor) then
+                    accs[#accs + 1] = { type = "colorpicker", text = row.label, cmpPre = title,
+                        hasAlpha = row.hasAlpha, getValue = row.getColor, cmpGate = getT }
+                end
+            elseif t == "multiswatch" then
+                -- as a page's multiSwatch slot (DualRow BuildHalf)
+                for _, sc in ipairs(type(row.swatches) == "table" and row.swatches or {}) do
+                    if type(sc) == "table" and Fn(sc.getValue) and sc.setValue then
+                        local gp = sc.gradientPicker
+                        accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or row.label, cmpPre = title,
+                            hasAlpha = sc.hasAlpha, getValue = sc.getValue,
+                            cmpGate = type(gp) == "table" and gp.enabled or nil }
+                    end
+                end
+            elseif Fn(row.get) and (row.set or cmpOnly) and t ~= "button" then
+                accs[#accs + 1] = { type = t, text = row.label, cmpPre = title, getValue = row.get,
+                    hasAlpha = row.hasAlpha, min = row.min, max = row.max, step = row.step,
+                    values = row.values, order = row.order }
+            end
+            -- a hidden row or section shows nothing: unset in that profile
+            local sh, rh = sec and Fn(sec.hidden), Fn(row.hidden)
+            if (sh or rh) and #accs >= first then
+                local function Shown() return not ((sh and sh()) or (rh and rh())) end
+                for i = first, #accs do
+                    local inner = accs[i].cmpShown
+                    accs[i].cmpShown = inner and function() return Shown() and inner() end or Shown
+                end
+            end
         end
-    end
-    local accs = {}
-    local function Add(row)
-        if row.captureRows or row.noCapture then return end
-        local pre = type(row.label) == "string" and (row.label .. ": ") or ""
-        if row.type == "reordercheck" and type(row.get) == "function" then
-            CheckAccessors(accs, row.items, row.get, pre ~= "" and pre or nil)
-            local of = row.cmpOrder or row.openOrder
-            if of then OrderAccessor(accs, row.items, of, row.get, pre .. "Order") end
-        elseif row.type == "toggle" and opts.cmpToggles and type(row.get) == "function" then
-            -- opts.cmpToggles: a cog without captureRegion whose switches count
-            accs[#accs + 1] = { type = "toggle", text = row.label, getValue = row.get }
-        elseif row.type == "reorder" and row.items then
-            OrderAccessor(accs, row.items, function()
-                if type(row.disabled) == "function" and row.disabled() then return nil end
-                return row.cmpOrder and row.cmpOrder() or {}
-            end, nil, pre .. "Order")
+        -- row.cmpRows: lists of a popup the row opens on a click (read only here)
+        local function AddRows(rows, sec)
+            for _, row in ipairs(type(rows) == "table" and rows or {}) do
+                Add(row, sec)
+                for _, sub in ipairs(type(row.cmpRows) == "table" and row.cmpRows or {}) do Add(sub, sec) end
+            end
         end
+        if opts.sections then
+            for _, sec in ipairs(opts.sections) do AddRows(sec.rows, sec) end
+        else
+            AddRows(opts.rows)
+        end
+        -- opts.cmpRows: a custom popup's rows, or a function -> rows, title
+        local cr, crTitle = opts.cmpRows, nil
+        if type(cr) == "function" then
+            local ok, r, t = pcall(cr)
+            cr, crTitle = ok and r or nil, ok and t or nil
+        end
+        if type(crTitle) == "string" then title = crTitle end
+        cmpOnly = true
+        AddRows(cr)
+        return accs
     end
-    -- row.cmpRows: lists of a popup the row opens on a click (read only here)
-    for _, row in ipairs(type(rows) == "table" and rows or {}) do
-        Add(row)
-        for _, sub in ipairs(type(row.cmpRows) == "table" and row.cmpRows or {}) do Add(sub) end
+
+    local function AccsOf(opts)
+        local accs = cogAccs[opts]
+        if not accs then accs = Build(opts); cogAccs[opts] = accs end
+        return accs
     end
-    if #accs == 0 then return end
-    -- A second cog on the region joins; the same cog built again does not.
-    local prev = rawget(rgn, "_cmpExtra")
-    if prev and prev.from[opts] then return end
-    if prev then
-        prev.from[opts] = true
-        for i = 1, #accs do prev.accessors[#prev.accessors + 1] = accs[i] end
-    else
-        rawset(rgn, "_cmpExtra", { type = "multi", text = opts.title, accessors = accs, from = { [opts] = true } })
+
+    function EllesmereUI.CompareCogChecklists(rgn, opts)
+        if type(rgn) ~= "table" or type(opts) ~= "table" then return end
+        -- a second cog on the region joins; the same cog built again does not
+        local cur = rawget(rgn, "_cmpCogs")
+        if cur == nil then
+            rawset(rgn, "_cmpCogs", opts)
+        elseif cur ~= opts then
+            local more = rawget(rgn, "_cmpCogsMore")
+            if not more then more = {}; rawset(rgn, "_cmpCogsMore", more) end
+            for i = 1, #more do if more[i] == opts then return end end
+            more[#more + 1] = opts
+        end
+        -- Compare's frameless pass: a cog's region counts like the live one
+        if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
+    end
+
+    -- The cogs' settings on rgn as one cfg ({ type = "multi" }), or nil.
+    function EllesmereUI.CompareCogCfg(rgn)
+        local cog = rawget(rgn, "_cmpCogs")
+        if type(cog) ~= "table" then return nil end
+        local more = rawget(rgn, "_cmpCogsMore")
+        local n = more and #more or 0
+        local c = regionCfg[rgn]
+        if c and c.cog == cog and c.more == more and c.n == n then return c.cfg end
+        local accs = {}
+        for _, a in ipairs(AccsOf(cog)) do accs[#accs + 1] = a end
+        for i = 1, n do
+            for _, a in ipairs(AccsOf(more[i])) do accs[#accs + 1] = a end
+        end
+        local cfg = #accs > 0 and { type = "multi", text = cog.title, accessors = accs } or nil
+        regionCfg[rgn] = { cog = cog, more = more, n = n, cfg = cfg }
+        return cfg
     end
 end
 
