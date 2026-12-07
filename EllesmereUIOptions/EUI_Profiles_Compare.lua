@@ -2364,28 +2364,29 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
         end
         local v = vCache
         if not (v and v.group) then return 0 end
-        local n, labels = 0, {}
+        -- one per differing entry, rows as on the badge card
+        local rows = {}
         for vk, e in pairs(r.variants) do
-            local c = e.onlyA and 1 or e.n or 0
-            if c > 0 and v.group(vk) == key then
-                n = n + c
-                labels[#labels + 1] = v.label and v.label(vk) or tostring(vk)
+            if (e.onlyA or (e.n or 0) > 0) and v.group(vk) == key then
+                rows[#rows + 1] = { part = v.label and v.label(vk) or tostring(vk),
+                    a = e.onlyA and "-" or tostring(e.n), b = e.onlyA and S.aName or "-", partGone = e.onlyA and true or nil }
             end
         end
         for _, e in ipairs(r.onlyB or {}) do
-            if v.group(e.key) == key then
-                n = n + 1
-                labels[#labels + 1] = Lf("%1$s (only in '%2$s')", e.text, S.bName or "?")
-            end
+            if v.group(e.key) == key then rows[#rows + 1] = { part = e.text, a = "-", b = S.bName } end
         end
-        table.sort(labels)
-        return n, labels
+        table.sort(rows, function(x, y) return tostring(x.part) < tostring(y.part) end)
+        return #rows, rows
     end
     local o = menuOpts or {}
     o.notePill = function(key) local n = Group(key); return n > 0 and tostring(n) or nil end
     o.noteTip = function(key)
-        local n, labels = Group(key)
-        return n > 0 and table.concat(labels, "\n") or nil
+        local n, rows = Group(key)
+        if n == 0 then return nil end
+        return function(pill, show)
+            if show then ShowCard(pill, Lf("%1$d entries differ", n), rows, { L("Entry"), L("Rows"), L("Only in") })
+            else HideCard() end
+        end
     end
     if not menuOpts then ddBtn._menuOpts = o end
     Track(ddBtn, folder, page)
