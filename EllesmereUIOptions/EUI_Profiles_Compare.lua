@@ -1090,6 +1090,11 @@ ShowCard = function(owner, title, diffs, header)
                 gone = d.bGone, partGone = d.partGone }
         end
     end
+    -- a value cell's own colour (d.aTint / d.bTint with an rgb), or nil
+    local function TintOf(d, c)
+        local t = d and (c == 2 and d.aTint or c == 3 and d.bTint) or nil
+        return t and t[1] and t or nil
+    end
     local colW, n = { 0, 0, 0 }, 0
     for r = 1, #rows do
         for c = 1, 3 do
@@ -1103,6 +1108,9 @@ ShowCard = function(owner, title, diffs, header)
                 elseif c == 3 then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
                 elseif c == 2 then fs:SetTextColor(acR, acG, acB, 1)
                 else fs:SetTextColor(1, 1, 1, 1) end
+            elseif TintOf(rows[r].d, c) then
+                local t = TintOf(rows[r].d, c)
+                fs:SetTextColor(t[1], t[2], t[3], 1)
             elseif c == 3 then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
             elseif c == 1 then fs:SetTextColor(1, 1, 1, 0.7)
             else fs:SetTextColor(1, 1, 1, 0.85) end
@@ -1918,6 +1926,9 @@ local function RowDiffs(cfg, aRow, bRow)
                 bGone = bGone, slotGone = (bGone and acc.cmpGone) and true or nil,
                 acc = j, aList = aList, bList = bList,
                 accRef = acc,   -- a cog popup marks its row (CompareCogRows)
+                -- a value's own colour (cmpTint(v) -> r, g, b: Show / Hide lanes)
+                aTint = acc.cmpTint and { acc.cmpTint(av) } or nil,
+                bTint = acc.cmpTint and { acc.cmpTint(bv) } or nil,
             }
         end
     end

@@ -178,6 +178,17 @@ end
 -- items may be a function (read now). Compare never writes: no setter.
 -- One toggle accessor per checkable item into accs (prefix: a cog list's row
 -- label, cmpPre; Compare shows "<prefix>: <item>").
+local DUAL_VALUES = { show = "Show", hide = "Hide", off = "-" }
+local DUAL_ORDER = { "show", "hide", "off" }
+-- the menu's box colours: the accent for Show, its red for Hide
+local function DualTint(v)
+    if v == "show" then
+        local g = EllesmereUI.ELLESMERE_GREEN
+        if g then return g.r, g.g, g.b end
+    elseif v == "hide" then
+        return 0.85, 0.3, 0.3
+    end
+end
 local function CheckAccessors(accs, items, getFn, prefix)
     if type(items) == "function" then
         local ok, r = pcall(items); items = ok and r or nil
@@ -186,11 +197,17 @@ local function CheckAccessors(accs, items, getFn, prefix)
         local k = it.key
         if k ~= nil and not (it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
             local name = type(it.label) == "string" and it.label or tostring(k)
-            accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix,
-                getValue = function() return getFn(k) and true or false end }
             if it.dual then
-                accs[#accs + 1] = { type = "toggle", text = name .. " (Hide)", cmpPre = prefix,
-                    getValue = function() return getFn(k, true) and true or false end }
+                -- both lanes as one line: Show / Hide / -, tinted like the boxes
+                accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix,
+                    values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
+                    getValue = function()
+                        if getFn(k, true) then return "hide" end
+                        return getFn(k) and "show" or "off"
+                    end }
+            else
+                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix,
+                    getValue = function() return getFn(k) and true or false end }
             end
         end
     end
