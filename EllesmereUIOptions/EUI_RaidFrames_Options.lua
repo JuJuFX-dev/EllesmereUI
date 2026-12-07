@@ -1769,13 +1769,18 @@ initFrame:SetScript("OnEvent", function(self)
         searchTerms = rfSearchTerms,
         -- Compare Profiles reads a page's rows after its hidden build (or from
         -- the cache, off screen): with that page's party context, as built.
-        -- Compare Profiles only: one variant per Debuff Manager entry; the
-        -- page draws on the scroll frame, so every entry is built hidden.
+        -- Compare Profiles only: one variant per Debuff Manager entry and per
+        -- Buff Manager indicator; the pages draw on the scroll frame, so every
+        -- entry is built hidden.
         getPrebuildVariants = function(pageName, allInstances)
-            if pageName ~= PAGE_DM or not allInstances then return nil end
-            return ns.DMP_CompareVariants and ns.DMP_CompareVariants() or nil
+            if not allInstances then return nil end
+            if pageName == PAGE_DM then
+                return ns.DMP_CompareVariants and ns.DMP_CompareVariants() or nil
+            elseif pageName == PAGE_BUFFS then
+                return ns.BM_CompareVariants and ns.BM_CompareVariants() or nil
+            end
         end,
-        compareRootPages = { [PAGE_DM] = true },
+        compareRootPages = { [PAGE_DM] = true, [PAGE_BUFFS] = true },
         compareReadPage = function(pageName, fn)
             local saved = optState._partyCtx
             optState._partyCtx = (pageName == PAGE_PARTY)
@@ -1791,6 +1796,10 @@ initFrame:SetScript("OnEvent", function(self)
                 -- rows only, see DMP_BuildPage).
                 if pageName == PAGE_DM and EllesmereUI._comparePrebuild and ns.DMP_BuildPage then
                     return ns.DMP_BuildPage(pageName, parent, yOffset)
+                end
+                -- and the Buff Manager per indicator (its settings only)
+                if pageName == PAGE_BUFFS and EllesmereUI._comparePrebuild and ns.BM_BuildCompareSettings then
+                    return ns.BM_BuildCompareSettings(pageName, parent, yOffset)
                 end
                 if pageName == PAGE_MAIN or pageName == PAGE_PARTY then
                     local saved = optState._partyCtx

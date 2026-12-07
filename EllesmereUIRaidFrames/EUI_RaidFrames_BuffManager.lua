@@ -2219,6 +2219,7 @@ do
     end
 end
 
+local BM_BuildIndicatorSettings   -- forward (below BM_BuildPage)
 function ns.BM_BuildPage(pageName, parent, yOffset)
     local W = EllesmereUI.Widgets
     if not W then return 0 end
@@ -2599,7 +2600,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 end
                 -- Pill: the PER-SPEC enable ONLY; a group-level disable dims
                 -- the tile instead (the control can never look dead).
-                tileY = tileY - EllesmereUI.BuildManagerTile(sidebarFrame, tileY, {
+                local gh, gtile = EllesmereUI.BuildManagerTile(sidebarFrame, tileY, {
                     width = sidebarW, fontPath = fontPath, icon = face,
                     title = gind.name and EllesmereUI.L(gind.name) or EllesmereUI.L(gTypeName),
                     titleUnclamped = true, posText = posText, subtitle = gname,
@@ -2622,6 +2623,11 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         EllesmereUI:RefreshPage(true)
                     end),
                 })
+                tileY = tileY - gh
+                -- Compare Profiles: counted once, at its owner bucket's entry
+                if EllesmereUI.CompareTile then
+                    EllesmereUI.CompareTile(gtile, "EllesmereUIRaidFrames", "Buff Manager", gkey .. "" .. tostring(gind.id))
+                end
             end
         end
     end
@@ -2748,6 +2754,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 })
             end,
         })
+        if EllesmereUI.CompareTile then
+            EllesmereUI.CompareTile(tile, "EllesmereUIRaidFrames", "Buff Manager", selectedSpecKey .. "" .. tostring(ind.id))
+        end
 
         -- Frame Alpha is removed: the notice covers the tile body but leaves the right controls usable so it can still be toggled off or deleted.
         if ind.type == "framealpha" then
@@ -3465,13 +3474,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     elseif selectedIndicator then
         local ind = selectedIndicator
         local indType = ind.type
-        local typeInfo = INDICATOR_TYPE_MAP[indType]
-
-        -- v2: Assigned Filters section leads the settings (built by the manager-pages
-        -- file; returns the new y cursor); the rest of the legacy per-type settings apply to the same v2 indicator table.
-        if ns.BMP_BuildAssignedFilters then
-            sy = ns.BMP_BuildAssignedFilters(leftFrame, sy, ind, fontPath)
-        end
 
         -- Build title: accent "Icon Indicator: " + white "Rejuvenation, Lifebloom"
         local typeName = INDICATOR_TYPE_MAP[indType] and INDICATOR_TYPE_MAP[indType].name or indType
@@ -3498,873 +3500,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             spellsTitle:SetText(#spellNames > 0 and ("(" .. table.concat(spellNames, ", ") .. ")") or EllesmereUI.L("(no spells)"))
         end
 
-        -- Helper: build a DualRow inside leftFrame
-        local function SettingsRow(leftCfg, rightCfg)
-            local row
-            row, h = W:DualRow(leftFrame, sy, leftCfg, rightCfg)
-            sy = sy - h
-            return row
-        end
-
-        -- Own Only is per-INDICATOR (no per-source dropdown).
-        local function BuildOwnOnlyRow()
-            SettingsRow(
-                { type="toggle", text="Own Only",
-                  tooltip="Only show buffs cast by you.",
-                  getValue=function() return ind.ownOnly == true end,
-                  setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end },
-                { type="label", text="" })
-        end
-
-        -- Auto-default growth direction based on position
-        local function GetDefaultGrow(pos)
-            if pos == "RIGHT" or pos == "TOPRIGHT" or pos == "BOTTOMRIGHT" then return "LEFT" end
-            if pos == "LEFT" or pos == "TOPLEFT" or pos == "BOTTOMLEFT" then return "RIGHT" end
-            if pos == "TOP" then return "DOWN" end
-            if pos == "BOTTOM" then return "UP" end
-            return "RIGHT"
-        end
-
-        -- THRESHOLD TEXT (after DISPLAY, for placed types icon/square/bar): recolors
-        -- duration text below the threshold via the engine color curve (secret-safe);
-        -- default OFF so existing indicators are unchanged.
-        local function BuildThresholdRow()
-            _, h = W:SectionHeader(leftFrame, "THRESHOLD TEXT", sy); sy = sy - h
-
-            -- Sub-settings are interactive only while Enable Threshold is on.
-            local thOff = function() return not ind.thresholdEnabled end
-
-            -- The engine color curve is the only threshold display the duration bindings support.
-            local thRow = SettingsRow(
-                { type="toggle", text="Enable Threshold Text",
-                  getValue=function() return ind.thresholdEnabled or false end,
-                  setValue=function(v) ind.thresholdEnabled = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end },
-                { type="slider", text="Threshold (sec)", min=1, max=10, step=1, trackWidth=120,
-                  disabled=thOff, disabledTooltip="Enable Threshold Text",
-                  getValue=function() return ind.threshold or 3 end,
-                  setValue=function(v) ind.threshold = v; ReloadAndUpdate() end })
-
-            -- Inline swatch on the toggle: threshold text color; dimmed and inert while the threshold is off.
-            do
-                local rgn = thRow._leftRegion
-                local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                    rgn, thRow:GetFrameLevel() + 3,
-                    function()
-                        local c = ind.thresholdColor or { r=1, g=0.2, b=0.2 }
-                        return c.r, c.g, c.b
-                    end,
-                    function(r, g, b)
-                        ind.thresholdColor = { r=r, g=g, b=b }
-                        ReloadAndUpdate()
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                swatch:SetPoint("RIGHT", rgn._control, "LEFT", -8, 0)
-                -- Click-gate while the threshold is off (dimmed swatch).
-                local origClick = swatch:GetScript("OnClick")
-                swatch:SetScript("OnClick", function(self, ...)
-                    if thOff() then return end
-                    if origClick then origClick(self, ...) end
-                end)
-                swatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(swatch, thOff()
-                        and EllesmereUI.DisabledTooltip("Enable Threshold Text")
-                        or "Threshold Text Color")
-                end)
-                swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local function SwatchState()
-                    swatch:SetAlpha(thOff() and 0.3 or 1)
-                end
-                EllesmereUI.RegisterWidgetRefresh(function() updateSwatch(); SwatchState() end)
-                SwatchState()
-                rgn._lastInline = swatch
-            end
-
-        end
-
-        if indType == "icon" or indType == "square" then
-            -----------------------------------------------------------
-            --  CORE
-            -----------------------------------------------------------
-            _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
-
-            -- Assignment lives in ASSIGNED BUFFS: rows are Position | Growth
-            -- Direction, then Own Only.
-            -- Own Only is per-INDICATOR (no per-source dropdown).
-            local ownCfg =
-                { type="toggle", text="Own Only",
-                  tooltip="Only show buffs cast by you.",
-                  getValue=function() return ind.ownOnly == true end,
-                  setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end }
-            -- Position gains an "Anchor To" subnav (v2): picking another indicator
-            -- of the SAME type continues its run; anchored position/growth/wrap come from the target.
-            local posValues, posOrder = {}, {}
-            for _, k in ipairs(POSITION_ORDER) do
-                posOrder[#posOrder + 1] = k
-                posValues[k] = POSITION_VALUES[k]
-            end
-            local anchorVals = {}
-            local list = GetSpecIndicators(db, selectedSpecKey) or {}
-            local byId = {}
-            for i = 1, #list do
-                if list[i].id ~= nil then byId[list[i].id] = list[i] end
-            end
-            -- Following the candidate's own anchor links must never reach back to this indicator (no cycles).
-            local function WouldCycle(target)
-                local seen, cur = {}, target
-                while cur do
-                    if cur == ind or seen[cur] then return true end
-                    seen[cur] = true
-                    cur = cur.anchorTo and byId[cur.anchorTo] or nil
-                end
-                return false
-            end
-            local ao = {}
-            for i = 1, #list do
-                local t = list[i]
-                if t ~= ind and t.id ~= nil and t.enabled
-                    and (t.type or "icon") == (indType or "icon")
-                    and not WouldCycle(t) then
-                    local key = "@" .. t.id
-                    local label = (t.name and t.name ~= "" and t.name) or nil
-                    if not label then
-                        local sid = ns.BM2_PreferredSpell and ns.BM2_PreferredSpell(t, SelectedBucketClass())
-                        local nm = sid and C_Spell and C_Spell.GetSpellName
-                            and C_Spell.GetSpellName(sid)
-                        label = nm or ("Indicator " .. t.id)
-                    end
-                    anchorVals[key] = label
-                    ao[#ao + 1] = key
-                end
-            end
-            if #ao > 0 then
-                -- Subnav children report through onSelect (they never
-                -- reach the dropdown's setValue); route both paths into
-                -- the shared setter below. "Anchor To" leads the list.
-                posValues["__anchor"] = { text = "Anchor To", subnav = {
-                    values = anchorVals, order = ao,
-                    onSelect = function(childKey)
-                        local tid = type(childKey) == "string"
-                            and string.match(childKey, "^@(%d+)$")
-                        if tid then
-                            ind.anchorTo = tonumber(tid)
-                            ReloadAndUpdate()
-                            EllesmereUI:RefreshPage()
-                        end
-                    end,
-                    icon = function(key)
-                        local id = tonumber(string.match(key, "^@(%d+)$"))
-                        local t = id and byId[id]
-                        local sid = t and ns.BM2_PreferredSpell and ns.BM2_PreferredSpell(t, SelectedBucketClass())
-                        return sid and C_Spell and C_Spell.GetSpellTexture
-                            and C_Spell.GetSpellTexture(sid) or nil
-                    end,
-                } }
-                tinsert(posOrder, 1, "__anchor")
-            end
-            local Anchored = function() return ind.anchorTo ~= nil end
-            local posCfg =
-                { type="dropdown", text="Position", values=posValues, order=posOrder,
-                  getValue=function()
-                      local ak = ind.anchorTo and ("@" .. ind.anchorTo)
-                      if ak and anchorVals[ak] then return ak end
-                      return ind.position or "TOPLEFT"
-                  end,
-                  setValue=function(v)
-                      local tid = type(v) == "string" and string.match(v, "^@(%d+)$")
-                      if tid then
-                          ind.anchorTo = tonumber(tid)
-                      else
-                          ind.anchorTo = nil
-                          ind.position = v
-                          ind.growDirection = GetDefaultGrow(v)
-                      end
-                      ReloadAndUpdate()
-                      EllesmereUI:RefreshPage()
-                  end }
-            local growCfg =
-                { type="dropdown", text="Growth Direction", values=GROW_VALUES, order=GROW_ORDER,
-                  disabled=Anchored, disabledTooltip="Remove the Anchor To position",
-                  getValue=function() return ind.growDirection or "RIGHT" end,
-                  setValue=function(v) ind.growDirection = v; ReloadAndUpdate() end }
-            -- Grid wrap+cap is a container capability (chain groups wrap natively; live
-            -- indicators are linear runs). Icons Per Row rides row 2's right slot (v2 keeps it blank otherwise); Max Icons sits on an inline cog beside it.
-            local perRowCfg
-                perRowCfg =
-                    { type="slider", text="Icons Per Row", min=0, max=20, step=1, trackWidth=120,
-                      tooltip="Wraps into a new row (or column for vertical growth) after this many icons; 0 keeps one continuous run.",
-                      disabled=Anchored, disabledTooltip="Remove the Anchor To position",
-                      getValue=function() return ind.iconsPerRow or 0 end,
-                      setValue=function(v)
-                          ind.iconsPerRow = (v and v > 0) and v or nil
-                          ReloadAndUpdate()
-                      end }
-            local row1, posRow, perRgn
-            posRow = SettingsRow(posCfg, growCfg)
-            row1 = SettingsRow(ownCfg, perRowCfg or { type="label", text="" })
-            if perRowCfg then perRgn = row1._rightRegion end
-            if perRgn then
-                EllesmereUI.BuildInlineCog(perRgn, {
-                    tip = "Max Icons",
-                    title = "Max Icons",
-                    rows = {
-                        { type="slider", label="Max Icons", min=0, max=40, step=1,
-                          get=function() return ind.maxIcons or 0 end,
-                          set=function(v)
-                              ind.maxIcons = (v and v > 0) and v or nil
-                              ReloadAndUpdate()
-                          end },
-                    },
-                })
-            end
-
-            -- Cog for position offset X/Y (rides the Position slot, LEFT in both modes)
-            do
-                local rgn = posRow._leftRegion
-                -- Anchored: only the ALONG-RUN offset does anything (cross-axis
-                -- has no engine expression in a shared flow); Frame Level is inert
-                -- on continuation groups. Run axis comes from the anchor target's growth (terminal root).
-                local function AnchorRunVertical()
-                    if not ind.anchorTo then return nil end
-                    local list = GetSpecIndicators(db, selectedSpecKey) or {}
-                    local byId2 = {}
-                    for i = 1, #list do
-                        if list[i].id ~= nil then byId2[list[i].id] = list[i] end
-                    end
-                    local seen, cur = {}, byId2[ind.anchorTo]
-                    while cur and cur.anchorTo and not seen[cur] do
-                        seen[cur] = true
-                        cur = byId2[cur.anchorTo]
-                    end
-                    if not cur then return nil end
-                    local g = cur.growDirection or "RIGHT"
-                    return g == "UP" or g == "DOWN"
-                end
-                EllesmereUI.BuildInlineCog(rgn, {
-                    title = "Position Offset",
-                    rows = {
-                        { type="slider", label="Offset X", min=-50, max=50, step=1,
-                          disabled=function() return AnchorRunVertical() == true end,
-                          disabledTooltip="A Horizontally Growing Anchor Target",
-                          get=function() return ind.offsetX or 0 end,
-                          set=function(v) ind.offsetX = v; ReloadAndUpdate() end },
-                        { type="slider", label="Offset Y", min=-50, max=50, step=1,
-                          disabled=function() return AnchorRunVertical() == false end,
-                          disabledTooltip="A Vertically Growing Anchor Target",
-                          get=function() return ind.offsetY or 0 end,
-                          set=function(v) ind.offsetY = v; ReloadAndUpdate() end },
-                        { type="dropdown", label="Frame Level", values=FRAMELVL_VALUES, order=FRAMELVL_ORDER,
-                          disabled=function() return ind.anchorTo ~= nil end,
-                          disabledTooltip="An Unanchored Position",
-                          get=function() return ind.frameLevel or "medium" end,
-                          set=function(v) ind.frameLevel = v; ReloadAndUpdate() end },
-                    },
-                })
-            end
-
-            -----------------------------------------------------------
-            --  DISPLAY
-            -----------------------------------------------------------
-            _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
-
-            local IconHidden = function() return indType == "icon" and ind.hideIcon == true end
-            local sizeRow = SettingsRow(
-                { type="slider", text="Size", min=4, max=80, step=1,
-                  getValue=function() return ind.size or 12 end,
-                  setValue=function(v) ind.size = v; ReloadAndUpdate() end },
-                { type="slider", pixel=true, text="Spacing", min=-1, max=10, step=1,
-                  getValue=function() return ind.spacing or 1 end,
-                  setValue=function(v) ind.spacing = v; ReloadAndUpdate() end })
-
-            -- Icon Zoom cog (icon type only): one profile-wide value shared by all icon indicators,
-            -- as are Cropped Icons (bmIconCrop, off) and its Adjust Crop (bmIconCropPercent,
-            -- unset = 10): the icons go shorter than wide, only their top and bottom cut
-            -- (ns.RFC_BmIconH, ns.RFC_BmIconCoords).
-            if indType == "icon" then
-                local rgn = sizeRow._leftRegion
-                EllesmereUI.BuildInlineCog(rgn, {
-                    disabled = IconHidden, disabledTooltip = "Hide Icons", requireState = "disabled",
-                    title = "Icon Zoom",
-                    rows = {
-                        { type="slider", label="Zoom", min=0, max=0.20, step=0.01,
-                          get=function() return ns.db.profile.bmIconZoom or 0.08 end,
-                          set=function(v) ns.db.profile.bmIconZoom = v; ReloadAndUpdate() end },
-                        { type="toggle", label="Cropped Icons",
-                          get=function() return ns.db.profile.bmIconCrop == true end,
-                          set=function(v) ns.db.profile.bmIconCrop = v and true or false; ReloadAndUpdate() end },
-                        EllesmereUI.CropRow(function() return ns.db.profile.bmIconCropPercent end,
-                            function(v) ns.db.profile.bmIconCropPercent = v; ReloadAndUpdate() end,
-                            function() return ns.db.profile.bmIconCrop ~= true end, "Cropped Icons"),
-                    },
-                })
-            end
-
-            SettingsRow(
-                { type="slider", text="Opacity", min=0, max=100, step=1,
-                  disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
-                  getValue=function() return ind.iconOpacity or 100 end,
-                  setValue=function(v) ind.iconOpacity = v; ReloadAndUpdate() end },
-                { type="toggle", text="Duration Swipe",
-                  disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
-                  getValue=function() return ind.showDuration ~= false end,
-                  setValue=function(v) ind.showDuration = v; ReloadAndUpdate() end })
-            sy = ns.RFO_AuraBorderSettings(leftFrame, sy, W,
-                function(k) return ind["indBorder" .. k] end,
-                function(k, v) ind["indBorder" .. k] = v end, ReloadAndUpdate, IconHidden)
-
-            local durRow = SettingsRow(
-                { type="toggle", text="Duration Text",
-                  getValue=function() return ind.showDurationText or false end,
-                  setValue=function(v) ind.showDurationText = v; ReloadAndUpdate() end },
-                { type="toggle", text="Show Stacks",
-                  getValue=function() return ind.showStacks ~= false end,
-                  setValue=function(v) ind.showStacks = v; ReloadAndUpdate() end })
-            do
-                local rgn = durRow._leftRegion
-                EllesmereUI.BuildInlineCog(rgn, {
-                    title = "Duration Text",
-                    rows = {
-                        { type="slider", label="Text Size", min=6, max=26, step=1,
-                          get=function() return ind.durationTextSize or 8 end,
-                          set=function(v) ind.durationTextSize = v; ReloadAndUpdate() end },
-                        { type="slider", label="Offset X", min=-20, max=20, step=1,
-                          get=function() return ind.durationTextOffsetX or 0 end,
-                          set=function(v) ind.durationTextOffsetX = v; ReloadAndUpdate() end },
-                        { type="slider", label="Offset Y", min=-20, max=20, step=1,
-                          get=function() return ind.durationTextOffsetY or 0 end,
-                          set=function(v) ind.durationTextOffsetY = v; ReloadAndUpdate() end },
-                    },
-                })
-
-                local swatch = EllesmereUI.BuildColorSwatch(
-                    rgn, durRow:GetFrameLevel() + 3,
-                    function()
-                        local c = ind.durationTextColor or { r=1, g=1, b=1 }
-                        return c.r, c.g, c.b, 1
-                    end,
-                    function(r, g, b)
-                        ind.durationTextColor = { r=r, g=g, b=b }
-                        ReloadAndUpdate()
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                rgn._lastInline = swatch
-            end
-
-            do
-                local rgn = durRow._rightRegion
-                EllesmereUI.BuildInlineCog(rgn, {
-                    disabled = function() return ind.showStacks == false end,
-                    disabledTooltip = "Show Stacks",
-                    title = "Stacks Text",
-                    rows = {
-                        { type="slider", label="Text Size", min=6, max=26, step=1,
-                          get=function() return ind.stacksTextSize or 8 end,
-                          set=function(v) ind.stacksTextSize = v; ReloadAndUpdate() end },
-                        { type="slider", label="Offset X", min=-20, max=20, step=1,
-                          get=function() return ind.stacksOffsetX or 0 end,
-                          set=function(v) ind.stacksOffsetX = v; ReloadAndUpdate() end },
-                        { type="slider", label="Offset Y", min=-20, max=20, step=1,
-                          get=function() return ind.stacksOffsetY or 0 end,
-                          set=function(v) ind.stacksOffsetY = v; ReloadAndUpdate() end },
-                    },
-                })
-            end
-            do
-                local rgn = durRow._rightRegion
-                local swatch = EllesmereUI.BuildColorSwatch(
-                    rgn, durRow:GetFrameLevel() + 3,
-                    function()
-                        local c = ind.stacksTextColor or { r=1, g=1, b=1 }
-                        return c.r, c.g, c.b, 1
-                    end,
-                    function(r, g, b)
-                        ind.stacksTextColor = { r=r, g=g, b=b }
-                        ReloadAndUpdate()
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                rgn._lastInline = swatch
-            end
-            -- Display-level Icon Glow (v2): permanent, every visible icon of the
-            -- group glows while shown. No Max Duration setting by design: the
-            -- engine offers no baseline/cap on its duration bindings.
-            local GO = EllesmereUI.GlowOptions
-            local glowDesc = GO.PrefixSite(function() return ind end, "displayGlow", "engine", ReloadAndUpdate)
-            -- The color swatches take the free right half.
-            local mdRow = SettingsRow(GO.DropdownSpec(glowDesc, "Icon Glow"),
-                { type="label", text="Glow Color" })
-            if not EllesmereUI._prebuilding then
-                local rgn = mdRow._leftRegion
-                GO.AttachInline(rgn, glowDesc, mdRow._rightRegion)
-                local pv = GO.BuildPreview(rgn, glowDesc, { bar = false, width = 26, height = 26,
-                    anchor = rgn._lastInline or rgn._control, x = -12 })
-                if pv then
-                    pv:SetFrameLevel(rgn:GetFrameLevel() + 5)
-                    rgn._lastInline = pv
-                end
-            end
-
-            local extraCfg = (indType == "square") and { type="label", text="Colors" }
-                or { type="toggle", text="Hide Icons",
-                     tooltip="Hide the icon texture, border, and duration swipe, leaving only the stack count. Forces icon opacity, border, and duration swipe off.",
-                     getValue=function() return ind.hideIcon == true end,
-                     setValue=function(v) ind.hideIcon = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end }
-            local extraRow
-            if indType ~= "icon" or EllesmereUI.IS_FOREVER then
-                extraRow = SettingsRow(extraCfg, EllesmereUI.BlankRowCfg())
-            end
-
-            -- Per-ability color swatches (square only), right-to-left like every inline
-            -- swatch row (ability 1 at the right edge); no per-spell color falls back to ind.color, then the default.
-            if indType == "square" then
-                local rgn = extraRow._leftRegion
-                local DEFAULT_SQ = { r=0.05, g=0.82, b=0.62 }
-                local prev = nil
-                for _, sid in ipairs(ind.spells or {}) do
-                    local mySid = sid
-                    local swatch = EllesmereUI.BuildColorSwatch(
-                        rgn, extraRow:GetFrameLevel() + 3,
-                        function()
-                            local c = (ind.spellColors and ind.spellColors[mySid])
-                                or ind.color or DEFAULT_SQ
-                            return c.r, c.g, c.b, 1
-                        end,
-                        function(r, g, b)
-                            if not ind.spellColors then ind.spellColors = {} end
-                            ind.spellColors[mySid] = { r=r, g=g, b=b }
-                            ReloadAndUpdate()
-                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                    if prev then
-                        swatch:SetPoint("RIGHT", prev, "LEFT", -8, 0)
-                    else
-                        swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
-                    end
-                    prev = swatch
-                    -- Tooltip: ability name so each swatch is identifiable.
-                    local nm = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(mySid)
-                    if nm then
-                        swatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(swatch, nm) end)
-                        swatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    end
-                end
-                -- One swatch per ASSIGNED FILTER, continuing the chain: colors
-                -- every spell that filter shows (direct per-spell swatches
-                -- above win on overlap -- BM2_SquareFilterColors doctrine).
-                -- Ascending fid order matches the runtime's overlap resolution.
-                if ind.filters then
-                    local fids = {}
-                    -- Presets only the other client offers get no swatch here.
-                    for fid in pairs(ind.filters) do
-                        if not ns.BM2_HiddenPresetFilter(fid) then fids[#fids + 1] = fid end
-                    end
-                    table.sort(fids)
-                    for _, fid in ipairs(fids) do
-                        local myFid = fid
-                        local swatch = EllesmereUI.BuildColorSwatch(
-                            rgn, extraRow:GetFrameLevel() + 3,
-                            function()
-                                local c = (ind.filterColors and ind.filterColors[myFid])
-                                    or ind.color or DEFAULT_SQ
-                                return c.r, c.g, c.b, 1
-                            end,
-                            function(r, g, b)
-                                if not ind.filterColors then ind.filterColors = {} end
-                                ind.filterColors[myFid] = { r=r, g=g, b=b }
-                                ReloadAndUpdate()
-                            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                        if prev then
-                            swatch:SetPoint("RIGHT", prev, "LEFT", -8, 0)
-                        else
-                            swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
-                        end
-                        prev = swatch
-                        local f = ns.BM2_GetFilter and ns.BM2_GetFilter(myFid)
-                        local fname = (f and f.name) or ("Filter " .. tostring(myFid))
-                        swatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(swatch, fname) end)
-                        swatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    end
-                end
-                rgn._lastInline = prev
-            end
-
-            -- Pandemic Border (icon only, not on WoW Forever): the game shows it while
-            -- the buff is in its refresh window; color and size in the row's swatch and cog.
-            if indType == "icon" and not EllesmereUI.IS_FOREVER then
-                local pandemicOff = function() return IconHidden() or not ind.pandemicBorderEnabled end
-                local pandemicTip = function() return IconHidden() and "Hide Icons" or "Pandemic Border" end
-                local pandemicState = function() return IconHidden() and "disabled" or "enabled" end
-                local function PandemicTextureOff()
-                    local tex = ind.indBorderTexture
-                    return not tex or tex == "solid" or tex == "" or (ind.indBorderSize or 1) <= 0
-                        or not EllesmereUI.ResolveBorderTexture(tex)
-                end
-                local pandemicRow = SettingsRow(
-                    { type="toggle", text="Pandemic Border",
-                      tooltip="Shows a colored border on these icons while the buff can be refreshed without losing time.",
-                      disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
-                      getValue=function() return ind.pandemicBorderEnabled == true end,
-                      setValue=function(v) ind.pandemicBorderEnabled = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end },
-                    extraCfg)
-                local rgn = pandemicRow._leftRegion
-                EllesmereUI.BuildInlineCog(rgn, {
-                    disabled = pandemicOff, disabledTooltip = pandemicTip, requireState = pandemicState,
-                    title = "Pandemic Border",
-                    rows = {
-                        { type="toggle", label="Textured Pandemic Ring",
-                          tooltip="Uses the selected aura Border Style, size, shifts and offsets for the pandemic highlight.",
-                          disabled=PandemicTextureOff,
-                          disabledTooltip="This option requires a textured aura Border Style and a Border Size above 0.",
-                          get=function() return ind.pandemicBorderTextured == true end,
-                          set=function(v) ind.pandemicBorderTextured = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end },
-                        { type="slider", label="Border Size", min=1, max=5, step=1,
-                          disabled=function() return ind.pandemicBorderTextured == true and not PandemicTextureOff() end,
-                          disabledTooltip="Textured Pandemic Ring uses the aura's Border Size.",
-                          get=function() return ind.pandemicBorderWidth or 2 end,
-                          set=function(v) ind.pandemicBorderWidth = v; ReloadAndUpdate() end },
-                    },
-                })
-                EllesmereUI.BuildInlineSwatches(rgn, {
-                    { tooltip = "Pandemic Border Color",
-                      getValue = function()
-                          local c = ind.pandemicBorderColor or { r=1, g=0.2, b=0.2 }
-                          return c.r, c.g, c.b, 1
-                      end,
-                      setValue = function(r, g, b)
-                          ind.pandemicBorderColor = { r=r, g=g, b=b }
-                          ReloadAndUpdate()
-                      end },
-                }, { disabled = pandemicOff, disabledTooltip = pandemicTip, requireState = pandemicState })
-            end
-
-            -- THRESHOLD section
-            BuildThresholdRow()
-
-        elseif typeInfo and typeInfo.placed then
-
-            if indType == "bar" then
-                -----------------------------------------------------------
-                --  BAR: CORE
-                -----------------------------------------------------------
-                _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
-
-                SettingsRow(
-                    { type="dropdown", text="Orientation", values=ORIENT_VALUES, order=ORIENT_ORDER,
-                      getValue=function() return ind.orientation or "HORIZONTAL" end,
-                      -- RefreshPage(true) = full rebuild so the Width/Height + Full
-                      -- Width/Height labels re-evaluate isVert and flip live (fast path only re-reads values, not static labels).
-                      setValue=function(v) ind.orientation = v; ReloadAndUpdate(); EllesmereUI:RefreshPage(true) end },
-                    { type="toggle", text="Own Only",
-                      tooltip="Only show buffs cast by you.",
-                      getValue=function() return ind.ownOnly == true end,
-                      setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
-
-                local posRow = SettingsRow(
-                    { type="dropdown", text="Position", values=POSITION_VALUES, order=POSITION_ORDER,
-                      getValue=function() return ind.position or "TOPLEFT" end,
-                      setValue=function(v)
-                          ind.position = v
-                          ReloadAndUpdate()
-                          EllesmereUI:RefreshPage()
-                      end },
-                    { type="toggle", text="Reverse Fill",
-                      getValue=function() return ind.reverseFill or false end,
-                      setValue=function(v) ind.reverseFill = v; ReloadAndUpdate() end })
-                do
-                    local rgn = posRow._leftRegion
-                    EllesmereUI.BuildInlineCog(rgn, {
-                        title = "Position Offset",
-                        rows = {
-                            { type="slider", label="Offset X", min=-50, max=50, step=1,
-                              get=function() return ind.offsetX or 0 end,
-                              set=function(v) ind.offsetX = v; ReloadAndUpdate() end },
-                            { type="slider", label="Offset Y", min=-50, max=50, step=1,
-                              get=function() return ind.offsetY or 0 end,
-                              set=function(v) ind.offsetY = v; ReloadAndUpdate() end },
-                            { type="dropdown", label="Frame Level", values=FRAMELVL_VALUES, order=FRAMELVL_ORDER,
-                              get=function() return ind.frameLevel or "behindBorders" end,
-                              set=function(v) ind.frameLevel = v; ReloadAndUpdate() end },
-                        },
-                    })
-                end
-
-                -----------------------------------------------------------
-                --  BAR: DISPLAY
-                -----------------------------------------------------------
-                _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
-
-                local isVert = (ind.orientation or "HORIZONTAL") == "VERTICAL"
-
-                -- Labels flip with orientation so each slot always names the
-                -- on-screen axis; each slider disables while its Full toggle is on.
-                SettingsRow(
-                    { type="slider", text=isVert and "Height" or "Width", min=5, max=200, step=1,
-                      disabled=function() return ind.barFullWidth end,
-                      disabledTooltip=isVert and "Full Height Bar" or "Full Width Bar", requireState="disabled",
-                      getValue=function() return ind.barWidth or 30 end,
-                      setValue=function(v) ind.barWidth = v; ReloadAndUpdate() end },
-                    { type="slider", text=isVert and "Width" or "Height", min=1, max=100, step=1,
-                      disabled=function() return ind.barFullHeight end,
-                      disabledTooltip=isVert and "Full Width Bar" or "Full Height Bar", requireState="disabled",
-                      getValue=function() return ind.barHeight or 4 end,
-                      setValue=function(v) ind.barHeight = v; ReloadAndUpdate() end })
-
-                -- Labels flip with orientation like the sliders above; RefreshPage()
-                -- so the Width/Height disabled state updates live.
-                SettingsRow(
-                    { type="toggle", text=isVert and "Full Height Bar" or "Full Width Bar",
-                      getValue=function() return ind.barFullWidth or false end,
-                      setValue=function(v) ind.barFullWidth = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end },
-                    { type="toggle", text=isVert and "Full Width Bar" or "Full Height Bar",
-                      getValue=function() return ind.barFullHeight or false end,
-                      setValue=function(v) ind.barFullHeight = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end })
-
-                local barBgRow = SettingsRow(
-                    { type="slider", text="Color", min=0, max=100, step=1, trackWidth=120,
-                      getValue=function() return ind.barColorOpacity or 100 end,
-                      setValue=function(v) ind.barColorOpacity = v; ReloadAndUpdate() end },
-                    { type="slider", text="Background", min=0, max=100, step=1, trackWidth=120,
-                      getValue=function() return ind.barBgOpacity or 50 end,
-                      setValue=function(v) ind.barBgOpacity = v; ReloadAndUpdate() end })
-                do
-                    local rgn = barBgRow._leftRegion
-                    local colorSwatch = EllesmereUI.BuildColorSwatch(
-                        rgn, barBgRow:GetFrameLevel() + 3,
-                        function()
-                            local c = ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
-                            return c.r, c.g, c.b, 1
-                        end,
-                        function(r, g, b)
-                            ind.color = { r=r, g=g, b=b }
-                            ReloadAndUpdate()
-                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                    colorSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                    rgn._lastInline = colorSwatch
-                end
-                do
-                    local rgn = barBgRow._rightRegion
-                    local bgSwatch = EllesmereUI.BuildColorSwatch(
-                        rgn, barBgRow:GetFrameLevel() + 3,
-                        function()
-                            local c = ind.barBgColor or { r=0, g=0, b=0 }
-                            return c.r, c.g, c.b, 1
-                        end,
-                        function(r, g, b)
-                            ind.barBgColor = { r=r, g=g, b=b }
-                            ReloadAndUpdate()
-                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                    bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                    rgn._lastInline = bgSwatch
-                end
-
-                -- THRESHOLD section
-                BuildThresholdRow()
-
-            elseif indType == "square" then
-                -- Unreachable: square is handled by the icon/square path above.
-
-            else
-                -- Other placed types (future): Position + cog
-                local posRow = SettingsRow(
-                    { type="dropdown", text="Position", values=POSITION_VALUES, order=POSITION_ORDER,
-                      getValue=function() return ind.position or "TOPLEFT" end,
-                      setValue=function(v)
-                          ind.position = v
-                          ReloadAndUpdate()
-                          EllesmereUI:RefreshPage()
-                      end },
-                    { type="label", text="" })
-                do
-                    local rgn = posRow._leftRegion
-                    EllesmereUI.BuildInlineCog(rgn, {
-                        title = "Position Offset",
-                        rows = {
-                            { type="slider", label="Offset X", min=-50, max=50, step=1,
-                              get=function() return ind.offsetX or 0 end,
-                              set=function(v) ind.offsetX = v; ReloadAndUpdate() end },
-                            { type="slider", label="Offset Y", min=-50, max=50, step=1,
-                              get=function() return ind.offsetY or 0 end,
-                              set=function(v) ind.offsetY = v; ReloadAndUpdate() end },
-                        },
-                    })
-                end
-                BuildOwnOnlyRow()
-            end
-
-        else
-            -- Frame effects: healthcolor, border, framealpha
-
-            if indType == "border" then
-                -----------------------------------------------------------
-                --  FRAME BORDER: CORE
-                -----------------------------------------------------------
-                _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
-
-                SettingsRow(
-                    { type="dropdown", text="Show When", values=SHOW_WHEN_VALUES_EFFECT, order=SHOW_WHEN_ORDER_EFFECT,
-                      tooltip=SHOW_WHEN_EFFECT_TIP,
-                      getValue=function() return "present" end,
-                      setValue=function(v) ind.showWhen = "present"; ReloadAndUpdate() end },
-                    { type="toggle", text="Own Only",
-                      tooltip="Only show buffs cast by you.",
-                      getValue=function() return ind.ownOnly == true end,
-                      setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
-
-                -----------------------------------------------------------
-                --  FRAME BORDER: DISPLAY
-                -----------------------------------------------------------
-                _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
-
-                -- Offered styles: shared border-texture set minus "shadow" (identical
-                -- to glow without behind/black handling) and "lightspark" (oversized
-                -- outward halo), plus "Dashed" (static ants) after Solid. LibSharedMedia
-                -- kept; built per-render so newly registered ones appear without a reload.
-                local EXCLUDED_BORDER_STYLES = { shadow = true, lightspark = true }
-                local allVals, allOrder = EllesmereUI.GetBorderTextureDropdown()
-                local bsVals, bsOrder = {}, {}
-                for _, k in ipairs(allOrder) do
-                    if not EXCLUDED_BORDER_STYLES[k] then
-                        bsVals[k] = allVals[k]
-                        bsOrder[#bsOrder + 1] = k
-                        if k == "solid" then
-                            bsVals.dashed = "Dashed"
-                            bsOrder[#bsOrder + 1] = "dashed"
-                        end
-                    end
-                end
-
-                -- Border Width: the dashed ants keep their 1-6 width; every other style
-                -- takes an exact pixel size (borderWidthPx beside borderWidth). The step
-                -- read here is the one ApplyEffectBorder draws (a textured width caps at 4).
-                local bwSlot
-                if (ind.borderStyle or "solid") == "dashed" then
-                    bwSlot = { type="slider", text="Border Width", min=1, max=6, step=1, trackWidth=120,
-                      getValue=function() return ind.borderWidth or 2 end,
-                      setValue=function(v) ind.borderWidth = v; ReloadAndUpdate() end }
-                else
-                    local function BwStyle()
-                        local s = ind.borderStyle or "solid"
-                        if s == "sweepcw" or s == "sweepccw" then s = "solid" end
-                        return s
-                    end
-                    bwSlot = EllesmereUI.BorderPxSliderCfg({
-                        text = "Border Width", trackWidth = 120,
-                        getStep = function()
-                            local bw = ind.borderWidth or 2
-                            return (BwStyle() == "solid") and bw or math.min(bw, 4)
-                        end,
-                        setStep = function(v) ind.borderWidth = v end,
-                        getTex = BwStyle,
-                        getPx = function() return ind.borderWidthPx end,
-                        setPx = function(v) ind.borderWidthPx = v end,
-                        apply = ReloadAndUpdate,
-                    })
-                    -- This surface never allowed 0 (the dashed style would inherit it).
-                    bwSlot.min = 1
-                end
-                SettingsRow(
-                    { type="dropdown", text="Border Style", values=bsVals, order=bsOrder,
-                      -- Fall back to Solid if the stored style is no longer offered.
-                      getValue=function()
-                          local s = ind.borderStyle or "solid"
-                          return bsVals[s] and s or "solid"
-                      end,
-                      setValue=function(v) ind.borderStyle = v; ReloadAndRebuild() end },
-                    bwSlot)
-
-                -- Dashes slot applies only to the dashed style; blank label otherwise (allowed on a section's last row).
-                local ac = EllesmereUI.ACCENT_COLOR or { r = 0.05, g = 0.82, b = 0.62 }
-                local dashesSlot
-                if (ind.borderStyle or "solid") == "dashed" then
-                    dashesSlot = { type="slider", text="Dashes", min=4, max=16, step=1, trackWidth=120,
-                      getValue=function() return ind.borderDashCount or 8 end,
-                      setValue=function(v) ind.borderDashCount = v; ReloadAndUpdate() end }
-                else
-                    dashesSlot = { type="label", text="" }
-                end
-                local bdrColorRow = SettingsRow(
-                    { type="slider", text="Color", min=0, max=100, step=1, trackWidth=120,
-                      getValue=function() return ind.borderOpacity or 100 end,
-                      setValue=function(v) ind.borderOpacity = v; ReloadAndUpdate() end },
-                    dashesSlot)
-                do
-                    local rgn = bdrColorRow._leftRegion
-                    local colorSwatch = EllesmereUI.BuildColorSwatch(
-                        rgn, bdrColorRow:GetFrameLevel() + 3,
-                        function()
-                            local c = ind.color or { r=ac.r, g=ac.g, b=ac.b }
-                            return c.r, c.g, c.b, 1
-                        end,
-                        function(r, g, b)
-                            ind.color = { r=r, g=g, b=b }
-                            ReloadAndUpdate()
-                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                    colorSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                    rgn._lastInline = colorSwatch
-                end
-
-            elseif indType == "healthcolor" or indType == "bgcolor" then
-                -----------------------------------------------------------
-                --  HEALTH BAR COLOR / BACKGROUND COLOR: CORE
-                --  (identical settings; bgcolor tints the health bar's
-                --  background area instead of the fill)
-                -----------------------------------------------------------
-                _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
-
-                SettingsRow(
-                    { type="dropdown", text="Show When", values=SHOW_WHEN_VALUES_EFFECT, order=SHOW_WHEN_ORDER_EFFECT,
-                      tooltip=SHOW_WHEN_EFFECT_TIP,
-                      getValue=function() return "present" end,
-                      setValue=function(v) ind.showWhen = "present"; ReloadAndUpdate() end },
-                    { type="toggle", text="Own Only",
-                      tooltip="Only show buffs cast by you.",
-                      getValue=function() return ind.ownOnly == true end,
-                      setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
-
-                -----------------------------------------------------------
-                --  HEALTH BAR COLOR: DISPLAY
-                -----------------------------------------------------------
-                _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
-
-                SettingsRow(
-                    { type="colorpicker", text="Color", hasAlpha=false,
-                      getValue=function()
-                          local c = ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
-                          return c.r, c.g, c.b
-                      end,
-                      setValue=function(r, g, b)
-                          ind.color = { r=r, g=g, b=b }
-                          ReloadAndUpdate()
-                      end },
-                    { type="slider", text="Opacity", min=5, max=100, step=1,
-                      getValue=function() return ind.opacity or 100 end,
-                      setValue=function(v) ind.opacity = v; ReloadAndUpdate() end })
-
-            else
-                -- framealpha
-                -----------------------------------------------------------
-                --  FRAME ALPHA: CORE
-                -----------------------------------------------------------
-                _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
-
-                SettingsRow(
-                    { type="dropdown", text="Show When", values=SHOW_WHEN_VALUES, order=SHOW_WHEN_ORDER,
-                      getValue=function() return ind.showWhen or "present" end,
-                      setValue=function(v) ind.showWhen = v; ReloadAndUpdate() end },
-                    { type="toggle", text="Own Only",
-                      tooltip="Only show buffs cast by you.",
-                      getValue=function() return ind.ownOnly == true end,
-                      setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
-
-                -----------------------------------------------------------
-                --  FRAME ALPHA: DISPLAY
-                -----------------------------------------------------------
-                _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
-
-                SettingsRow(
-                    { type="slider", text="Alpha", min=5, max=100, step=1,
-                      getValue=function() return floor((ind.alpha or 0.4) * 100) end,
-                      setValue=function(v) ind.alpha = v / 100; ReloadAndUpdate() end },
-                    { type="label", text="" })
-                -- Frame Alpha has no Threshold section: its alpha multiplies with the range-fade alpha and two secret values can't be combined.
-            end
-        end
+        sy = BM_BuildIndicatorSettings(leftFrame, sy, ind, fontPath, ReloadAndUpdate, ReloadAndRebuild)
     else
         if selectedSpecKey then
             settingsTitle:SetText(EllesmereUI.L("Create an indicator to get started."))
@@ -4386,5 +3522,971 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     EllesmereUI._EndRootRender("rf.bm")
     -- Return 0: content lives on scrollFrame directly, so no outer scroll range.
     return 0
+end
+-- The selected indicator's settings (Assigned Buffs, then its type's
+-- sections) on leftFrame from sy; returns the new sy. Built by the page's
+-- settings column and by Compare Profiles' hidden build (BM_BuildCompareSettings).
+BM_BuildIndicatorSettings = function(leftFrame, sy, ind, fontPath, ReloadAndUpdate, ReloadAndRebuild)
+    local W = EllesmereUI.Widgets
+    local db = ns.db
+    local _, h
+    local indType = ind.type
+    local typeInfo = INDICATOR_TYPE_MAP[indType]
+    -- Compare Profiles: the closures below read the indicator of the profile read
+    if EllesmereUI.CompareRebind then
+        EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(selectedSpecKey, ind.id) or ind end)
+    end
+
+    -- v2: Assigned Filters section leads the settings (built by the manager-pages
+    -- file; returns the new y cursor); the rest of the legacy per-type settings apply to the same v2 indicator table.
+    if ns.BMP_BuildAssignedFilters then
+        sy = ns.BMP_BuildAssignedFilters(leftFrame, sy, ind, fontPath)
+    end
+
+    -- Helper: build a DualRow inside leftFrame
+    local function SettingsRow(leftCfg, rightCfg)
+        local row
+        row, h = W:DualRow(leftFrame, sy, leftCfg, rightCfg)
+        sy = sy - h
+        return row
+    end
+
+    -- Own Only is per-INDICATOR (no per-source dropdown).
+    local function BuildOwnOnlyRow()
+        SettingsRow(
+            { type="toggle", text="Own Only",
+              tooltip="Only show buffs cast by you.",
+              getValue=function() return ind.ownOnly == true end,
+              setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end },
+            { type="label", text="" })
+    end
+
+    -- Auto-default growth direction based on position
+    local function GetDefaultGrow(pos)
+        if pos == "RIGHT" or pos == "TOPRIGHT" or pos == "BOTTOMRIGHT" then return "LEFT" end
+        if pos == "LEFT" or pos == "TOPLEFT" or pos == "BOTTOMLEFT" then return "RIGHT" end
+        if pos == "TOP" then return "DOWN" end
+        if pos == "BOTTOM" then return "UP" end
+        return "RIGHT"
+    end
+
+    -- THRESHOLD TEXT (after DISPLAY, for placed types icon/square/bar): recolors
+    -- duration text below the threshold via the engine color curve (secret-safe);
+    -- default OFF so existing indicators are unchanged.
+    local function BuildThresholdRow()
+        _, h = W:SectionHeader(leftFrame, "THRESHOLD TEXT", sy); sy = sy - h
+
+        -- Sub-settings are interactive only while Enable Threshold is on.
+        local thOff = function() return not ind.thresholdEnabled end
+
+        -- The engine color curve is the only threshold display the duration bindings support.
+        local thRow = SettingsRow(
+            { type="toggle", text="Enable Threshold Text",
+              getValue=function() return ind.thresholdEnabled or false end,
+              setValue=function(v) ind.thresholdEnabled = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end },
+            { type="slider", text="Threshold (sec)", min=1, max=10, step=1, trackWidth=120,
+              disabled=thOff, disabledTooltip="Enable Threshold Text",
+              getValue=function() return ind.threshold or 3 end,
+              setValue=function(v) ind.threshold = v; ReloadAndUpdate() end })
+
+        -- Inline swatch on the toggle: threshold text color; dimmed and inert while the threshold is off.
+        do
+            local rgn = thRow._leftRegion
+            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
+                rgn, thRow:GetFrameLevel() + 3,
+                function()
+                    local c = ind.thresholdColor or { r=1, g=0.2, b=0.2 }
+                    return c.r, c.g, c.b
+                end,
+                function(r, g, b)
+                    ind.thresholdColor = { r=r, g=g, b=b }
+                    ReloadAndUpdate()
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            swatch:SetPoint("RIGHT", rgn._control, "LEFT", -8, 0)
+            -- Click-gate while the threshold is off (dimmed swatch).
+            local origClick = swatch:GetScript("OnClick")
+            swatch:SetScript("OnClick", function(self, ...)
+                if thOff() then return end
+                if origClick then origClick(self, ...) end
+            end)
+            swatch:SetScript("OnEnter", function()
+                EllesmereUI.ShowWidgetTooltip(swatch, thOff()
+                    and EllesmereUI.DisabledTooltip("Enable Threshold Text")
+                    or "Threshold Text Color")
+            end)
+            swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+            local function SwatchState()
+                swatch:SetAlpha(thOff() and 0.3 or 1)
+            end
+            EllesmereUI.RegisterWidgetRefresh(function() updateSwatch(); SwatchState() end)
+            SwatchState()
+            rgn._lastInline = swatch
+        end
+
+    end
+
+    if indType == "icon" or indType == "square" then
+        -----------------------------------------------------------
+        --  CORE
+        -----------------------------------------------------------
+        _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
+
+        -- Assignment lives in ASSIGNED BUFFS: rows are Position | Growth
+        -- Direction, then Own Only.
+        -- Own Only is per-INDICATOR (no per-source dropdown).
+        local ownCfg =
+            { type="toggle", text="Own Only",
+              tooltip="Only show buffs cast by you.",
+              getValue=function() return ind.ownOnly == true end,
+              setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end }
+        -- Position gains an "Anchor To" subnav (v2): picking another indicator
+        -- of the SAME type continues its run; anchored position/growth/wrap come from the target.
+        local posValues, posOrder = {}, {}
+        for _, k in ipairs(POSITION_ORDER) do
+            posOrder[#posOrder + 1] = k
+            posValues[k] = POSITION_VALUES[k]
+        end
+        local anchorVals = {}
+        local list = ns.BM_RawInds(selectedSpecKey) or GetSpecIndicators(db, selectedSpecKey) or {}
+        local byId = {}
+        for i = 1, #list do
+            if list[i].id ~= nil then byId[list[i].id] = list[i] end
+        end
+        -- Following the candidate's own anchor links must never reach back to this indicator (no cycles).
+        local function WouldCycle(target)
+            local seen, cur = {}, target
+            while cur do
+                if cur == ind or seen[cur] then return true end
+                seen[cur] = true
+                cur = cur.anchorTo and byId[cur.anchorTo] or nil
+            end
+            return false
+        end
+        local ao = {}
+        for i = 1, #list do
+            local t = list[i]
+            if t ~= ind and t.id ~= nil and t.enabled
+                and (t.type or "icon") == (indType or "icon")
+                and not WouldCycle(t) then
+                local key = "@" .. t.id
+                local label = (t.name and t.name ~= "" and t.name) or nil
+                if not label then
+                    local sid = ns.BM2_PreferredSpell and ns.BM2_PreferredSpell(t, SelectedBucketClass())
+                    local nm = sid and C_Spell and C_Spell.GetSpellName
+                        and C_Spell.GetSpellName(sid)
+                    label = nm or ("Indicator " .. t.id)
+                end
+                anchorVals[key] = label
+                ao[#ao + 1] = key
+            end
+        end
+        if #ao > 0 then
+            -- Subnav children report through onSelect (they never
+            -- reach the dropdown's setValue); route both paths into
+            -- the shared setter below. "Anchor To" leads the list.
+            posValues["__anchor"] = { text = "Anchor To", subnav = {
+                values = anchorVals, order = ao,
+                onSelect = function(childKey)
+                    local tid = type(childKey) == "string"
+                        and string.match(childKey, "^@(%d+)$")
+                    if tid then
+                        ind.anchorTo = tonumber(tid)
+                        ReloadAndUpdate()
+                        EllesmereUI:RefreshPage()
+                    end
+                end,
+                icon = function(key)
+                    local id = tonumber(string.match(key, "^@(%d+)$"))
+                    local t = id and byId[id]
+                    local sid = t and ns.BM2_PreferredSpell and ns.BM2_PreferredSpell(t, SelectedBucketClass())
+                    return sid and C_Spell and C_Spell.GetSpellTexture
+                        and C_Spell.GetSpellTexture(sid) or nil
+                end,
+            } }
+            tinsert(posOrder, 1, "__anchor")
+        end
+        local Anchored = function() return ind.anchorTo ~= nil end
+        local posCfg =
+            { type="dropdown", text="Position", values=posValues, order=posOrder,
+              getValue=function()
+                  local ak = ind.anchorTo and ("@" .. ind.anchorTo)
+                  if ak and anchorVals[ak] then return ak end
+                  return ind.position or "TOPLEFT"
+              end,
+              setValue=function(v)
+                  local tid = type(v) == "string" and string.match(v, "^@(%d+)$")
+                  if tid then
+                      ind.anchorTo = tonumber(tid)
+                  else
+                      ind.anchorTo = nil
+                      ind.position = v
+                      ind.growDirection = GetDefaultGrow(v)
+                  end
+                  ReloadAndUpdate()
+                  EllesmereUI:RefreshPage()
+              end }
+        local growCfg =
+            { type="dropdown", text="Growth Direction", values=GROW_VALUES, order=GROW_ORDER,
+              disabled=Anchored, disabledTooltip="Remove the Anchor To position",
+              getValue=function() return ind.growDirection or "RIGHT" end,
+              setValue=function(v) ind.growDirection = v; ReloadAndUpdate() end }
+        -- Grid wrap+cap is a container capability (chain groups wrap natively; live
+        -- indicators are linear runs). Icons Per Row rides row 2's right slot (v2 keeps it blank otherwise); Max Icons sits on an inline cog beside it.
+        local perRowCfg
+            perRowCfg =
+                { type="slider", text="Icons Per Row", min=0, max=20, step=1, trackWidth=120,
+                  tooltip="Wraps into a new row (or column for vertical growth) after this many icons; 0 keeps one continuous run.",
+                  disabled=Anchored, disabledTooltip="Remove the Anchor To position",
+                  getValue=function() return ind.iconsPerRow or 0 end,
+                  setValue=function(v)
+                      ind.iconsPerRow = (v and v > 0) and v or nil
+                      ReloadAndUpdate()
+                  end }
+        local row1, posRow, perRgn
+        posRow = SettingsRow(posCfg, growCfg)
+        row1 = SettingsRow(ownCfg, perRowCfg or { type="label", text="" })
+        if perRowCfg then perRgn = row1._rightRegion end
+        if perRgn then
+            EllesmereUI.BuildInlineCog(perRgn, {
+                tip = "Max Icons",
+                title = "Max Icons",
+                rows = {
+                    { type="slider", label="Max Icons", min=0, max=40, step=1,
+                      get=function() return ind.maxIcons or 0 end,
+                      set=function(v)
+                          ind.maxIcons = (v and v > 0) and v or nil
+                          ReloadAndUpdate()
+                      end },
+                },
+            })
+        end
+
+        -- Cog for position offset X/Y (rides the Position slot, LEFT in both modes)
+        do
+            local rgn = posRow._leftRegion
+            -- Anchored: only the ALONG-RUN offset does anything (cross-axis
+            -- has no engine expression in a shared flow); Frame Level is inert
+            -- on continuation groups. Run axis comes from the anchor target's growth (terminal root).
+            local function AnchorRunVertical()
+                if not ind.anchorTo then return nil end
+                local list = ns.BM_RawInds(selectedSpecKey) or GetSpecIndicators(db, selectedSpecKey) or {}
+                local byId2 = {}
+                for i = 1, #list do
+                    if list[i].id ~= nil then byId2[list[i].id] = list[i] end
+                end
+                local seen, cur = {}, byId2[ind.anchorTo]
+                while cur and cur.anchorTo and not seen[cur] do
+                    seen[cur] = true
+                    cur = byId2[cur.anchorTo]
+                end
+                if not cur then return nil end
+                local g = cur.growDirection or "RIGHT"
+                return g == "UP" or g == "DOWN"
+            end
+            EllesmereUI.BuildInlineCog(rgn, {
+                title = "Position Offset",
+                rows = {
+                    { type="slider", label="Offset X", min=-50, max=50, step=1,
+                      disabled=function() return AnchorRunVertical() == true end,
+                      disabledTooltip="A Horizontally Growing Anchor Target",
+                      get=function() return ind.offsetX or 0 end,
+                      set=function(v) ind.offsetX = v; ReloadAndUpdate() end },
+                    { type="slider", label="Offset Y", min=-50, max=50, step=1,
+                      disabled=function() return AnchorRunVertical() == false end,
+                      disabledTooltip="A Vertically Growing Anchor Target",
+                      get=function() return ind.offsetY or 0 end,
+                      set=function(v) ind.offsetY = v; ReloadAndUpdate() end },
+                    { type="dropdown", label="Frame Level", values=FRAMELVL_VALUES, order=FRAMELVL_ORDER,
+                      disabled=function() return ind.anchorTo ~= nil end,
+                      disabledTooltip="An Unanchored Position",
+                      get=function() return ind.frameLevel or "medium" end,
+                      set=function(v) ind.frameLevel = v; ReloadAndUpdate() end },
+                },
+            })
+        end
+
+        -----------------------------------------------------------
+        --  DISPLAY
+        -----------------------------------------------------------
+        _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
+
+        local IconHidden = function() return indType == "icon" and ind.hideIcon == true end
+        local sizeRow = SettingsRow(
+            { type="slider", text="Size", min=4, max=80, step=1,
+              getValue=function() return ind.size or 12 end,
+              setValue=function(v) ind.size = v; ReloadAndUpdate() end },
+            { type="slider", pixel=true, text="Spacing", min=-1, max=10, step=1,
+              getValue=function() return ind.spacing or 1 end,
+              setValue=function(v) ind.spacing = v; ReloadAndUpdate() end })
+
+        -- Icon Zoom cog (icon type only): one profile-wide value shared by all icon indicators,
+        -- as are Cropped Icons (bmIconCrop, off) and its Adjust Crop (bmIconCropPercent,
+        -- unset = 10): the icons go shorter than wide, only their top and bottom cut
+        -- (ns.RFC_BmIconH, ns.RFC_BmIconCoords).
+        if indType == "icon" then
+            local rgn = sizeRow._leftRegion
+            EllesmereUI.BuildInlineCog(rgn, {
+                disabled = IconHidden, disabledTooltip = "Hide Icons", requireState = "disabled",
+                title = "Icon Zoom",
+                rows = {
+                    { type="slider", label="Zoom", min=0, max=0.20, step=0.01,
+                      get=function() return ns.db.profile.bmIconZoom or 0.08 end,
+                      set=function(v) ns.db.profile.bmIconZoom = v; ReloadAndUpdate() end },
+                    { type="toggle", label="Cropped Icons",
+                      get=function() return ns.db.profile.bmIconCrop == true end,
+                      set=function(v) ns.db.profile.bmIconCrop = v and true or false; ReloadAndUpdate() end },
+                    EllesmereUI.CropRow(function() return ns.db.profile.bmIconCropPercent end,
+                        function(v) ns.db.profile.bmIconCropPercent = v; ReloadAndUpdate() end,
+                        function() return ns.db.profile.bmIconCrop ~= true end, "Cropped Icons"),
+                },
+            })
+        end
+
+        SettingsRow(
+            { type="slider", text="Opacity", min=0, max=100, step=1,
+              disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
+              getValue=function() return ind.iconOpacity or 100 end,
+              setValue=function(v) ind.iconOpacity = v; ReloadAndUpdate() end },
+            { type="toggle", text="Duration Swipe",
+              disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
+              getValue=function() return ind.showDuration ~= false end,
+              setValue=function(v) ind.showDuration = v; ReloadAndUpdate() end })
+        sy = ns.RFO_AuraBorderSettings(leftFrame, sy, W,
+            function(k) return ind["indBorder" .. k] end,
+            function(k, v) ind["indBorder" .. k] = v end, ReloadAndUpdate, IconHidden)
+
+        local durRow = SettingsRow(
+            { type="toggle", text="Duration Text",
+              getValue=function() return ind.showDurationText or false end,
+              setValue=function(v) ind.showDurationText = v; ReloadAndUpdate() end },
+            { type="toggle", text="Show Stacks",
+              getValue=function() return ind.showStacks ~= false end,
+              setValue=function(v) ind.showStacks = v; ReloadAndUpdate() end })
+        do
+            local rgn = durRow._leftRegion
+            EllesmereUI.BuildInlineCog(rgn, {
+                title = "Duration Text",
+                rows = {
+                    { type="slider", label="Text Size", min=6, max=26, step=1,
+                      get=function() return ind.durationTextSize or 8 end,
+                      set=function(v) ind.durationTextSize = v; ReloadAndUpdate() end },
+                    { type="slider", label="Offset X", min=-20, max=20, step=1,
+                      get=function() return ind.durationTextOffsetX or 0 end,
+                      set=function(v) ind.durationTextOffsetX = v; ReloadAndUpdate() end },
+                    { type="slider", label="Offset Y", min=-20, max=20, step=1,
+                      get=function() return ind.durationTextOffsetY or 0 end,
+                      set=function(v) ind.durationTextOffsetY = v; ReloadAndUpdate() end },
+                },
+            })
+
+            local swatch = EllesmereUI.BuildColorSwatch(
+                rgn, durRow:GetFrameLevel() + 3,
+                function()
+                    local c = ind.durationTextColor or { r=1, g=1, b=1 }
+                    return c.r, c.g, c.b, 1
+                end,
+                function(r, g, b)
+                    ind.durationTextColor = { r=r, g=g, b=b }
+                    ReloadAndUpdate()
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+            rgn._lastInline = swatch
+        end
+
+        do
+            local rgn = durRow._rightRegion
+            EllesmereUI.BuildInlineCog(rgn, {
+                disabled = function() return ind.showStacks == false end,
+                disabledTooltip = "Show Stacks",
+                title = "Stacks Text",
+                rows = {
+                    { type="slider", label="Text Size", min=6, max=26, step=1,
+                      get=function() return ind.stacksTextSize or 8 end,
+                      set=function(v) ind.stacksTextSize = v; ReloadAndUpdate() end },
+                    { type="slider", label="Offset X", min=-20, max=20, step=1,
+                      get=function() return ind.stacksOffsetX or 0 end,
+                      set=function(v) ind.stacksOffsetX = v; ReloadAndUpdate() end },
+                    { type="slider", label="Offset Y", min=-20, max=20, step=1,
+                      get=function() return ind.stacksOffsetY or 0 end,
+                      set=function(v) ind.stacksOffsetY = v; ReloadAndUpdate() end },
+                },
+            })
+        end
+        do
+            local rgn = durRow._rightRegion
+            local swatch = EllesmereUI.BuildColorSwatch(
+                rgn, durRow:GetFrameLevel() + 3,
+                function()
+                    local c = ind.stacksTextColor or { r=1, g=1, b=1 }
+                    return c.r, c.g, c.b, 1
+                end,
+                function(r, g, b)
+                    ind.stacksTextColor = { r=r, g=g, b=b }
+                    ReloadAndUpdate()
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+            rgn._lastInline = swatch
+        end
+        -- Display-level Icon Glow (v2): permanent, every visible icon of the
+        -- group glows while shown. No Max Duration setting by design: the
+        -- engine offers no baseline/cap on its duration bindings.
+        local GO = EllesmereUI.GlowOptions
+        local glowDesc = GO.PrefixSite(function() return ind end, "displayGlow", "engine", ReloadAndUpdate)
+        -- The color swatches take the free right half.
+        local mdRow = SettingsRow(GO.DropdownSpec(glowDesc, "Icon Glow"),
+            { type="label", text="Glow Color" })
+        -- The cog outside the guard: Compare's hidden build counts its rows too
+        GO.AttachInline(mdRow._leftRegion, glowDesc, mdRow._rightRegion)
+        if not EllesmereUI._prebuilding then
+            local rgn = mdRow._leftRegion
+            local pv = GO.BuildPreview(rgn, glowDesc, { bar = false, width = 26, height = 26,
+                anchor = rgn._lastInline or rgn._control, x = -12 })
+            if pv then
+                pv:SetFrameLevel(rgn:GetFrameLevel() + 5)
+                rgn._lastInline = pv
+            end
+        end
+
+        local extraCfg = (indType == "square") and { type="label", text="Colors" }
+            or { type="toggle", text="Hide Icons",
+                 tooltip="Hide the icon texture, border, and duration swipe, leaving only the stack count. Forces icon opacity, border, and duration swipe off.",
+                 getValue=function() return ind.hideIcon == true end,
+                 setValue=function(v) ind.hideIcon = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end }
+        local extraRow
+        if indType ~= "icon" or EllesmereUI.IS_FOREVER then
+            extraRow = SettingsRow(extraCfg, EllesmereUI.BlankRowCfg())
+        end
+
+        -- Per-ability color swatches (square only), right-to-left like every inline
+        -- swatch row (ability 1 at the right edge); no per-spell color falls back to ind.color, then the default.
+        if indType == "square" then
+            local rgn = extraRow._leftRegion
+            local DEFAULT_SQ = { r=0.05, g=0.82, b=0.62 }
+            local prev = nil
+            for _, sid in ipairs(ind.spells or {}) do
+                local mySid = sid
+                local swatch = EllesmereUI.BuildColorSwatch(
+                    rgn, extraRow:GetFrameLevel() + 3,
+                    function()
+                        local c = (ind.spellColors and ind.spellColors[mySid])
+                            or ind.color or DEFAULT_SQ
+                        return c.r, c.g, c.b, 1
+                    end,
+                    function(r, g, b)
+                        if not ind.spellColors then ind.spellColors = {} end
+                        ind.spellColors[mySid] = { r=r, g=g, b=b }
+                        ReloadAndUpdate()
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                if prev then
+                    swatch:SetPoint("RIGHT", prev, "LEFT", -8, 0)
+                else
+                    swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
+                end
+                prev = swatch
+                -- Tooltip: ability name so each swatch is identifiable.
+                local nm = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(mySid)
+                if nm then
+                    swatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(swatch, nm) end)
+                    swatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                end
+            end
+            -- One swatch per ASSIGNED FILTER, continuing the chain: colors
+            -- every spell that filter shows (direct per-spell swatches
+            -- above win on overlap -- BM2_SquareFilterColors doctrine).
+            -- Ascending fid order matches the runtime's overlap resolution.
+            if ind.filters then
+                local fids = {}
+                -- Presets only the other client offers get no swatch here.
+                for fid in pairs(ind.filters) do
+                    if not ns.BM2_HiddenPresetFilter(fid) then fids[#fids + 1] = fid end
+                end
+                table.sort(fids)
+                for _, fid in ipairs(fids) do
+                    local myFid = fid
+                    local swatch = EllesmereUI.BuildColorSwatch(
+                        rgn, extraRow:GetFrameLevel() + 3,
+                        function()
+                            local c = (ind.filterColors and ind.filterColors[myFid])
+                                or ind.color or DEFAULT_SQ
+                            return c.r, c.g, c.b, 1
+                        end,
+                        function(r, g, b)
+                            if not ind.filterColors then ind.filterColors = {} end
+                            ind.filterColors[myFid] = { r=r, g=g, b=b }
+                            ReloadAndUpdate()
+                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    if prev then
+                        swatch:SetPoint("RIGHT", prev, "LEFT", -8, 0)
+                    else
+                        swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
+                    end
+                    prev = swatch
+                    local f = ns.BM2_GetFilter and ns.BM2_GetFilter(myFid)
+                    local fname = (f and f.name) or ("Filter " .. tostring(myFid))
+                    swatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(swatch, fname) end)
+                    swatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                end
+            end
+            rgn._lastInline = prev
+        end
+
+        -- Pandemic Border (icon only, not on WoW Forever): the game shows it while
+        -- the buff is in its refresh window; color and size in the row's swatch and cog.
+        if indType == "icon" and not EllesmereUI.IS_FOREVER then
+            local pandemicOff = function() return IconHidden() or not ind.pandemicBorderEnabled end
+            local pandemicTip = function() return IconHidden() and "Hide Icons" or "Pandemic Border" end
+            local pandemicState = function() return IconHidden() and "disabled" or "enabled" end
+            local function PandemicTextureOff()
+                local tex = ind.indBorderTexture
+                return not tex or tex == "solid" or tex == "" or (ind.indBorderSize or 1) <= 0
+                    or not EllesmereUI.ResolveBorderTexture(tex)
+            end
+            local pandemicRow = SettingsRow(
+                { type="toggle", text="Pandemic Border",
+                  tooltip="Shows a colored border on these icons while the buff can be refreshed without losing time.",
+                  disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
+                  getValue=function() return ind.pandemicBorderEnabled == true end,
+                  setValue=function(v) ind.pandemicBorderEnabled = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end },
+                extraCfg)
+            local rgn = pandemicRow._leftRegion
+            EllesmereUI.BuildInlineCog(rgn, {
+                disabled = pandemicOff, disabledTooltip = pandemicTip, requireState = pandemicState,
+                title = "Pandemic Border",
+                rows = {
+                    { type="toggle", label="Textured Pandemic Ring",
+                      tooltip="Uses the selected aura Border Style, size, shifts and offsets for the pandemic highlight.",
+                      disabled=PandemicTextureOff,
+                      disabledTooltip="This option requires a textured aura Border Style and a Border Size above 0.",
+                      get=function() return ind.pandemicBorderTextured == true end,
+                      set=function(v) ind.pandemicBorderTextured = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end },
+                    { type="slider", label="Border Size", min=1, max=5, step=1,
+                      disabled=function() return ind.pandemicBorderTextured == true and not PandemicTextureOff() end,
+                      disabledTooltip="Textured Pandemic Ring uses the aura's Border Size.",
+                      get=function() return ind.pandemicBorderWidth or 2 end,
+                      set=function(v) ind.pandemicBorderWidth = v; ReloadAndUpdate() end },
+                },
+            })
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                { tooltip = "Pandemic Border Color",
+                  getValue = function()
+                      local c = ind.pandemicBorderColor or { r=1, g=0.2, b=0.2 }
+                      return c.r, c.g, c.b, 1
+                  end,
+                  setValue = function(r, g, b)
+                      ind.pandemicBorderColor = { r=r, g=g, b=b }
+                      ReloadAndUpdate()
+                  end },
+            }, { disabled = pandemicOff, disabledTooltip = pandemicTip, requireState = pandemicState })
+        end
+
+        -- THRESHOLD section
+        BuildThresholdRow()
+
+    elseif typeInfo and typeInfo.placed then
+
+        if indType == "bar" then
+            -----------------------------------------------------------
+            --  BAR: CORE
+            -----------------------------------------------------------
+            _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
+
+            SettingsRow(
+                { type="dropdown", text="Orientation", values=ORIENT_VALUES, order=ORIENT_ORDER,
+                  getValue=function() return ind.orientation or "HORIZONTAL" end,
+                  -- RefreshPage(true) = full rebuild so the Width/Height + Full
+                  -- Width/Height labels re-evaluate isVert and flip live (fast path only re-reads values, not static labels).
+                  setValue=function(v) ind.orientation = v; ReloadAndUpdate(); EllesmereUI:RefreshPage(true) end },
+                { type="toggle", text="Own Only",
+                  tooltip="Only show buffs cast by you.",
+                  getValue=function() return ind.ownOnly == true end,
+                  setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
+
+            local posRow = SettingsRow(
+                { type="dropdown", text="Position", values=POSITION_VALUES, order=POSITION_ORDER,
+                  getValue=function() return ind.position or "TOPLEFT" end,
+                  setValue=function(v)
+                      ind.position = v
+                      ReloadAndUpdate()
+                      EllesmereUI:RefreshPage()
+                  end },
+                { type="toggle", text="Reverse Fill",
+                  getValue=function() return ind.reverseFill or false end,
+                  setValue=function(v) ind.reverseFill = v; ReloadAndUpdate() end })
+            do
+                local rgn = posRow._leftRegion
+                EllesmereUI.BuildInlineCog(rgn, {
+                    title = "Position Offset",
+                    rows = {
+                        { type="slider", label="Offset X", min=-50, max=50, step=1,
+                          get=function() return ind.offsetX or 0 end,
+                          set=function(v) ind.offsetX = v; ReloadAndUpdate() end },
+                        { type="slider", label="Offset Y", min=-50, max=50, step=1,
+                          get=function() return ind.offsetY or 0 end,
+                          set=function(v) ind.offsetY = v; ReloadAndUpdate() end },
+                        { type="dropdown", label="Frame Level", values=FRAMELVL_VALUES, order=FRAMELVL_ORDER,
+                          get=function() return ind.frameLevel or "behindBorders" end,
+                          set=function(v) ind.frameLevel = v; ReloadAndUpdate() end },
+                    },
+                })
+            end
+
+            -----------------------------------------------------------
+            --  BAR: DISPLAY
+            -----------------------------------------------------------
+            _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
+
+            local isVert = (ind.orientation or "HORIZONTAL") == "VERTICAL"
+
+            -- Labels flip with orientation so each slot always names the
+            -- on-screen axis; each slider disables while its Full toggle is on.
+            SettingsRow(
+                { type="slider", text=isVert and "Height" or "Width", min=5, max=200, step=1,
+                  disabled=function() return ind.barFullWidth end,
+                  disabledTooltip=isVert and "Full Height Bar" or "Full Width Bar", requireState="disabled",
+                  getValue=function() return ind.barWidth or 30 end,
+                  setValue=function(v) ind.barWidth = v; ReloadAndUpdate() end },
+                { type="slider", text=isVert and "Width" or "Height", min=1, max=100, step=1,
+                  disabled=function() return ind.barFullHeight end,
+                  disabledTooltip=isVert and "Full Width Bar" or "Full Height Bar", requireState="disabled",
+                  getValue=function() return ind.barHeight or 4 end,
+                  setValue=function(v) ind.barHeight = v; ReloadAndUpdate() end })
+
+            -- Labels flip with orientation like the sliders above; RefreshPage()
+            -- so the Width/Height disabled state updates live.
+            SettingsRow(
+                { type="toggle", text=isVert and "Full Height Bar" or "Full Width Bar",
+                  getValue=function() return ind.barFullWidth or false end,
+                  setValue=function(v) ind.barFullWidth = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end },
+                { type="toggle", text=isVert and "Full Width Bar" or "Full Height Bar",
+                  getValue=function() return ind.barFullHeight or false end,
+                  setValue=function(v) ind.barFullHeight = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end })
+
+            local barBgRow = SettingsRow(
+                { type="slider", text="Color", min=0, max=100, step=1, trackWidth=120,
+                  getValue=function() return ind.barColorOpacity or 100 end,
+                  setValue=function(v) ind.barColorOpacity = v; ReloadAndUpdate() end },
+                { type="slider", text="Background", min=0, max=100, step=1, trackWidth=120,
+                  getValue=function() return ind.barBgOpacity or 50 end,
+                  setValue=function(v) ind.barBgOpacity = v; ReloadAndUpdate() end })
+            do
+                local rgn = barBgRow._leftRegion
+                local colorSwatch = EllesmereUI.BuildColorSwatch(
+                    rgn, barBgRow:GetFrameLevel() + 3,
+                    function()
+                        local c = ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
+                        return c.r, c.g, c.b, 1
+                    end,
+                    function(r, g, b)
+                        ind.color = { r=r, g=g, b=b }
+                        ReloadAndUpdate()
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                colorSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+                rgn._lastInline = colorSwatch
+            end
+            do
+                local rgn = barBgRow._rightRegion
+                local bgSwatch = EllesmereUI.BuildColorSwatch(
+                    rgn, barBgRow:GetFrameLevel() + 3,
+                    function()
+                        local c = ind.barBgColor or { r=0, g=0, b=0 }
+                        return c.r, c.g, c.b, 1
+                    end,
+                    function(r, g, b)
+                        ind.barBgColor = { r=r, g=g, b=b }
+                        ReloadAndUpdate()
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+                rgn._lastInline = bgSwatch
+            end
+
+            -- THRESHOLD section
+            BuildThresholdRow()
+
+        elseif indType == "square" then
+            -- Unreachable: square is handled by the icon/square path above.
+
+        else
+            -- Other placed types (future): Position + cog
+            local posRow = SettingsRow(
+                { type="dropdown", text="Position", values=POSITION_VALUES, order=POSITION_ORDER,
+                  getValue=function() return ind.position or "TOPLEFT" end,
+                  setValue=function(v)
+                      ind.position = v
+                      ReloadAndUpdate()
+                      EllesmereUI:RefreshPage()
+                  end },
+                { type="label", text="" })
+            do
+                local rgn = posRow._leftRegion
+                EllesmereUI.BuildInlineCog(rgn, {
+                    title = "Position Offset",
+                    rows = {
+                        { type="slider", label="Offset X", min=-50, max=50, step=1,
+                          get=function() return ind.offsetX or 0 end,
+                          set=function(v) ind.offsetX = v; ReloadAndUpdate() end },
+                        { type="slider", label="Offset Y", min=-50, max=50, step=1,
+                          get=function() return ind.offsetY or 0 end,
+                          set=function(v) ind.offsetY = v; ReloadAndUpdate() end },
+                    },
+                })
+            end
+            BuildOwnOnlyRow()
+        end
+
+    else
+        -- Frame effects: healthcolor, border, framealpha
+
+        if indType == "border" then
+            -----------------------------------------------------------
+            --  FRAME BORDER: CORE
+            -----------------------------------------------------------
+            _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
+
+            SettingsRow(
+                { type="dropdown", text="Show When", values=SHOW_WHEN_VALUES_EFFECT, order=SHOW_WHEN_ORDER_EFFECT,
+                  tooltip=SHOW_WHEN_EFFECT_TIP,
+                  getValue=function() return "present" end,
+                  setValue=function(v) ind.showWhen = "present"; ReloadAndUpdate() end },
+                { type="toggle", text="Own Only",
+                  tooltip="Only show buffs cast by you.",
+                  getValue=function() return ind.ownOnly == true end,
+                  setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
+
+            -----------------------------------------------------------
+            --  FRAME BORDER: DISPLAY
+            -----------------------------------------------------------
+            _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
+
+            -- Offered styles: shared border-texture set minus "shadow" (identical
+            -- to glow without behind/black handling) and "lightspark" (oversized
+            -- outward halo), plus "Dashed" (static ants) after Solid. LibSharedMedia
+            -- kept; built per-render so newly registered ones appear without a reload.
+            local EXCLUDED_BORDER_STYLES = { shadow = true, lightspark = true }
+            local allVals, allOrder = EllesmereUI.GetBorderTextureDropdown()
+            local bsVals, bsOrder = {}, {}
+            for _, k in ipairs(allOrder) do
+                if not EXCLUDED_BORDER_STYLES[k] then
+                    bsVals[k] = allVals[k]
+                    bsOrder[#bsOrder + 1] = k
+                    if k == "solid" then
+                        bsVals.dashed = "Dashed"
+                        bsOrder[#bsOrder + 1] = "dashed"
+                    end
+                end
+            end
+
+            -- Border Width: the dashed ants keep their 1-6 width; every other style
+            -- takes an exact pixel size (borderWidthPx beside borderWidth). The step
+            -- read here is the one ApplyEffectBorder draws (a textured width caps at 4).
+            local bwSlot
+            if (ind.borderStyle or "solid") == "dashed" then
+                bwSlot = { type="slider", text="Border Width", min=1, max=6, step=1, trackWidth=120,
+                  getValue=function() return ind.borderWidth or 2 end,
+                  setValue=function(v) ind.borderWidth = v; ReloadAndUpdate() end }
+            else
+                local function BwStyle()
+                    local s = ind.borderStyle or "solid"
+                    if s == "sweepcw" or s == "sweepccw" then s = "solid" end
+                    return s
+                end
+                bwSlot = EllesmereUI.BorderPxSliderCfg({
+                    text = "Border Width", trackWidth = 120,
+                    getStep = function()
+                        local bw = ind.borderWidth or 2
+                        return (BwStyle() == "solid") and bw or math.min(bw, 4)
+                    end,
+                    setStep = function(v) ind.borderWidth = v end,
+                    getTex = BwStyle,
+                    getPx = function() return ind.borderWidthPx end,
+                    setPx = function(v) ind.borderWidthPx = v end,
+                    apply = ReloadAndUpdate,
+                })
+                -- This surface never allowed 0 (the dashed style would inherit it).
+                bwSlot.min = 1
+            end
+            SettingsRow(
+                { type="dropdown", text="Border Style", values=bsVals, order=bsOrder,
+                  -- Fall back to Solid if the stored style is no longer offered.
+                  getValue=function()
+                      local s = ind.borderStyle or "solid"
+                      return bsVals[s] and s or "solid"
+                  end,
+                  setValue=function(v) ind.borderStyle = v; ReloadAndRebuild() end },
+                bwSlot)
+
+            -- Dashes slot applies only to the dashed style; blank label otherwise (allowed on a section's last row).
+            local ac = EllesmereUI.ACCENT_COLOR or { r = 0.05, g = 0.82, b = 0.62 }
+            local dashesSlot
+            if (ind.borderStyle or "solid") == "dashed" then
+                dashesSlot = { type="slider", text="Dashes", min=4, max=16, step=1, trackWidth=120,
+                  getValue=function() return ind.borderDashCount or 8 end,
+                  setValue=function(v) ind.borderDashCount = v; ReloadAndUpdate() end }
+            else
+                dashesSlot = { type="label", text="" }
+            end
+            local bdrColorRow = SettingsRow(
+                { type="slider", text="Color", min=0, max=100, step=1, trackWidth=120,
+                  getValue=function() return ind.borderOpacity or 100 end,
+                  setValue=function(v) ind.borderOpacity = v; ReloadAndUpdate() end },
+                dashesSlot)
+            do
+                local rgn = bdrColorRow._leftRegion
+                local colorSwatch = EllesmereUI.BuildColorSwatch(
+                    rgn, bdrColorRow:GetFrameLevel() + 3,
+                    function()
+                        local c = ind.color or { r=ac.r, g=ac.g, b=ac.b }
+                        return c.r, c.g, c.b, 1
+                    end,
+                    function(r, g, b)
+                        ind.color = { r=r, g=g, b=b }
+                        ReloadAndUpdate()
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                colorSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+                rgn._lastInline = colorSwatch
+            end
+
+        elseif indType == "healthcolor" or indType == "bgcolor" then
+            -----------------------------------------------------------
+            --  HEALTH BAR COLOR / BACKGROUND COLOR: CORE
+            --  (identical settings; bgcolor tints the health bar's
+            --  background area instead of the fill)
+            -----------------------------------------------------------
+            _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
+
+            SettingsRow(
+                { type="dropdown", text="Show When", values=SHOW_WHEN_VALUES_EFFECT, order=SHOW_WHEN_ORDER_EFFECT,
+                  tooltip=SHOW_WHEN_EFFECT_TIP,
+                  getValue=function() return "present" end,
+                  setValue=function(v) ind.showWhen = "present"; ReloadAndUpdate() end },
+                { type="toggle", text="Own Only",
+                  tooltip="Only show buffs cast by you.",
+                  getValue=function() return ind.ownOnly == true end,
+                  setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
+
+            -----------------------------------------------------------
+            --  HEALTH BAR COLOR: DISPLAY
+            -----------------------------------------------------------
+            _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
+
+            SettingsRow(
+                { type="colorpicker", text="Color", hasAlpha=false,
+                  getValue=function()
+                      local c = ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
+                      return c.r, c.g, c.b
+                  end,
+                  setValue=function(r, g, b)
+                      ind.color = { r=r, g=g, b=b }
+                      ReloadAndUpdate()
+                  end },
+                { type="slider", text="Opacity", min=5, max=100, step=1,
+                  getValue=function() return ind.opacity or 100 end,
+                  setValue=function(v) ind.opacity = v; ReloadAndUpdate() end })
+
+        else
+            -- framealpha
+            -----------------------------------------------------------
+            --  FRAME ALPHA: CORE
+            -----------------------------------------------------------
+            _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
+
+            SettingsRow(
+                { type="dropdown", text="Show When", values=SHOW_WHEN_VALUES, order=SHOW_WHEN_ORDER,
+                  getValue=function() return ind.showWhen or "present" end,
+                  setValue=function(v) ind.showWhen = v; ReloadAndUpdate() end },
+                { type="toggle", text="Own Only",
+                  tooltip="Only show buffs cast by you.",
+                  getValue=function() return ind.ownOnly == true end,
+                  setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
+
+            -----------------------------------------------------------
+            --  FRAME ALPHA: DISPLAY
+            -----------------------------------------------------------
+            _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
+
+            SettingsRow(
+                { type="slider", text="Alpha", min=5, max=100, step=1,
+                  getValue=function() return floor((ind.alpha or 0.4) * 100) end,
+                  setValue=function(v) ind.alpha = v / 100; ReloadAndUpdate() end },
+                { type="label", text="" })
+            -- Frame Alpha has no Threshold section: its alpha multiplies with the range-fade alpha and two secret values can't be combined.
+        end
+    end
+    return sy
+end
+
+-- Compare Profiles: the bucket's indicators of the profile read, as saved
+-- (never seeded or healed: BM2_SpecInds writes), or nil.
+function ns.BM_RawInds(key)
+    local p = ns.db and ns.db.profile
+    local spec = key and p and type(p.bm2) == "table" and type(p.bm2.specs) == "table" and p.bm2.specs[key]
+    return type(spec) == "table" and type(spec.inds) == "table" and spec.inds or nil
+end
+function ns.BM_RawIndicator(key, id)
+    for _, ind in ipairs(ns.BM_RawInds(key) or {}) do
+        if ind.id == id then return ind end
+    end
+end
+
+-- Compare Profiles: one variant per indicator ("<bucket>\31<id>": ids count
+-- per bucket), from the saved buckets only. The setter selects it in its own
+-- bucket; restore puts the page's selection back as it was when read.
+function ns.BM_CompareVariants()
+    local p = ns.db and ns.db.profile
+    local specs = p and type(p.bm2) == "table" and p.bm2.specs
+    if type(specs) ~= "table" then return nil end
+    local buckets = {}
+    for bk in pairs(specs) do buckets[#buckets + 1] = bk end
+    table.sort(buckets, function(a, b) return tostring(a) < tostring(b) end)
+    local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(nil, ns.BM2_ForeverKey) or {}
+    local keys, label, where = {}, {}, {}
+    for _, bk in ipairs(buckets) do
+        for _, ind in ipairs(ns.BM_RawInds(bk) or {}) do
+            local k = ind.id ~= nil and (bk .. "\31" .. tostring(ind.id))
+            if k and not where[k] then
+                local ti = INDICATOR_TYPE_MAP[ind.type]
+                local name = ind.name and EllesmereUI.L(ind.name)
+                    or EllesmereUI.L((ti and ti.name or tostring(ind.type)) .. " Indicator")
+                keys[#keys + 1], where[k] = k, { bk, ind.id }
+                label[k] = names[bk] and EllesmereUI.Lf("%1$s: %2$s", names[bk], name) or name
+            end
+        end
+    end
+    local inh = ns._bm2InhSel
+    local cur = inh and (tostring(inh.group) .. "\31" .. tostring(inh.id))
+        or (selectedSpecKey and selectedIndicator and (selectedSpecKey .. "\31" .. tostring(selectedIndicator.id)))
+    if not where[cur] then cur = nil end
+    local spec, sel, selKey = selectedSpecKey, selectedIndicator, ns._bmSelectedSpecKey
+    local inhSel = inh and { group = inh.group, id = inh.id }
+    return {
+        keys = keys, currentKey = cur,
+        label = function(k) return label[k] end,
+        -- another type under the same id is another indicator
+        identity = function(k)
+            local w = where[k]
+            local ind = w and ns.BM_RawIndicator(w[1], w[2])
+            return ind and ind.type or nil
+        end,
+        -- No page refresh: Compare calls it inside its profile swap.
+        setter = function(k)
+            local w = where[k]
+            if not w then return end
+            selectedSpecKey, ns._bmSelectedSpecKey, ns._bm2InhSel = w[1], w[1], nil
+            selectedIndicator = ns.BM_RawIndicator(w[1], w[2])
+        end,
+        restore = function()
+            selectedSpecKey, selectedIndicator, ns._bmSelectedSpecKey = spec, sel, selKey
+            ns._bm2InhSel = inhSel and { group = inhSel.group, id = inhSel.id }
+        end,
+    }
+end
+
+-- Compare Profiles' hidden build: the selected indicator's settings on
+-- parent, none of the page's live parts (root, sidebar, preview, override
+-- prelude). Setters never run there.
+function ns.BM_BuildCompareSettings(pageName, parent, yOffset)
+    if not (selectedIndicator and parent) then return 0 end
+    local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\FRIZQT__.TTF"
+    local function Noop() end
+    return math.abs(BM_BuildIndicatorSettings(parent, 0, selectedIndicator, fontPath, Noop, Noop) or 0)
 end
 

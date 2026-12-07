@@ -3723,6 +3723,10 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PP or EllesmereUI.PanelPP
     if not (W and PP) then return sy end
+    -- Compare Profiles: the closures below read the indicator of the profile read
+    if EllesmereUI.CompareRebind and ns.BM_RawIndicator then
+        EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(ns._bmSelectedSpecKey, ind.id) or ind end)
+    end
     local hh
     local _r
     _r, hh = W:SectionHeader(parent, "ASSIGNED BUFFS", sy); sy = sy - hh
@@ -3762,15 +3766,25 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             end
             return items
         end
+        local function FilterGet(k, neg)
+            if neg then
+                return ind.negFilters and ind.negFilters[k] == true
+            end
+            return ind.filters and ind.filters[k] and true or false
+        end
+        -- Compare Profiles: both lanes of every filter in the saved library
+        -- (read as saved: BM2_Filters writes)
+        if EllesmereUI.CompareCheckItems then
+            local p = ns.db and ns.db.profile
+            local lib = p and type(p.bm2) == "table" and type(p.bm2.filters) == "table" and p.bm2.filters.list or {}
+            local items = {}
+            for i = 1, #lib do items[#items + 1] = { key = lib[i].id, label = lib[i].name, dual = true } end
+            EllesmereUI.CompareCheckItems(rgn, "Filters", items, FilterGet)
+        end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
             FilterItems,
-            function(k, neg)
-                if neg then
-                    return ind.negFilters and ind.negFilters[k] == true
-                end
-                return ind.filters and ind.filters[k] and true or false
-            end,
+            FilterGet,
             function(k, v, neg)
                 -- Two-lane write: checking one lane clears the other.
                 if neg then
@@ -3852,6 +3866,16 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id) }
         end
         local function ByLabel(a, b) return a.label < b.label end
+        -- Compare Profiles: every direct spell, one element each
+        if EllesmereUI.CompareItems then
+            EllesmereUI.CompareItems(rgn, "Extra Spells", function()
+                local out = {}
+                for _, id in ipairs(ind.spells or {}) do
+                    out[#out + 1] = { key = id, text = SpellEntry(id).label, value = true }
+                end
+                return out
+            end)
+        end
         local function ExtraItems()
             -- WoW Forever: a rank alternate stands for its family's primary
             -- (BM2_ResolveSpellsOwn), so Presets offers no second row for a
@@ -3935,7 +3959,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             local v = ind.showIn
             if ind.anchorTo ~= nil and ns.BM2_EffectiveShowIn then
                 local key = ns._bmSelectedSpecKey
-                v = ns.BM2_EffectiveShowIn(ind, key and ns.BM2_SpecInds and ns.BM2_SpecInds(key) or nil)
+                v = ns.BM2_EffectiveShowIn(ind, key and ((ns.BM_RawInds and ns.BM_RawInds(key))
+                    or (ns.BM2_SpecInds and ns.BM2_SpecInds(key))) or nil)
             end
             return (v == "raid" or v == "party") and v or "both"
         end,
@@ -4053,7 +4078,13 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                           if ns.ReloadFrames then ns.ReloadFrames() end
                       end,
                       disabled = function() return ind.customOrder ~= true end,
-                      disabledTooltip = "Custom Order" },
+                      disabledTooltip = "Custom Order",
+                      -- Compare Profiles: the arrangement in effect
+                      cmpOrder = function()
+                          local keys = {}
+                          for _, it in ipairs(OrderItems()) do keys[#keys + 1] = it.key end
+                          return keys
+                      end },
                 },
             })
         end
