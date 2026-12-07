@@ -3900,18 +3900,22 @@ local function InstallHooks()
     end
     -- A slider drag writes without a page refresh: every widget write
     -- re-marks, and the written module's raw count is recomputed.
-    if EllesmereUI._NotifySettingWrite then
-        hooksecurefunc(EllesmereUI, "_NotifySettingWrite", function()
-            if not S.active then return end
-            local module = EllesmereUI:GetActiveModule()
-            if module and (S.copies[module] or ROOT_MODULES[module]) then S.dirty[module] = true end
-            -- The live walk recounts only the page on screen; a write can reach
-            -- other pages (shared keys, other selections): the module's pages
-            -- are counted again at the next page change.
-            if module then S.passDirty[module] = true end
-            RequestWalk()
-        end)
+    local function OnWrite()
+        if not S.active then return end
+        local module = EllesmereUI:GetActiveModule()
+        if module and (S.copies[module] or ROOT_MODULES[module]) then S.dirty[module] = true end
+        -- The live walk recounts only the page on screen; a write can reach
+        -- other pages (shared keys, other selections): the module's pages
+        -- are counted again at the next page change.
+        if module then S.passDirty[module] = true end
+        RequestWalk()
     end
+    if EllesmereUI._NotifySettingWrite then
+        hooksecurefunc(EllesmereUI, "_NotifySettingWrite", OnWrite)
+    end
+    -- Checklist clicks and drops skip _NotifySettingWrite (opt-in there,
+    -- opts.notifyWrites): the list widgets tell Compare directly.
+    EllesmereUI.CompareWrite = OnWrite
     if EllesmereUI.SwitchProfile then
         hooksecurefunc(EllesmereUI, "SwitchProfile", function() if S.active then End() end end)
     end

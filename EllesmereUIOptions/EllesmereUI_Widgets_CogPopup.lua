@@ -1268,6 +1268,7 @@ local function BuildCogPopup(opts)
                     local keys = {}
                     for _, rf in ipairs(rowFrames) do keys[#keys + 1] = rf._key end
                     if row.set then row.set(keys) end
+                    if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end   -- Compare Profiles
                 end
 
                 -- Runs on the pressed row only, from mouse down to mouse up.
