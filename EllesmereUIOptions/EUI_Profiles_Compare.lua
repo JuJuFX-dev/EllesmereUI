@@ -2421,8 +2421,8 @@ do
         end
         local n = onlyB and 1 or e and (e.onlyA and 1 or e.n) or 0
         local p = tile._euiCmpTile
-        -- tinted like a marked row, with its circle
-        MarkTint(tile, "_euiCmpTileTint", n > 0)
+        -- while peeking, a tile only B has is tinted like a marked row
+        MarkTint(tile, "_euiCmpTileTint", onlyB and S.peeking)
         if n <= 0 then
             if p then p:Hide() end
             return
