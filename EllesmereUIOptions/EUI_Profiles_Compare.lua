@@ -780,8 +780,35 @@ local function ClearStrikes()
     wipe(struckFS)
 end
 
+-- A struck slot is also greyed and takes no clicks: a mouse catcher over the
+-- slot, under the marker's badge (its card still shows on hover).
+local function LockSlot(region, on)
+    local c = region._control
+    if c and c.SetAlpha then
+        if on then
+            if not region._euiCmpDim then region._euiCmpDim = c:GetAlpha() end
+            c:SetAlpha(0.35)
+        elseif region._euiCmpDim then
+            c:SetAlpha(region._euiCmpDim)
+            region._euiCmpDim = nil
+        end
+    end
+    local blk = region._euiCmpBlock
+    if on and not blk then
+        blk = CreateFrame("Frame", nil, region)
+        blk:SetAllPoints()
+        blk:EnableMouse(true)
+        region._euiCmpBlock = blk
+    end
+    if blk then
+        blk:SetFrameLevel(region:GetFrameLevel() + 20)
+        blk:SetShown(on and true or false)
+    end
+end
+
 StrikeSlot = function(region, on)
     if not EllesmereUI.SetStrike then return end
+    LockSlot(region, on)
     if region._label then Strike(region._label, on) end
     local old = region._euiCmpStruck
     local fs = on and FrameText(region._control) or old
@@ -950,7 +977,11 @@ ShowCard = function(owner, title, diffs, header)
             end
         end
     end
-    for i = n + 1, #cardCells do cardCells[i]:Hide() end
+    -- a spare cell's strike line sits on its own holder: off with the cell
+    for i = n + 1, #cardCells do
+        if EllesmereUI.SetStrike then EllesmereUI.SetStrike(cardCells[i], false) end
+        cardCells[i]:Hide()
+    end
     local x = { CARD_PAD, CARD_PAD + colW[1] + CARD_GAP, CARD_PAD + colW[1] + colW[2] + 2 * CARD_GAP }
     local w = math.max(x[3] + colW[3] + CARD_PAD, (cardCells[1]:GetStringWidth() or 0) + 2 * CARD_PAD)
     local nSet, nSw = #rows - 2, 0
