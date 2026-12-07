@@ -2940,6 +2940,11 @@ StartPeek = function()
         pcall(EllesmereUI.RefreshPage, EllesmereUI, true)
         S.peekBuilding = nil
         RefreshWidgetsQuietly()
+        -- DEV-ONLY (drop at squash): the Raid Frames style the peek build saw
+        if EllesmereUI._compareDev then
+            local BS, rf = EllesmereUI.BlizzStyle, EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIRaidFrames
+            S.dev = { BS and BS.Active("raidframes"), rf and rawget(rf, "_rfStyle"), S.latch and #S.latch / 3 }
+        end
         PeekKeep.PutOpen(keep)   -- an editor reopened reads B too
     end)
     PeekKeep.PutScroll(keep)
@@ -2970,6 +2975,12 @@ StartPeek = function()
         end
     end
     ApplyStrikes()
+    -- DEV-ONLY (drop at squash)
+    if EllesmereUI._compareDev and S.dev then
+        local d = S.dev
+        print("|cff33ccccEUI cmp dev|r peek build: RF style", tostring(d[1]), "latch", tostring(d[2]), "cleared", tostring(d[3]), "after: " .. tostring(EllesmereUI.BlizzStyle.Active("raidframes")))
+        S.dev = nil
+    end
 end
 
 StopPeek = function()
