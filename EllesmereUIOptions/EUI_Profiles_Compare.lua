@@ -922,6 +922,25 @@ local function HideMark(region)
     marked[region] = nil
 end
 
+-- The cog rows that differ on the marked slot the cog anchor sits in:
+-- { [row] = true } (the accessor's cmpRow, set by the cog builders), or nil.
+function EllesmereUI.CompareCogRows(anchor)
+    if not (S.active and anchor) then return nil end
+    local f, set = anchor, nil
+    for _ = 1, 6 do
+        local m = type(f) == "table" and rawget(f, "_euiCmpMark")
+        if m and m:IsShown() and m._diffs then
+            for _, d in ipairs(m._diffs) do
+                local row = d.accRef and d.accRef.cmpRow
+                if row then set = set or {}; set[row] = true end
+            end
+            return set
+        end
+        f = f and f.GetParent and f:GetParent()
+        if not f then return nil end
+    end
+end
+
 local GREY, TEAL = "|cffb4b4bc", CMP_HEX
 
 -- Card lines: the setting, then A's and B's value under each profile's name.
@@ -1898,6 +1917,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 -- so the whole slot is, whatever its colours or size say.
                 bGone = bGone, slotGone = (bGone and acc.cmpGone) and true or nil,
                 acc = j, aList = aList, bList = bList,
+                accRef = acc,   -- a cog popup marks its row (CompareCogRows)
             }
         end
     end
@@ -1912,15 +1932,24 @@ local function RowDiffs(cfg, aRow, bRow)
     local ia, ib = aRow.items, bRow.items
     if ia and ib then
         local seen = {}
+        -- a chip "#rrggbb" also hands the card its swatch
+        local function Hex(e)
+            if type(e and e.chip) ~= "string" then return end
+            local r, g, b = e.chip:match("^#(%x%x)(%x%x)(%x%x)")
+            if r then return tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255 end
+        end
         local function One(k)
             if seen[k] then return end
             seen[k] = true
             local ea, eb = ia.map[k], ib.map[k]
             if ea and eb and SameDeep(ea.value, eb.value) then return end
             local e = ea or eb
+            local ar, ag, ab = Hex(ea)
+            local br, bg, bb = Hex(eb)
             diffs = diffs or {}
             diffs[#diffs + 1] = { part = L(e.text or tostring(k)), item = true,
                 a = ea and (ea.chip or L("On")) or "-", b = eb and (eb.chip or L("On")) or "-",
+                aR = ar, aG = ag, aB = ab, bR = br, bG = bg, bB = bb,
                 bGone = (eb == nil) or nil }
         end
         for _, k in ipairs(ia.order) do One(k) end
