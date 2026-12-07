@@ -2404,11 +2404,15 @@ initFrame:SetScript("OnEvent", function(self)
                     keys[#keys + 1] = b.key
                 end
             end
+            -- Compare Profiles reads this under the other profile too: the
+            -- clamp below then moves the shared index, restore puts it back.
+            local selIdx = optState.selectedCDMBarIndex
             if optState.selectedCDMBarIndex < 1 then optState.selectedCDMBarIndex = 1 end
             if optState.selectedCDMBarIndex > #bars then optState.selectedCDMBarIndex = #bars end
             local currentBar = bars[optState.selectedCDMBarIndex]
             return {
                 setter = EllesmereUI._setCDMBar,
+                restore = function() optState.selectedCDMBarIndex = selIdx end,
                 keys = keys,
                 currentKey = currentBar and currentBar.key,
                 -- The bar's menu name (Compare Profiles lists B's bars missing

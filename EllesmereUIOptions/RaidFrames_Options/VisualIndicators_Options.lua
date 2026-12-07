@@ -297,6 +297,23 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 r.tooltip = tip
                 r.tail = { { key="exceptions", label="Class Exceptions" } }
                 r.onTail = OpenExceptions
+                -- Compare Profiles: each class's own list and whether it uses
+                -- the role's list (the popup is built only on a click).
+                r.cmpRows = {}
+                local useRole = "Use the " .. label:gsub(" Blessing", "") .. " List"
+                for _, token in ipairs(ROLE_CLASSES[role]) do
+                    local pre = ROLE_TITLE[role] .. ": " .. (LOCALIZED_CLASS_NAMES_MALE[token] or token)
+                    r.cmpRows[#r.cmpRows + 1] = { type="reordercheck", label=pre, items=blessItems,
+                        get=function(key)
+                            for _, k in ipairs(Own(token) or {}) do
+                                if k == key then return true end
+                            end
+                            return false
+                        end }
+                    r.cmpRows[#r.cmpRows + 1] = { type="reordercheck", label=pre,
+                        items={ { key="reset", label=useRole } },
+                        get=function() return Own(token) == nil end }
+                end
                 return r
             end
             local rows = {

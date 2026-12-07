@@ -217,12 +217,17 @@ function EllesmereUI.CompareCogChecklists(rgn, opts)
         end
     end
     local accs = {}
-    for _, row in ipairs(type(rows) == "table" and rows or {}) do
+    local function Add(row)
         if row.type == "reordercheck" and type(row.get) == "function"
            and not row.captureRows and not row.noCapture then
             local lbl = type(row.label) == "string" and row.label or nil
             CheckAccessors(accs, row.items, row.get, lbl and (lbl .. ": "))
         end
+    end
+    -- row.cmpRows: lists of a popup the row opens on a click (read only here)
+    for _, row in ipairs(type(rows) == "table" and rows or {}) do
+        Add(row)
+        for _, sub in ipairs(type(row.cmpRows) == "table" and row.cmpRows or {}) do Add(sub) end
     end
     if #accs == 0 then return end
     -- A second cog on the region joins; the same cog built again does not.
