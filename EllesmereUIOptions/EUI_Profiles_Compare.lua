@@ -1570,17 +1570,20 @@ do
         local cfg = ItemsCfg(region)
         local shown = rawget(region, "_cmpShown")
         if not cfg or type(shown) ~= "function" then return cfg end
+        local both = rawget(region, "_cmpBoth") and true or nil
         local j = gated[region]
-        if j and j.base == cfg and j.fn == shown then return j.cfg end
-        j = { base = cfg, fn = shown, cfg = { type = "multi", text = cfg.text,
-            accessors = cfg.accessors or { cfg }, cmpItems = cfg.cmpItems, cmpShown = shown } }
+        if j and j.base == cfg and j.fn == shown and j.both == both then return j.cfg end
+        j = { base = cfg, fn = shown, both = both, cfg = { type = "multi", text = cfg.text,
+            accessors = cfg.accessors or { cfg }, cmpItems = cfg.cmpItems, cmpShown = shown,
+            cmpBoth = both } }
         gated[region] = j
         return j.cfg
     end
-    -- EllesmereUI.CompareGateRows(parent, from, fn, to): the rows built on
-    -- parent after the mark from (EllesmereUI.CompareRowMark), up to the mark
-    -- to (a section a profile does not show, as a bar on Never) read as unset
-    -- in a profile where fn() is false. A live mark keeps each child's pool
+    -- EllesmereUI.CompareGateRows(parent, from, fn, to, both): the rows built
+    -- on parent after the mark from (EllesmereUI.CompareRowMark), up to the
+    -- mark to (an entry only A has) read as unset in a profile where fn() is
+    -- false; with both they are compared only where fn() is true in A and B
+    -- (a bar on Never: its settings take no effect). A live mark keeps each child's pool
     -- generation: a rebuilt page reuses its frames, so a row built after the
     -- mark is one handed out (or made) since, wherever it sits among the
     -- children. In a hidden build a mark counts the pass's stand-in regions.
@@ -1598,25 +1601,28 @@ do
         for _, kid in ipairs({ parent:GetChildren() }) do gens[kid] = GenOf(kid) end
         return gens
     end
-    local function Gate(row, fn)
+    local function Gate(row, fn, both)
         for _, rgn in ipairs({ row, rawget(row, "_leftRegion"), rawget(row, "_rightRegion") }) do
-            if type(rgn) == "table" then rawset(rgn, "_cmpShown", fn) end
+            if type(rgn) == "table" then
+                rawset(rgn, "_cmpShown", fn)
+                rawset(rgn, "_cmpBoth", both and true or nil)
+            end
         end
     end
-    function EllesmereUI.CompareGateRows(parent, from, fn, to)
+    function EllesmereUI.CompareGateRows(parent, from, fn, to, both)
         if type(parent) ~= "table" or type(fn) ~= "function" then return end
         local rows = PassRows()
         if rows then
             if type(from) ~= "number" then return end
             local last = type(to) == "number" and to or #rows
-            for i = from + 1, math.min(last, #rows) do Gate(rows[i], fn) end
+            for i = from + 1, math.min(last, #rows) do Gate(rows[i], fn, both) end
             return
         end
         if type(from) ~= "table" then return end
         for _, kid in ipairs({ parent:GetChildren() }) do
             local was, now = from[kid], GenOf(kid)
             if type(to) == "table" then now = to[kid] end
-            if now ~= nil and (was == nil or was ~= now) then Gate(kid, fn) end
+            if now ~= nil and (was == nil or was ~= now) then Gate(kid, fn, both) end
         end
     end
     -- EllesmereUI.CompareItems(rgn, label, fn): elements a profile may have or
@@ -1663,6 +1669,7 @@ local function ReadCfgs(cfgs)
         local gOk, gShown = true, true
         if cfgs[i].cmpShown then gOk, gShown = pcall(cfgs[i].cmpShown) end
         local rowOff = gOk and gShown == false
+        row.off = rowOff or nil
         for j = 1, #accs do
             local acc = accs[j]
             local okS, shown = true, not rowOff
@@ -1705,6 +1712,8 @@ end
 
 -- The settings of one row that differ ({ part, a, b } in accessor order), or nil.
 local function RowDiffs(cfg, aRow, bRow)
+    -- a row gated for both (cmpBoth): off in either profile, nothing to compare
+    if cfg.cmpBoth and (aRow.off or bRow.off) then return nil end
     local accs = Accessors(cfg)
     local diffs
     for j = 1, #accs do
