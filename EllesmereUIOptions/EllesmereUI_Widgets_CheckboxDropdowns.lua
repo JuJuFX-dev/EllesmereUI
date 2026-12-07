@@ -254,6 +254,9 @@ function EllesmereUI.CompareCogChecklists(rgn, opts)
             CheckAccessors(accs, row.items, row.get, pre ~= "" and pre or nil)
             local of = row.cmpOrder or row.openOrder
             if of then OrderAccessor(accs, row.items, of, row.get, pre .. "Order") end
+        elseif row.type == "toggle" and opts.cmpToggles and type(row.get) == "function" then
+            -- opts.cmpToggles: a cog without captureRegion whose switches count
+            accs[#accs + 1] = { type = "toggle", text = row.label, getValue = row.get }
         elseif row.type == "reorder" and row.items then
             OrderAccessor(accs, row.items, function()
                 if type(row.disabled) == "function" and row.disabled() then return nil end
