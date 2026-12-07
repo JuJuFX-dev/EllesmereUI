@@ -2856,6 +2856,10 @@ end
 -- EllesmereUI.CompareKeepOpen(key, isOpen, open). Snap before the rebuild,
 -- Put after it (again a frame later, for a height set on the next frame).
 local PeekKeep = { open = {} }
+-- True while Hold to Peek shows an entry only A has (StartPeek).
+function EllesmereUI.ComparePeekGone()
+    return (S.peeking and S.peekGone) and true or false
+end
 function EllesmereUI.CompareKeepOpen(key, isOpen, open)
     if EllesmereUI._prebuilding or key == nil then return end
     PeekKeep.open[key] = { isOpen = isOpen, open = open }
@@ -2942,6 +2946,13 @@ StartPeek = function()
     if inB == false then S.peekBuild = nil end
     if not ok then StopPeek(); return end
     if inB == false and not S.onlyInA then StopPeek(); return end
+    if inB == false then
+        -- An entry only A has: the page is built again on A, where pages that
+        -- ask EllesmereUI.ComparePeekGone() leave out the entry's settings and
+        -- preview; its name stays, struck.
+        S.peekGone, S.peekBuild = true, true
+        pcall(EllesmereUI.RefreshPage, EllesmereUI, true)
+    end
     if S.peekBuild then
         S.filterPending = true
         WalkNow()
@@ -2963,7 +2974,7 @@ end
 
 StopPeek = function()
     if not S.peeking then return end
-    S.peeking = false
+    S.peeking, S.peekGone = false, nil
     ApplyStrikes()
     if EllesmereUI.SetStrike then ClearStrikes() end
     UpdateShows()
@@ -3882,7 +3893,7 @@ end
 End = function(keep)
     local wasPeeking = S.peeking
     local peekBuilt = S.peekBuild
-    S.peeking, S.onlyInA, S.peekBuild = false, false, nil
+    S.peeking, S.onlyInA, S.peekBuild, S.peekGone = false, false, nil, nil
     Spells.ClearMarks()
     if EllesmereUI.SetStrike then ClearStrikes() end
     S.active = false
