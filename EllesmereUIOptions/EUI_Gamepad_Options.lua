@@ -141,6 +141,11 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
           disabledTooltip = "Action Bars" },
         BLANK());  y = y - h
 
+    -- Compare Profiles reads the boxes, frameless pass included.
+    if abNS then
+        EllesmereUI.CompareCheckItems(barRow._leftRegion, "Hide Action Bars", BarItems(abNS), BarHidden)
+    end
+
     if abNS and not EllesmereUI._prebuilding then
         local rgn = barRow._leftRegion
         if rgn._control then rgn._control:Hide() end

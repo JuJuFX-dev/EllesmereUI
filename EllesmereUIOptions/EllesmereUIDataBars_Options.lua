@@ -3736,6 +3736,11 @@ initFrame:SetScript("OnEvent", function(self)
                 row, h = W:DualRow(parent, y, typeRows[k], rightCfg);  y = y - h
                 -- Travel: the first three rows hold the click dropdowns on their left.
                 if travelClickDD and k <= 5 then travelClickDD[(k + 1) / 2] = row._leftRegion._control end
+                -- Compare Profiles reads the boxes, frameless pass included.
+                if b.type == "supplies" and k == 1 then
+                    EllesmereUI.CompareCheckItems(row._leftRegion, "Visible Items", ns.ClassResourceChoices,
+                        function(key) return ns.ClassResourceShown(s, key) end)
+                end
                 if b.type == "supplies" and k == 1 and not EllesmereUI._prebuilding then
                     local region = row._leftRegion
                     if region._control then region._control:Hide() end
@@ -3916,6 +3921,8 @@ initFrame:SetScript("OnEvent", function(self)
                     { key = "tipCharacters", label = "Characters" },
                     { key = "tipToken",      label = "WoW Token" },
                 }
+                EllesmereUI.CompareCheckItems(goldTipRow._rightRegion, "Show Tooltip Data", GOLD_TIP_ELEMENTS,
+                    function(k) return s[k] ~= false end)
                 if not EllesmereUI._prebuilding then
                     local rightRgn = goldTipRow._rightRegion
                     if rightRgn._control then rightRgn._control:Hide() end
@@ -3957,6 +3964,8 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     return out
                 end
+                EllesmereUI.CompareCheckItems(crestListRow._leftRegion, "Crests Shown", CrestElements,
+                    function(k) return s[k] ~= false end)
                 if not EllesmereUI._prebuilding then
                     local leftRgn = crestListRow._leftRegion
                     if leftRgn._control then leftRgn._control:Hide() end

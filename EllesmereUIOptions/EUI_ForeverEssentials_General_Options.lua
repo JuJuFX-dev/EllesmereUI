@@ -338,21 +338,24 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         row, h = W:DualRow(parent, y,
             Slot("First Name", "A module checked in both lists shows the full name."),
             Slot("Last Name", "A module checked in both lists shows the full name."));  y = y - h
+        -- A module that is switched off stays greyed out and out of "All".
+        local items = {}
+        for i = 1, #sources do
+            local src = sources[i]
+            items[i] = { key = i, label = src.text, tooltip = src.tooltip,
+                lockedFn = src.disabled, excludeFromSummaryFn = src.disabled,
+                lockedTooltip = src.disabled and function()
+                    if src.rawTooltip then return EllesmereUI.L(src.disabledTooltip) end
+                    return EllesmereUI.DisabledTooltip(src.disabledTooltip)
+                end or nil }
+        end
+        -- Whether a row value shows that part of the name ("mixed" shows neither box).
+        local function Has(m, part) return m == part or m == "full" end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(row._leftRegion, "First Name", items, function(i) return Has(sources[i].get(), "first") end)
+        EllesmereUI.CompareCheckItems(row._rightRegion, "Last Name", items, function(i) return Has(sources[i].get(), "last") end)
         if not EllesmereUI._prebuilding then
             local PP = EllesmereUI.PanelPP
-            -- A module that is switched off stays greyed out and out of "All".
-            local items = {}
-            for i = 1, #sources do
-                local src = sources[i]
-                items[i] = { key = i, label = src.text, tooltip = src.tooltip,
-                    lockedFn = src.disabled, excludeFromSummaryFn = src.disabled,
-                    lockedTooltip = src.disabled and function()
-                        if src.rawTooltip then return EllesmereUI.L(src.disabledTooltip) end
-                        return EllesmereUI.DisabledTooltip(src.disabledTooltip)
-                    end or nil }
-            end
-            -- Whether a row value shows that part of the name ("mixed" shows neither box).
-            local function Has(m, part) return m == part or m == "full" end
             local function List(rgn, part)
                 local other = (part == "first") and "last" or "first"
                 if rgn._control then rgn._control:Hide() end
