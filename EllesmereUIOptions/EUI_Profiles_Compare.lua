@@ -2976,7 +2976,7 @@ StartPeek = function()
     end
     ApplyStrikes()
     -- DEV-ONLY (drop at squash)
-    if EllesmereUI._compareDev and S.dev then
+    if EllesmereUI._compareDev and S.dev and EllesmereUI.BlizzStyle then
         local d = S.dev
         print("|cff33ccccEUI cmp dev|r peek build: RF style", tostring(d[1]), "latch", tostring(d[2]), "cleared", tostring(d[3]), "after: " .. tostring(EllesmereUI.BlizzStyle.Active("raidframes")))
         S.dev = nil
