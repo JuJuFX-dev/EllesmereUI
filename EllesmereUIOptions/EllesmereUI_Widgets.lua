@@ -496,6 +496,7 @@ end
 -- A dropdown row's note pill (_menuOpts.notePill / extraItems), on a pooled frame of the row.
 -- tip (optional, also pill._tip later): hovering the pill shows it; motion only,
 -- clicks reach the row, and the row keeps its hover look while over the pill.
+-- A function tip draws its own: tip(pill, true) on enter, tip(pill, false) on leave.
 local function DDNotePill(row, text, tip)
     local pill = EllesmereUI.MakeCompareCountPill(row, CreateFrame("Frame", nil, row))
     pill:SetFrameLevel(row:GetFrameLevel() + 1)
@@ -506,9 +507,11 @@ local function DDNotePill(row, text, tip)
     pill:SetScript("OnEnter", function(self)
         local enter = row:GetScript("OnEnter")
         if enter then enter(row) end
-        if self._tip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
+        if type(self._tip) == "function" then self._tip(self, true)
+        elseif self._tip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
     end)
-    pill:SetScript("OnLeave", function()
+    pill:SetScript("OnLeave", function(self)
+        if type(self._tip) == "function" then self._tip(self, false) end
         EllesmereUI.HideWidgetTooltip()
         local leave = row:GetScript("OnLeave")
         if leave and not row:IsMouseOver() then leave(row) end
