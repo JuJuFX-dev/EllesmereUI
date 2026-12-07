@@ -1061,11 +1061,12 @@ end
 
 --- Deterministic owner layer for a spec: the FIRST group in creation order that
 --- contains specID and HAS a layout. Specs in no such group use the baseline.
-local function OwnerGid(specID)
+--- s, groups (optional): another profile's unlock store and groups (Compare).
+local function OwnerGid(specID, s, groups)
     if not specID then return nil end
-    local s = GetUnlockStore()
-    if not s or not next(s.layouts) then return nil end
-    for _, g in ipairs(GetGroups() or {}) do
+    s = s or GetUnlockStore()
+    if not s or not s.layouts or not next(s.layouts) then return nil end
+    for _, g in ipairs(groups or GetGroups() or {}) do
         if s.layouts[g.id] then
             for _, sid in ipairs(g.specs or {}) do
                 if sid == specID then return g.id end
@@ -1086,40 +1087,25 @@ end
 --- groups and unlock stores are read, nothing is created, and gid names its
 --- applied conditional group (nil = none). Without root the result is unchanged.
 function EllesmereUI.SpecOverrides_EffectiveUnlockLayer(root, gid)
-    if root then
-        local specID = CurrentSpecID()
-        if not specID then return nil end
-        local s = root.specUnlockOverrides
-        local layouts = s and s.layouts
-        if layouts and next(layouts) then
-            for _, g in ipairs(root.specOverrideGroups or {}) do
-                if layouts[g.id] then
-                    for _, sid in ipairs(g.specs or {}) do
-                        if sid == specID then return layouts[g.id], s.baselineLayout end
-                    end
-                end
-            end
-        end
-        local cs = gid and root.condUnlockOverrides
-        local layer = cs and cs.layouts and cs.layouts[gid]
-        if layer then return layer, s and s.baselineLayout or nil end
-        return nil
-    end
-    local s = GetUnlockStore()
+    local s
+    if root then s = root.specUnlockOverrides else s = GetUnlockStore() end
     if not s then return nil end
     local specID = CurrentSpecID()
     if not specID then return nil end
-    local want = OwnerGid(specID)
+    local want = OwnerGid(specID, s, root and (root.specOverrideGroups or {}))
     if want and s.layouts and s.layouts[want] then
         return s.layouts[want], s.baselineLayout
     end
-    local C = EllesmereUI._CondOv
-    local cond = C and C.ResolveGid and C.ResolveGid() or nil
-    if cond then
-        local cs = C.GetUnlockStore and C.GetUnlockStore()
-        local layer = cs and cs.layouts and cs.layouts[cond]
-        if layer then return layer, s.baselineLayout end
+    local cond, cs
+    if root then
+        cond, cs = gid, root.condUnlockOverrides
+    else
+        local C = EllesmereUI._CondOv
+        cond = C and C.ResolveGid and C.ResolveGid() or nil
+        cs = cond and C.GetUnlockStore and C.GetUnlockStore()
     end
+    local layer = cond and cs and cs.layouts and cs.layouts[cond]
+    if layer then return layer, s.baselineLayout end
     return nil
 end
 

@@ -810,7 +810,7 @@ EllesmereUI._compareUnlockElements.EllesmereUICooldownManager = function()
             local horiz = g == "RIGHT" or g == "LEFT" or (g == "CENTER" and not bd.verticalOrientation)
             local along, across = perRow * icon + (perRow - 1) * gap, rows * icon + (rows - 1) * gap
             local pos = positions[bd.key]
-            out[#out + 1] = { key = "CDM_" .. bd.key, label = "CDM: " .. tostring(bd.name),
+            out[#out + 1] = { key = "CDM_" .. bd.key, label = "CDM: " .. tostring(bd.name or bd.key),
                 w = horiz and along or across, h = horiz and across or along,
                 point = pos and pos.point ~= "" and pos.point or nil, relPoint = pos and (pos.relPoint or pos.point),
                 x = pos and pos.x or 0, y = pos and pos.y or 0 }

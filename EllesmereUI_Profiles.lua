@@ -143,6 +143,8 @@ local PRIVATE_ADDON_KEYS = {
     ["EllesmereUIDataBars"] = { "characters" },  -- gold record -> EllesmereUIDB.goldLedger
     ["EllesmereUIQoL"]      = { "chars" },       -- upgrade calc -> EllesmereUIDB.chars[guid].upgradeCalc
 }
+-- Read-only; Compare Profiles leaves these keys out of its counts.
+EllesmereUI._PrivateAddonKeys = PRIVATE_ADDON_KEYS
 
 -- Strip account data from an addons table, in place. Accepts either keyspace
 -- (local folder keys before canonicalization on export, canonical keys in a
