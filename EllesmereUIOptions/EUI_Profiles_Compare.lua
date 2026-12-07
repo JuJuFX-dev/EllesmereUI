@@ -2982,9 +2982,12 @@ local function Walk()
     -- The page on screen replaces its pass count; on a selector page the
     -- selected entry's count, and the page sum follows.
     if S.passDone and module and page and not peekBuild then
+        local r = S.rows[module] and S.rows[module][page]
         if selKey ~= nil then
             SetVariant(module, page, selKey, pageN, labels, S.onlyInA, spellN)
-        else
+        elseif not (r and r.variants) then
+            -- a selector page with no entry selected (Buff Manager without
+            -- a chosen indicator) keeps the pass's entries
             SetPageRows(module, page, pageN, labels)
         end
     end
