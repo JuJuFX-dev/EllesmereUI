@@ -251,14 +251,15 @@ do
         local full = not opts.captureRegion
         local title = type(opts.title) == "string" and opts.title or nil
         local cmpOnly = false   -- opts.cmpRows: read only, no setter needed
-        local function Add(row, sec)
+        -- host: the popup row a captureRows / cmpRows entry belongs to
+        local function Add(row, sec, host)
             if type(row) ~= "table" or row.noCapture then return end
             local first, t = #accs + 1, row.type
             local pre = type(row.label) == "string" and row.label or nil
             if row.captureRows then
                 -- with captureRegion these are in the slot's capture already
                 if full then
-                    for _, cr in ipairs(row.captureRows) do Add(cr) end
+                    for _, cr in ipairs(row.captureRows) do Add(cr, nil, host or row) end
                 end
             elseif t == "reordercheck" and Fn(row.get) then
                 CheckAccessors(accs, row.items, row.get, pre)
@@ -300,6 +301,8 @@ do
                     hasAlpha = row.hasAlpha, min = row.min, max = row.max, step = row.step,
                     values = row.values, order = row.order }
             end
+            -- the popup row a difference marks (CompareCogRows)
+            for i = first, #accs do accs[i].cmpRow = accs[i].cmpRow or host or row end
             -- a hidden row or section shows nothing: unset in that profile
             local sh, rh = sec and Fn(sec.hidden), Fn(row.hidden)
             if (sh or rh) and #accs >= first then
@@ -314,7 +317,7 @@ do
         local function AddRows(rows, sec)
             for _, row in ipairs(type(rows) == "table" and rows or {}) do
                 Add(row, sec)
-                for _, sub in ipairs(type(row.cmpRows) == "table" and row.cmpRows or {}) do Add(sub, sec) end
+                for _, sub in ipairs(type(row.cmpRows) == "table" and row.cmpRows or {}) do Add(sub, sec, row) end
             end
         end
         if opts.sections then
