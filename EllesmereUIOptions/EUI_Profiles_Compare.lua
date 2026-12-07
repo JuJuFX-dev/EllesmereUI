@@ -2258,7 +2258,7 @@ end
 
 local UpdateManagerTiles   -- forward (the manager-page tiles, below)
 
--- A marked row's tint and 2px bar on a selector button or manager tile: its
+-- A marked row's tint and 2px bar on a menu row or manager tile: its
 -- own frame on f (field: where f keeps it, pooled with f), shown when on.
 local function MarkTint(f, field, on)
     local tint = f[field]
@@ -2317,8 +2317,6 @@ local function UpdateSelectorBadges()
                 btn._euiCmpSel:Hide()
                 btn._euiCmpSel._rows = nil
             end
-            -- a group selector (CompareGroupMenu) is tinted like a marked row
-            MarkTint(btn, "_euiCmpSelTint", n > 0 and info.tint)
         elseif btn._euiCmpStruck then
             -- Dressed for something else since: its strike goes.
             if EllesmereUI.SetStrike then Strike(btn._euiCmpStruck, false) end
@@ -2353,8 +2351,8 @@ function EllesmereUI.CompareTrackMenu(btn, folder, page)
 end
 -- A selector over groups of the page's entries (the managers' Editing Spec:
 -- a bucket holds many entries; the variants' group(key) names an entry's
--- menu key). Each menu row counts its group's differing entries; the button
--- carries the badge and is tinted like a marked row. menuOpts: the dropdown's
+-- menu key). Each menu row counts its group's differing entries and is tinted
+-- like a marked row; the button carries the badge. menuOpts: the dropdown's
 -- own option table (values._menuOpts), else the button's.
 function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
     -- the variants once per menu open, not per row (they build a roster)
@@ -2393,9 +2391,9 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
             else HideCard() end
         end
     end
+    o.decorate = function(key, item) MarkTint(item, "_euiCmpRowTint", Group(key) > 0) end
     if not menuOpts then ddBtn._menuOpts = o end
     Track(ddBtn, folder, page)
-    ddBtn._cmpSel.tint = true
     UpdateSelectorBadges()
 end
 EllesmereUI.CompareMenuNote = MenuNote
