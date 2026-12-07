@@ -581,6 +581,7 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
     local CIA = EllesmereUI.CompareInA
     local aList = CIA and CIA(function() local o = ownerFn and ownerFn(); return o and o.fxList end)
     local n = math.max(#list, type(aList) == "table" and #aList or 0)
+    local inPeek = CIA and CIA(function() return true end)
 
     -- One "ICON EFFECTS" section block per list entry.
     for bi = 1, n do
@@ -597,7 +598,7 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
         hdrRgn, hh = W:SectionHeader(frame, "ICON EFFECTS", sy); sy = sy - hh
         -- Remove X right after the section title text (none on a hidden
         -- build's absorber row)
-        if hdrRgn and not EllesmereUI._prebuilding and not kept then
+        if hdrRgn and not EllesmereUI._prebuilding and not inPeek then
             local del = CreateFrame("Button", nil, hdrRgn)
             del:SetSize(14, 14)
             if hdrRgn._label then
@@ -680,21 +681,8 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
     end
 
     -- "Add Icon Effects Per-Filter" accent text link (centered); an entry
-    -- only the other profile has counts on its line (Compare Profiles).
-    if ownerFn and EllesmereUI.CompareItems then
-        local slot = CreateFrame("Frame", nil, frame)
-        slot:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, sy - 8)
-        slot:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, sy - 8)
-        slot:SetHeight(40)
-        EllesmereUI.CompareItems(slot, "Add Icon Effects Per-Filter", function()
-            local o, out = ownerFn(), {}
-            local l = o and o.fxList or {}
-            for i = n + 1, #l do
-                out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = true }
-            end
-            return out
-        end)
-    end
+    -- only the other profile has counts on a slot around it (Compare
+    -- Profiles; clear of the override marks at the row's right edge).
     do
         local ar, ag, ab = 1, 0.82, 0.30
         if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
@@ -710,6 +698,19 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
         lbl:SetTextColor(ar, ag, ab)
         lbl:SetAlpha(0.9)
         addBtn:SetWidth(lbl:GetStringWidth() + 8)
+        if ownerFn and EllesmereUI.CompareItems then
+            local slot = CreateFrame("Frame", nil, frame)
+            slot:SetPoint("TOPLEFT", addBtn, "TOPLEFT", -36, 9)
+            slot:SetPoint("BOTTOMRIGHT", addBtn, "BOTTOMRIGHT", 36, -9)
+            EllesmereUI.CompareItems(slot, "Add Icon Effects Per-Filter", function()
+                local o, out = ownerFn(), {}
+                local l = o and o.fxList or {}
+                for i = n + 1, #l do
+                    out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = true }
+                end
+                return out
+            end)
+        end
         addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
         addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
         addBtn:SetScript("OnClick", function()
