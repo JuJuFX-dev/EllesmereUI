@@ -1017,6 +1017,8 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
                 iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
                 iLbl:SetWordWrap(false)
             end
+            -- Optional .decorate(key, item): extra marks on the freshly built row.
+            if _menuOpts and _menuOpts.decorate then _menuOpts.decorate(key, item) end
             -- Optional .strike(key): the entry is struck through (red, faded).
             if _menuOpts and _menuOpts.strike and _menuOpts.strike(key) and EllesmereUI.SetStrike then
                 local sc = EllesmereUI.STRIKE_TEXT
