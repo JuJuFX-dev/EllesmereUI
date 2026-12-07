@@ -363,8 +363,8 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         })
     end
     -- Rows below are hidden while visibility is Never (a Never flip rebuilds).
-    if K.BarIsNever(XP) and not K.KeptInA(XP) then return math.abs(y) end
-    local gateFrom = select("#", parent:GetChildren())
+    if K.BarIsNever(XP) then return math.abs(y) end
+    local gateFrom = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
 
     y = K.SizeRow(y, XP)
 

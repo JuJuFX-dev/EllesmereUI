@@ -225,9 +225,9 @@ local function DataBarKit(parent)
     end
 
     K.BarIsNever = BarIsNever
-    -- Compare Profiles: the rows under a bar's Visibility exist only while it
-    -- is not Never. They read as unset in a profile with Never (they count
-    -- there), and Hold to Peek keeps them, struck, where only A shows them.
+    -- Compare Profiles: the rows under a bar's Visibility take no effect while
+    -- it is Never, so they are compared only where neither profile has Never;
+    -- the Visibility row alone counts, and Hold to Peek shows B's page as is.
     -- The pure read of BarIsNever (its Normalize writes): the mode wins over
     -- the legacy flag, as in EAB.VisibilityCompat.Normalize.
     local function NeverNow(barKey)
@@ -236,13 +236,9 @@ local function DataBarKit(parent)
         if s.barVisibility then return s.barVisibility == "never" end
         return s.alwaysHidden == true
     end
-    function K.KeptInA(barKey)
-        local CIA = EllesmereUI.CompareInA
-        return CIA and CIA(function() return not NeverNow(barKey) end) or false
-    end
     function K.GateNever(from, barKey)
         if EllesmereUI.CompareGateRows then
-            EllesmereUI.CompareGateRows(parent, from, function() return not NeverNow(barKey) end)
+            EllesmereUI.CompareGateRows(parent, from, function() return not NeverNow(barKey) end, nil, true)
         end
     end
     -- A data bar's Visibility row with rightCfg in its right slot (nil =
@@ -1014,7 +1010,7 @@ local function DataBarKit(parent)
         end
         local visRow
         visRow, y = K.VisRow(y, barKey, visLabel, customCfg)
-        if BarIsNever(barKey) and not K.KeptInA(barKey) then return y, visRow end
+        if BarIsNever(barKey) then return y, visRow end
         local from = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
 
         if S().customBorder then y = K.BorderRows(y, barKey) end
