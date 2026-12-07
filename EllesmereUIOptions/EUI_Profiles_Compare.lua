@@ -459,11 +459,13 @@ do
     }
     -- A cleared latch reads the profile again; UF's kit pointer goes back to
     -- the Blizzard kit, which UF_Style replaces only for Classic / Forever.
+    -- One entry { ns, field, value } per latch: a nil value must not shift
+    -- a flat list.
     local function Clear(rec)
-        for i = 1, #rec, 3 do
-            local n, k = rec[i], rec[i + 1]
+        for i = 1, #rec do
+            local n, k = rec[i][1], rec[i][2]
             if k == "UF_BLIZZ" then
-                n[k] = n.UF_KITS and n.UF_KITS.blizzard or rec[i + 2]
+                n[k] = n.UF_KITS and n.UF_KITS.blizzard or rec[i][3]
             else
                 n[k] = nil
             end
@@ -479,7 +481,7 @@ do
             local n = reg and reg[e[1]]
             if type(n) == "table" and folders[e[2] or e[1]] then
                 for _, k in ipairs(e[3]) do
-                    rec[#rec + 1] = n; rec[#rec + 1] = k; rec[#rec + 1] = rawget(n, k)
+                    rec[#rec + 1] = { n, k, rawget(n, k) }
                 end
             end
         end
@@ -489,7 +491,7 @@ do
     Latch.Clear = Clear
     function Latch.Put(rec)
         if not rec then return end
-        for i = 1, #rec, 3 do rec[i][rec[i + 1]] = rec[i + 2] end
+        for i = 1, #rec do rec[i][1][rec[i][2]] = rec[i][3] end
     end
 end
 
@@ -2943,7 +2945,7 @@ StartPeek = function()
         -- DEV-ONLY (drop at squash): the Raid Frames style the peek build saw
         if EllesmereUI._compareDev then
             local BS, rf = EllesmereUI.BlizzStyle, EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIRaidFrames
-            S.dev = { BS and BS.Active("raidframes"), rf and rawget(rf, "_rfStyle"), S.latch and #S.latch / 3 }
+            S.dev = { BS and BS.Active("raidframes"), rf and rawget(rf, "_rfStyle"), S.latch and #S.latch }
         end
         PeekKeep.PutOpen(keep)   -- an editor reopened reads B too
     end)
