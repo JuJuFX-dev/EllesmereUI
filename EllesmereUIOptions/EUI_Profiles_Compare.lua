@@ -713,15 +713,27 @@ local StrikeSlot           -- forward (below HideMark)
 local function EnsureMark(region)
     local m = region._euiCmpMark
     if m then
-        if m._stale then m._stale = nil; m:SetFrameLevel(region:GetFrameLevel() + 28) end
+        if m._stale then
+            m._stale = nil
+            m:SetFrameLevel(region:GetFrameLevel() + 28)
+            m._tintHost:SetFrameLevel(region:GetFrameLevel())
+        end
         return m
     end
     m = CreateFrame("Frame", nil, region)
     m:SetAllPoints()
     m:SetFrameLevel(region:GetFrameLevel() + 28)
-    local tint = region:CreateTexture(nil, "BACKGROUND", nil, 7)
+    -- The tint on a frame of its own at the slot's level (under its
+    -- controls): a texture of the slot itself is the pool's to reset and
+    -- hand out again when the page is rebuilt (after a peek).
+    local tintHost = CreateFrame("Frame", nil, region)
+    tintHost:SetAllPoints()
+    tintHost:SetFrameLevel(region:GetFrameLevel())
+    tintHost:EnableMouse(false)
+    local tint = tintHost:CreateTexture(nil, "BACKGROUND", nil, 7)
     tint:SetAllPoints()
     tint:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.08)
+    m._tintHost = tintHost
     local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
     bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
@@ -750,6 +762,7 @@ local function EnsureMark(region)
             if h._tint then h._tint:Hide() end
             if h._struck then h._struck = nil; StrikeSlot(region, false) end
         end)
+        Pool.Attach(region, tintHost, nil, function() end)
     end
     return m
 end
@@ -2774,6 +2787,64 @@ local function RefreshWidgetsQuietly()
     if repaint then pcall(repaint) end
 end
 
+-- What a peek's rebuild would lose: the page's shown scroll frames (pooled
+-- frames come back at 0) and in-page editors registered with
+-- EllesmereUI.CompareKeepOpen(key, isOpen, open). Snap before the rebuild,
+-- Put after it (again a frame later, for a height set on the next frame).
+local PeekKeep = { open = {} }
+function EllesmereUI.CompareKeepOpen(key, isOpen, open)
+    if EllesmereUI._prebuilding or key == nil then return end
+    PeekKeep.open[key] = { isOpen = isOpen, open = open }
+end
+do
+    local function Scrolls(f, out)
+        if f.GetObjectType and f:GetObjectType() == "ScrollFrame" and f:IsShown() then out[#out + 1] = f end
+        for _, kid in ipairs({ f:GetChildren() }) do Scrolls(kid, out) end
+        return out
+    end
+    local function ReadScroll(sf)
+        local ok, v = pcall(sf.GetVerticalScroll, sf)
+        if not ok or type(v) ~= "number" or (issecretvalue and issecretvalue(v)) then return nil end
+        return v
+    end
+    function PeekKeep.Snap()
+        local root = EllesmereUI._scrollFrame
+        local s = { scroll = {}, open = {} }
+        if root then
+            for i, sf in ipairs(Scrolls(root, {})) do s.scroll[i] = ReadScroll(sf) or 0 end
+        end
+        for k, e in pairs(PeekKeep.open) do
+            local ok, on = pcall(e.isOpen)
+            if ok and on then s.open[k] = true end
+        end
+        return s
+    end
+    local function PutScroll(s)
+        local root = EllesmereUI._scrollFrame
+        if not root then return end
+        for i, sf in ipairs(Scrolls(root, {})) do
+            local v = s.scroll[i]
+            if v and v > 0 then
+                local child = sf:GetScrollChild()
+                local maxV = child and math.max(0, child:GetHeight() - sf:GetHeight()) or v
+                sf:SetVerticalScroll(math.min(v, maxV))
+                local fn = sf:GetScript("OnScrollRangeChanged")
+                if fn then pcall(fn, sf) end
+            end
+        end
+    end
+    function PeekKeep.PutOpen(s)
+        for k in pairs(s.open) do
+            local e = PeekKeep.open[k]
+            if e then pcall(e.open) end
+        end
+    end
+    function PeekKeep.PutScroll(s)
+        PutScroll(s)
+        C_Timer.After(0, function() PutScroll(s) end)
+    end
+end
+
 -- Strikes follow the peek: the slots whose values are all unset in B
 -- and the selector button of an entry only in A.
 local function ApplyStrikes()
@@ -2794,13 +2865,16 @@ StartPeek = function()
     Spells.ClearMarks()   -- the preview may repaint B's icons in the same slots
     UpdateShows()
     S.peekBuild = true
+    local keep = PeekKeep.Snap()
     local ok, inB = UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), function()
         -- The build reports its own errors (RunPagePass); the re-read runs anyway.
         S.peekBuilding = true
         pcall(EllesmereUI.RefreshPage, EllesmereUI, true)
         S.peekBuilding = nil
         RefreshWidgetsQuietly()
+        PeekKeep.PutOpen(keep)   -- an editor reopened reads B too
     end)
+    PeekKeep.PutScroll(keep)
     if inB == false then S.peekBuild = nil end
     if not ok then StopPeek(); return end
     if inB == false and not S.onlyInA then StopPeek(); return end
@@ -2830,7 +2904,10 @@ StopPeek = function()
     if EllesmereUI.SetStrike then ClearStrikes() end
     UpdateShows()
     if S.peekBuild then
+        local keep = PeekKeep.Snap()
         EllesmereUI:RefreshPage(true)
+        PeekKeep.PutOpen(keep)
+        PeekKeep.PutScroll(keep)
         S.peekBuild = nil
         S.filterPending = true
         WalkNow()

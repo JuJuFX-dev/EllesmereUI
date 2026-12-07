@@ -169,6 +169,17 @@ initFrame:SetScript("OnEvent", function(self)
         return bars[1]
     end
 
+    -- Compare Profiles: Hold to Peek shows the other profile; a bar only the
+    -- active one has shows there with no preview and no settings.
+    local function PeekBarGone()
+        local CIA = EllesmereUI.CompareInA
+        local aSel = CIA and CIA(function()
+            local pa = Profile()
+            return pa and pa.selectedBarId or false
+        end)
+        return aSel and ns.GetBar(aSel) == nil or false
+    end
+
     local function ResolvedBarLength(cfg)
         if cfg.lengthMode == "full" then
             if cfg.orientation == "V" then return UIParent:GetHeight() end
@@ -440,6 +451,7 @@ initFrame:SetScript("OnEvent", function(self)
         local tDimA = EllesmereUI.TEXT_DIM_A; if tDimA == nil then tDimA = 0.85 end
         local fy = -8
 
+        local peekGone = PeekBarGone()
         local cfg = SelectedBar()
         _edbPreviewHost = nil
         _edbStripRelayout = nil
@@ -826,6 +838,7 @@ initFrame:SetScript("OnEvent", function(self)
             fy = fy - 24
             return math.abs(fy) + 6
         end
+        if peekGone then return math.abs(fy) + 6 end
 
         -----------------------------------------------------------------------
         --  Interactive preview strip
@@ -1820,6 +1833,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         local p = Profile()
         if not p then return math.abs(y) end
+        if PeekBarGone() then return math.abs(y) end
         local cfg = SelectedBar()
         -- Undo: a step keeps this bar and undo selects it again (a bar that is
         -- gone leaves the fallback bar: the step is skipped). Named as the
