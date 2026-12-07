@@ -582,6 +582,14 @@ do
     end
 end
 
+-- The profile-root table a read sees: B's while a read runs under B (only
+-- ROOT_FIELDS are swapped into A's root), else the active profile's. For
+-- root data a module reads itself (Action Bars' bar spells).
+function EllesmereUI.CompareProfileRoot()
+    if S.swapped and S.bRoot then return S.bRoot end
+    return EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData() or nil
+end
+
 local function ReadAccessor(acc)
     if not acc.getValue then return nil end
     return Pack(pcall(acc.getValue))
@@ -824,7 +832,8 @@ local function ShowMark(region, title, diffs)
     local gone, slotGone = #diffs > 0, false
     for i = 1, #diffs do
         if diffs[i].slotGone then slotGone = true end
-        if not diffs[i].bGone then gone = false end
+        -- an element of the region's list (_cmpItems) never strikes its host
+        if diffs[i].item or not diffs[i].bGone then gone = false end
     end
     gone = gone or slotGone
     m._gone = gone or nil
@@ -1522,11 +1531,15 @@ end
 -- Compare Profiles: the cfg a region counts with. A Compare-only cfg
 -- (_cmpCfg) wins over the slot's Spec Overrides cfg; a cog's checklists
 -- (_cmpExtra, EllesmereUI.CompareCogChecklists) join it as one row, built
--- once per pair. rawget: absorbers answer every other key.
+-- once per pair. A list of elements (_cmpItems, EllesmereUI.CompareItems)
+-- rides on the result as cmpItems, a row gate (_cmpShown,
+-- EllesmereUI.CompareGateRows) as cmpShown. rawget: absorbers answer every
+-- other key.
 do
     local joined = setmetatable({}, { __mode = "k" })
-    function EllesmereUI.CompareSlotCfg(region)
-        if type(region) ~= "table" then return nil end
+    local withItems = setmetatable({}, { __mode = "k" })
+    local gated = setmetatable({}, { __mode = "k" })
+    local function SlotCfg(region)
         local cfg = rawget(region, "_cmpCfg") or rawget(region, "_captureCfg")
         if type(cfg) ~= "table" or cfg.noCapture then cfg = nil end
         local extra = rawget(region, "_cmpExtra")
@@ -1540,6 +1553,51 @@ do
         j = { base = cfg, n = #extra.accessors, cfg = { type = "multi", text = cfg.text, accessors = accs } }
         joined[extra] = j
         return j.cfg
+    end
+    local function ItemsCfg(region)
+        local cfg = SlotCfg(region)
+        local items = rawget(region, "_cmpItems")
+        if type(items) ~= "table" then return cfg end
+        local j = withItems[items]
+        if j and j.base == cfg then return j.cfg end
+        j = { base = cfg, cfg = { type = "multi", text = cfg and cfg.text or items.text,
+            accessors = cfg and (cfg.accessors or { cfg }) or {}, cmpItems = items.fn } }
+        withItems[items] = j
+        return j.cfg
+    end
+    function EllesmereUI.CompareSlotCfg(region)
+        if type(region) ~= "table" then return nil end
+        local cfg = ItemsCfg(region)
+        local shown = rawget(region, "_cmpShown")
+        if not cfg or type(shown) ~= "function" then return cfg end
+        local j = gated[region]
+        if j and j.base == cfg and j.fn == shown then return j.cfg end
+        j = { base = cfg, fn = shown, cfg = { type = "multi", text = cfg.text,
+            accessors = cfg.accessors or { cfg }, cmpItems = cfg.cmpItems, cmpShown = shown } }
+        gated[region] = j
+        return j.cfg
+    end
+    -- EllesmereUI.CompareGateRows(parent, from, fn, to): the rows built on
+    -- parent after its child number from, up to child number to (a section a
+    -- profile does not show, as a bar on Never) read as unset in a profile
+    -- where fn() is false.
+    function EllesmereUI.CompareGateRows(parent, from, fn, to)
+        if type(parent) ~= "table" or type(fn) ~= "function" then return end
+        local kids = { parent:GetChildren() }
+        for i = (from or 0) + 1, math.min(to or #kids, #kids) do
+            local row = kids[i]
+            for _, rgn in ipairs({ row, rawget(row, "_leftRegion"), rawget(row, "_rightRegion") }) do
+                if type(rgn) == "table" then rawset(rgn, "_cmpShown", fn) end
+            end
+        end
+    end
+    -- EllesmereUI.CompareItems(rgn, label, fn): elements a profile may have or
+    -- lack (a class card, a threshold entry), read under A and under B. fn()
+    -- -> { { key, text, value, chip }, ... }; an element only one profile has,
+    -- or whose value differs, counts one row of its own on rgn's row.
+    function EllesmereUI.CompareItems(rgn, label, fn)
+        if type(rgn) ~= "table" or type(fn) ~= "function" then return end
+        rawset(rgn, "_cmpItems", { text = label, fn = fn })
     end
 end
 
@@ -1572,16 +1630,31 @@ local function ReadCfgs(cfgs)
     for i = 1, #cfgs do
         local accs = Accessors(cfgs[i])
         local row = {}
+        -- a gated row (cmpShown on the cfg): every setting unset where it is off
+        local gOk, gShown = true, true
+        if cfgs[i].cmpShown then gOk, gShown = pcall(cfgs[i].cmpShown) end
+        local rowOff = gOk and gShown == false
         for j = 1, #accs do
             local acc = accs[j]
-            local okS, shown = true, true
-            if acc.cmpShown then okS, shown = pcall(acc.cmpShown) end
+            local okS, shown = true, not rowOff
+            if acc.cmpShown and not rowOff then okS, shown = pcall(acc.cmpShown) end
             row[j] = (okS and shown == false) and { n = 1 } or ReadAccessor(acc)
             if acc.cmpGate then
                 local ok, on = pcall(acc.cmpGate)
                 row.gate = row.gate or {}
                 row.gate[j] = ok and on == true
             end
+        end
+        if cfgs[i].cmpItems then
+            local ok, list = pcall(cfgs[i].cmpItems)
+            local items = { map = {}, order = {} }
+            for _, it in ipairs(ok and type(list) == "table" and list or {}) do
+                if type(it) == "table" and it.key ~= nil and items.map[it.key] == nil then
+                    items.map[it.key] = it
+                    items.order[#items.order + 1] = it.key
+                end
+            end
+            row.items = items
         end
         vals[i] = row
     end
@@ -1632,7 +1705,44 @@ local function RowDiffs(cfg, aRow, bRow)
         local av, bv = aRow[1][1], bRow[1][1]
         if (av == nil or GoneIn(acc1, av)) and bv ~= nil and not GoneIn(acc1, bv) then diffs = { d1 } end
     end
+    -- The region's elements (cmpItems): one difference each, kept apart (item).
+    local ia, ib = aRow.items, bRow.items
+    if ia and ib then
+        local seen = {}
+        local function One(k)
+            if seen[k] then return end
+            seen[k] = true
+            local ea, eb = ia.map[k], ib.map[k]
+            if ea and eb and SameDeep(ea.value, eb.value) then return end
+            local e = ea or eb
+            diffs = diffs or {}
+            diffs[#diffs + 1] = { part = L(e.text or tostring(k)), item = true,
+                a = ea and (ea.chip or L("On")) or "-", b = eb and (eb.chip or L("On")) or "-",
+                bGone = (eb == nil) or nil }
+        end
+        for _, k in ipairs(ia.order) do One(k) end
+        for _, k in ipairs(ib.order) do One(k) end
+    end
     return diffs
+end
+
+-- What a row with differences adds to its page: one for its settings, one
+-- per differing element (cmpItems); the labels follow the same split.
+local function RowWeight(cfg, diffs, labels)
+    local n, plain = 0, false
+    for i = 1, #diffs do
+        if diffs[i].item then
+            n = n + 1
+            labels[#labels + 1] = diffs[i].part
+        else
+            plain = true
+        end
+    end
+    if plain then
+        n = n + 1
+        labels[#labels + 1] = RowTitle(cfg)
+    end
+    return n
 end
 
 -------------------------------------------------------------------------------
@@ -1662,10 +1772,8 @@ local function CountRows(cfgs, folder, page)
     if inB == false then return OnlyInA() end
     if #cfgs == 0 or not bVals then return n, labels end
     for i = 1, #cfgs do
-        if RowDiffs(cfgs[i], aVals[i], bVals[i]) then
-            n = n + 1
-            labels[#labels + 1] = RowTitle(cfgs[i])
-        end
+        local diffs = RowDiffs(cfgs[i], aVals[i], bVals[i])
+        if diffs then n = n + RowWeight(cfgs[i], diffs, labels) end
     end
     return n, labels
 end
@@ -2511,10 +2619,8 @@ local function Walk()
         local region, cfg = slots[i], cfgs[i]
         local diffs = bVals and RowDiffs(cfg, aVals[i], bVals[i])
         if diffs then
-            pageN = pageN + 1
-            local title = RowTitle(cfg)
-            labels[#labels + 1] = title
-            ShowMark(region, title, diffs)
+            pageN = pageN + RowWeight(cfg, diffs, labels)
+            ShowMark(region, RowTitle(cfg), diffs)
         else
             HideMark(region)
         end

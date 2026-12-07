@@ -869,6 +869,37 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         end
     end
 
+    -- Compare Profiles: the cards' entries read the profile being read, so an
+    -- entry only A has reads as unset there. A class without a card here, or
+    -- an entry past a card's rows, counts on the Mode row as an element.
+    if EllesmereUI.CompareItems and modeRow then
+        local built = {}
+        for _, e in ipairs(listed) do built[e.class] = { #e.singles, #e.combos } end
+        EllesmereUI.CompareItems(modeRow._leftRegion, "Debuff Coloring", function()
+            local out = {}
+            for _, class in ipairs(ORDER) do
+                local singles, combos = Read(class)
+                local b = built[class]
+                if not b then
+                    if #singles > 0 or #combos > 0 then
+                        out[#out + 1] = { key = class, text = NAME[class], value = true,
+                            chip = #singles .. " / " .. #combos }
+                    end
+                else
+                    for n = b[1] + 1, #singles do
+                        out[#out + 1] = { key = class .. "|s" .. n, value = true,
+                            text = NAME[class] .. ": " .. EllesmereUI.L(DEBUFFS) .. " " .. n }
+                    end
+                    for n = b[2] + 1, #combos do
+                        out[#out + 1] = { key = class .. "|c" .. n, value = true,
+                            text = NAME[class] .. ": " .. EllesmereUI.L(COMBOS) .. " " .. n }
+                    end
+                end
+            end
+            return out
+        end)
+    end
+
     -- The cards (the house module card, as on Global Settings > Fonts), the
     -- first right under the settings above.
     if debuffColorOpen[playerClass] == nil then debuffColorOpen[playerClass] = true end

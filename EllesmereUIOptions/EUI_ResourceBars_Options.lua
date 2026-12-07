@@ -477,6 +477,31 @@ function ns.ERB_ClassicBorderSync(region, dbFn, key, refresh, flashFn)
     })
 end
 
+-- Compare Profiles: a bar's threshold entries (thresholdSpecs, edited in the
+-- Threshold & Hash Lines editor) as elements of rgn's row, known by their
+-- specs and talent variant; an entry only one profile has, or with other
+-- settings, counts once. Set outside the hidden build's skip of the editor.
+function ns.ERB_ThresholdCompare(rgn, getBarData, field)
+    if not EllesmereUI.CompareItems then return end
+    EllesmereUI.CompareItems(rgn, "Threshold & Hash Lines", function()
+        local bd = getBarData()
+        local out, seen = {}, {}
+        for _, ent in ipairs(type(bd) == "table" and type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}) do
+            local ids = {}
+            for i, sid in ipairs(ent.specIDs or {}) do ids[i] = tostring(sid) end
+            table.sort(ids)
+            local key = table.concat(ids, ",") .. "|" .. tostring(ent.talentSpellID)
+            seen[key] = (seen[key] or 0) + 1
+            if seen[key] > 1 then key = key .. "#" .. seen[key] end
+            local text = ns.EntryLabel and ns.EntryLabel(ent) or key
+            if ent.talentName then text = text .. " (" .. ent.talentName .. ")" end
+            local v = ent[field or "thresholdPct"]
+            out[#out + 1] = { key = key, text = text, value = ent, chip = v ~= nil and tostring(v) or nil }
+        end
+        return out
+    end)
+end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
