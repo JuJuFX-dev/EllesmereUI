@@ -835,6 +835,7 @@ local function HideMark(region)
     if m then
         m:Hide()
         m._tint:Hide()
+        m._tintHost:Hide()
         m._diffs = nil
         if m._struck then m._struck = nil; StrikeSlot(region, false) end
     end
@@ -866,6 +867,8 @@ local function ShowMark(region, title, diffs)
     m._diffs, m._title = diffs, title
     m._count:SetCount(tostring(#diffs))
     m._card = CardText(title, diffs)
+    -- the pool hides the tint's frame at the region's reset (an attachment)
+    m._tintHost:Show()
     m._tint:Show()
     m:Show()
     marked[region] = true

@@ -831,6 +831,7 @@ initFrame:SetScript("OnEvent", function(self)
         -----------------------------------------------------------------------
         --  Zero bars: hint only, no preview
         -----------------------------------------------------------------------
+        if peekGone then return math.abs(fy) + 6 end
         if not cfg then
             local hint = EllesmereUI.MakeFont(hdr, 12, nil, 1, 1, 1, 0.4)
             hint:SetPoint("TOPLEFT", hdr, "TOPLEFT", PAD + 4, fy - 2)
@@ -838,7 +839,6 @@ initFrame:SetScript("OnEvent", function(self)
             fy = fy - 24
             return math.abs(fy) + 6
         end
-        if peekGone then return math.abs(fy) + 6 end
 
         -----------------------------------------------------------------------
         --  Interactive preview strip
@@ -1833,7 +1833,11 @@ initFrame:SetScript("OnEvent", function(self)
 
         local p = Profile()
         if not p then return math.abs(y) end
-        if PeekBarGone() then return math.abs(y) end
+        -- the header (selector only) is this build's to set: else A's stays
+        if PeekBarGone() then
+            EllesmereUI:SetContentHeader(_edbHeaderBuilder)
+            return math.abs(y)
+        end
         local cfg = SelectedBar()
         -- Undo: a step keeps this bar and undo selects it again (a bar that is
         -- gone leaves the fallback bar: the step is skipped). Named as the
