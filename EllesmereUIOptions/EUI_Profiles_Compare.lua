@@ -34,12 +34,14 @@ local EXCLUDED = {
 -- Settings): the trace cannot see those reads.
 local ROOT_MODULES = { ["_EUIAppearance"] = true, ["_EUIGlobal"] = true }
 
--- Copy of PRIVATE_ADDON_KEYS (EllesmereUI_Profiles.lua, file-local there):
--- per-character data parked in a profile, never compared.
-local PRIVATE_KEYS = {
-    ["EllesmereUIDataBars"] = { characters = true },
-    ["EllesmereUIQoL"]      = { chars = true },
-}
+-- Per-character data parked in a profile, never compared: the export
+-- strip's own list (EllesmereUI_Profiles.lua), as key sets.
+local PRIVATE_KEYS = {}
+for folder, keys in pairs(EllesmereUI._PrivateAddonKeys or {}) do
+    local set = {}
+    for _, k in ipairs(keys) do set[k] = true end
+    PRIVATE_KEYS[folder] = set
+end
 
 -- Bookkeeping no row shows: an id counter, the bar picked in the menu, the
 -- spec whose bar glows the page edits.
@@ -341,9 +343,8 @@ local function DropDeadPartyKeys(folder, a, b, out)
 end
 
 -- Stored differences of one module: positions (POSITION_KEYS, in whole
--- pixels) and every other key. The keys no walked row reads become the
--- sidebar's "+" (settings behind another selection, lists, rows the
--- frameless build cannot see); bookkeeping and per-character keys are left out.
+-- pixels) and every other key; bookkeeping and per-character keys are left
+-- out.
 local function ComputeRaw(folder)
     local a, b = LiveProfileOf(folder), S.copies[folder]
     local out = {}
@@ -533,7 +534,7 @@ UnderB = function(fn, ...)
     if rebind then rebind() end
     -- Profile-root data: the same rule, put back before UnderB returns.
     local r, aRoot = S.root, S.aRoot
-    local savedFields, savedFonts
+    local savedFields, savedFonts, fontsSwapped
     if r and aRoot then
         savedFields = {}
         for _, f in ipairs(ROOT_FIELDS) do
@@ -541,7 +542,7 @@ UnderB = function(fn, ...)
             aRoot[f] = r.fields[f]
         end
         if r.fonts then
-            savedFonts = EllesmereUIDB.fonts
+            savedFonts, fontsSwapped = EllesmereUIDB.fonts, true
             EllesmereUIDB.fonts = r.fonts
             -- Under pcall: nothing between the swap and the put-back may raise.
             if EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
@@ -563,11 +564,12 @@ UnderB = function(fn, ...)
     if savedFields then
         for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
     end
-    if savedFonts then EllesmereUIDB.fonts = savedFonts end
+    -- Unconditional: a nil account font table (after Appearance reset) goes back as nil.
+    if fontsSwapped then EllesmereUIDB.fonts = savedFonts end
     S.swapped, S.npSet, S.npDB = nil, nil, nil
     -- Caches filled from B during the call are dropped (each rebuilds from A).
     if savedFields then
-        if savedFonts and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
+        if fontsSwapped and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
         if r.nfDiff and EllesmereUI.RefreshNumberFormat then pcall(EllesmereUI.RefreshNumberFormat) end
         if r.colorDiff then
             if EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
@@ -3355,7 +3357,7 @@ do   -- Ghosts (declared with the forwards of the strip)
 
     local function Label(key)
         local e = bT and bT.extra[key]
-        if e and e.label then return e.label end
+        if e and e.label then return EllesmereUI.L(e.label) end
         local fn = EllesmereUI.GetBarLabel
         local ok, s = pcall(fn or tostring, key)
         return ok and s or tostring(key)
@@ -4033,16 +4035,41 @@ local function InstallHooks()
     if EllesmereUI.SpecOverrides_CondTransition then
         hooksecurefunc(EllesmereUI, "SpecOverrides_CondTransition", RequestRestart)
     end
+    -- A context change (party, instance, keybind tier) that flips only B's
+    -- ladder never transitions A: B's group is resolved again on every
+    -- recheck. In combat the recheck defers and its regen drain lands here.
+    if EllesmereUI.Conditions_Recheck then
+        hooksecurefunc(EllesmereUI, "Conditions_Recheck", function()
+            if S.active and not InCombatLockdown() and ResolveBGid() ~= S.bGid then
+                RequestRestart()
+            end
+        end)
+    end
+    -- A write can reach other pages (shared keys, other selections): once
+    -- the writes go quiet for a second, the written modules are counted
+    -- again, so tab pills and the sidebar follow without a page change.
+    local flushGen = 0
+    local function RequestPassFlush()
+        flushGen = flushGen + 1
+        local gen = flushGen
+        C_Timer.After(1, function()
+            if gen ~= flushGen or not S.active then return end
+            if S.peeking or EllesmereUI._sliderDragging then RequestPassFlush(); return end
+            for folder in pairs(S.passDirty) do
+                S.passDirty[folder] = nil
+                RunPass(folder)
+            end
+        end)
+    end
     -- A slider drag writes without a page refresh: every widget write
     -- re-marks, and the written module's raw count is recomputed.
     local function OnWrite()
         if not S.active then return end
         local module = EllesmereUI:GetActiveModule()
         if module and (S.copies[module] or ROOT_MODULES[module]) then S.dirty[module] = true end
-        -- The live walk recounts only the page on screen; a write can reach
-        -- other pages (shared keys, other selections): the module's pages
-        -- are counted again at the next page change.
-        if module then S.passDirty[module] = true end
+        -- The live walk recounts only the page on screen; the module's
+        -- other pages follow with the quiet flush (or the next page change).
+        if module then S.passDirty[module] = true; RequestPassFlush() end
         RequestWalk()
     end
     if EllesmereUI._NotifySettingWrite then
