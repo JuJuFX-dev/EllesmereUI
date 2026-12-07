@@ -742,7 +742,24 @@ end
 -- value both sides round to the same box text, a pixel slider at the same
 -- screen pixel, a dropdown key both resolve to the same entry read as equal.
 -- Multi-value getters other than colours compare by value only.
+-- An order accessor (cmpOrder, OrderAccessor in the checklist widgets):
+-- only the keys both lists hold count, in each profile's order; nil in either
+-- profile (the order takes no effect there) is no difference. Returns true and
+-- both shared lists when they differ.
 local function AccDiffers(acc, pa, pb)
+    if acc.cmpOrder then
+        local la, lb = pa and pa[1], pb and pb[1]
+        if type(la) ~= "table" or type(lb) ~= "table" then return false end
+        local inA, inB, sa, sb = {}, {}, {}, {}
+        for _, k in ipairs(la) do inA[k] = true end
+        for _, k in ipairs(lb) do inB[k] = true end
+        for _, k in ipairs(la) do if inB[k] then sa[#sa + 1] = k end end
+        for _, k in ipairs(lb) do if inA[k] then sb[#sb + 1] = k end end
+        for i = 1, #sa do
+            if sa[i] ~= sb[i] then return true, sa, sb end
+        end
+        return false
+    end
     if SamePacked(pa, pb) then return false end
     local color = acc.type == "colorpicker" or IsColor(pa[1]) or IsColor(pb[1])
     if color or (pa.n <= 1 and pb.n <= 1) then
@@ -1028,11 +1045,31 @@ ShowCard = function(owner, title, diffs, header)
     local rows = { { esc(title), "", "" }, head }
     local dotInd = profHead and (DOT + 5) or 0
     rows[2].ind = { 0, dotInd, dotInd }
+    -- An order (aList/bList) is never cut: its entries continue on lines of
+    -- about 26 characters (cont: no hairline above).
+    local function Chunks(list)
+        local out, cur = {}, nil
+        for i = 1, #(list or {}) do
+            local s = list[i] .. (i < #list and "," or "")
+            if cur and #cur + 1 + #s > 26 then out[#out + 1] = cur; cur = s
+            else cur = cur and (cur .. " " .. s) or s end
+        end
+        out[#out + 1] = cur
+        return out
+    end
     for i = 1, #diffs do
         local d = diffs[i]
-        rows[#rows + 1] = { esc(d.part), esc(d.a), esc(d.b), d = d,
-            ind = { 0, d.aR and (SWATCH + 5) or 0, d.bR and (SWATCH + 5) or 0 },
-            gone = d.bGone, partGone = d.partGone }
+        if d.aList then
+            local ca, cb = Chunks(d.aList), Chunks(d.bList)
+            for k = 1, math.max(#ca, #cb) do
+                rows[#rows + 1] = { k == 1 and esc(d.part) or "", esc(ca[k]), esc(cb[k]),
+                    ind = { 0, 0, 0 }, cont = k > 1 or nil }
+            end
+        else
+            rows[#rows + 1] = { esc(d.part), esc(d.a), esc(d.b), d = d,
+                ind = { 0, d.aR and (SWATCH + 5) or 0, d.bR and (SWATCH + 5) or 0 },
+                gone = d.bGone, partGone = d.partGone }
+        end
     end
     local colW, n = { 0, 0, 0 }, 0
     for r = 1, #rows do
@@ -1063,18 +1100,23 @@ ShowCard = function(owner, title, diffs, header)
     end
     local x = { CARD_PAD, CARD_PAD + colW[1] + CARD_GAP, CARD_PAD + colW[1] + colW[2] + 2 * CARD_GAP }
     local w = math.max(x[3] + colW[3] + CARD_PAD, (cardCells[1]:GetStringWidth() or 0) + 2 * CARD_PAD)
-    local nSet, nSw = #rows - 2, 0
+    local nSet, nSw, used = 0, 0, 0
     n = 0
     for r = 1, #rows do
         local y = -CARD_PAD - (r - 1) * CARD_ROW
-        if r > 2 then
-            local lineY = -CARD_PAD - 2 * CARD_ROW - 1 - (r - 3) * (CARD_ROW + CARD_SEP)
-            local sep = CardSep(r - 2)
+        local base = -CARD_PAD - 2 * CARD_ROW - 1
+        if r > 2 and rows[r].cont then
+            y = base - used
+            used = used + CARD_ROW
+        elseif r > 2 then
+            nSet = nSet + 1
+            local sep = CardSep(nSet)
             sep:ClearAllPoints()
-            PP.Point(sep, "TOPLEFT", card, "TOPLEFT", CARD_PAD, lineY)
+            PP.Point(sep, "TOPLEFT", card, "TOPLEFT", CARD_PAD, base - used)
             PP.Size(sep, w - 2 * CARD_PAD, 1)
             sep:Show()
-            y = lineY - CARD_SEP
+            y = base - used - CARD_SEP
+            used = used + CARD_ROW + CARD_SEP
         end
         for c = 1, 3 do
             n = n + 1
@@ -1108,7 +1150,7 @@ ShowCard = function(owner, title, diffs, header)
         PP.Point(dot, "TOPLEFT", card, "TOPLEFT", x[k + 1], -CARD_PAD - CARD_ROW - 3)
         dot:SetShown(profHead)
     end
-    card:SetSize(w, 2 * CARD_PAD + 2 * CARD_ROW + 1 + nSet * (CARD_ROW + CARD_SEP) - 3)
+    card:SetSize(w, 2 * CARD_PAD + 2 * CARD_ROW + 1 + used - 3)
     card:ClearAllPoints()
     card:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
     card:SetClampedToScreen(true)
@@ -1828,13 +1870,24 @@ local function RowDiffs(cfg, aRow, bRow)
     local diffs
     for j = 1, #accs do
         local acc = accs[j]
-        if not GatedOff(acc, j, aRow, bRow) and AccDiffers(acc, aRow[j], bRow[j]) then
+        local differs, sa, sb = false, nil, nil
+        if not GatedOff(acc, j, aRow, bRow) then differs, sa, sb = AccDiffers(acc, aRow[j], bRow[j]) end
+        if differs then
             diffs = diffs or {}
             -- colour values also hand the card their rgb (its swatch)
             local ta, ar, ag, ab = ChipText(acc, aRow[j])
             local tb, br, bg, bb = ChipText(acc, bRow[j])
             local av, bv = aRow[j][1], bRow[j][1]
             local bGone = (bv == nil and av ~= nil) or (GoneIn(acc, bv) and not GoneIn(acc, av))
+            -- an order: the shared keys' labels, one card line per few entries
+            local aList, bList
+            if sa then
+                local la, lb = aRow[j][2] or {}, bRow[j][2] or {}
+                aList, bList = {}, {}
+                for i = 1, #sa do aList[i] = L(la[sa[i]] or lb[sa[i]] or tostring(sa[i])) end
+                for i = 1, #sb do bList[i] = L(lb[sb[i]] or la[sb[i]] or tostring(sb[i])) end
+                ta, tb, bGone = table.concat(aList, ", "), table.concat(bList, ", "), false
+            end
             diffs[#diffs + 1] = {
                 part = L(acc.text or cfg.text or "Value"),
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
@@ -1842,7 +1895,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 -- slotGone: the slot's own content (cmpGone) is missing in B,
                 -- so the whole slot is, whatever its colours or size say.
                 bGone = bGone, slotGone = (bGone and acc.cmpGone) and true or nil,
-                acc = j,
+                acc = j, aList = aList, bList = bList,
             }
         end
     end

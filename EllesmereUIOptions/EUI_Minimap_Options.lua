@@ -795,7 +795,19 @@ initFrame:SetScript("OnEvent", function(self)
                 if name then items[#items + 1] = { key = name, label = (ns.MinimapButtonLabel(btn)) } end
             end
             return items
-        end, Ungrouped)
+        end, Ungrouped, function()
+            -- the drag order: numbered entries; legacy true entries follow
+            local m, keys = MinimapDB(), {}
+            for k, v in pairs(m and m.ungroupedButtons or {}) do
+                if type(v) == "number" then keys[#keys + 1] = k end
+            end
+            table.sort(keys, function(a, b)
+                local oa, ob = m.ungroupedButtons[a], m.ungroupedButtons[b]
+                if oa ~= ob then return oa < ob end
+                return a < b
+            end)
+            return keys
+        end)
         if not EllesmereUI._prebuilding then
             local leftRgn = ungroupRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
@@ -893,47 +905,53 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function(v) local m = MinimapDB(); if m then m.mouseoverExtraBtns = v; RefreshMinimap() end end }
         );  y = y - h
 
+        -- Checked = shown (stored inverted in hideExtraBtns, so existing
+        -- profiles carry over with no migration). Movable rows follow the saved
+        -- extraBtnOrder; the Group Button anchors the row and is checkbox-only.
+        local EXTRA_BTN_LABELS = {
+            greatVault    = "Great Vault",
+            friendsOnline = "Friends Online",
+            portals       = "M+ Portals",
+        }
+        local EXTRA_BTN_DEFAULT_ORDER = { "greatVault", "friendsOnline", "portals" }
+        -- WoW Forever has no Great Vault and no keystone portals: the module
+        -- never builds those two buttons there, so the list offers Friends
+        -- Online only (a saved order still carrying the keys is skipped below).
+        if EllesmereUI.IS_FOREVER then
+            EXTRA_BTN_LABELS.greatVault, EXTRA_BTN_LABELS.portals = nil, nil
+            EXTRA_BTN_DEFAULT_ORDER = { "friendsOnline" }
+        end
+        local function GetExtraBtnItems()
+            local m = MinimapDB()
+            local order = m and m.extraBtnOrder
+            local items, added = {}, {}
+            if type(order) == "table" then
+                for _, k in ipairs(order) do
+                    if EXTRA_BTN_LABELS[k] and not added[k] then
+                        added[k] = true
+                        items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
+                    end
+                end
+            end
+            for _, k in ipairs(EXTRA_BTN_DEFAULT_ORDER) do
+                if not added[k] then
+                    items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
+                end
+            end
+            items[#items + 1] = { key = "groupButton", label = "Group Button", fixed = true }
+            return items
+        end
+
+        -- Compare Profiles reads the boxes and the order, frameless pass included.
+        EllesmereUI.CompareCheckItems(extraBtnRow._leftRegion, "Show Extra Buttons", GetExtraBtnItems, function(k)
+            local m = MinimapDB(); local heb = m and m.hideExtraBtns
+            return not (heb and heb[k])
+        end, function() return {} end)
+
         -- Replace placeholder with checkbox dropdown
         if not EllesmereUI._prebuilding then
             local leftRgn = extraBtnRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
-
-            -- Checked = shown (stored inverted in hideExtraBtns, so existing
-            -- profiles carry over with no migration). Movable rows follow the saved
-            -- extraBtnOrder; the Group Button anchors the row and is checkbox-only.
-            local EXTRA_BTN_LABELS = {
-                greatVault    = "Great Vault",
-                friendsOnline = "Friends Online",
-                portals       = "M+ Portals",
-            }
-            local EXTRA_BTN_DEFAULT_ORDER = { "greatVault", "friendsOnline", "portals" }
-            -- WoW Forever has no Great Vault and no keystone portals: the module
-            -- never builds those two buttons there, so the list offers Friends
-            -- Online only (a saved order still carrying the keys is skipped below).
-            if EllesmereUI.IS_FOREVER then
-                EXTRA_BTN_LABELS.greatVault, EXTRA_BTN_LABELS.portals = nil, nil
-                EXTRA_BTN_DEFAULT_ORDER = { "friendsOnline" }
-            end
-            local function GetExtraBtnItems()
-                local m = MinimapDB()
-                local order = m and m.extraBtnOrder
-                local items, added = {}, {}
-                if type(order) == "table" then
-                    for _, k in ipairs(order) do
-                        if EXTRA_BTN_LABELS[k] and not added[k] then
-                            added[k] = true
-                            items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
-                        end
-                    end
-                end
-                for _, k in ipairs(EXTRA_BTN_DEFAULT_ORDER) do
-                    if not added[k] then
-                        items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
-                    end
-                end
-                items[#items + 1] = { key = "groupButton", label = "Group Button", fixed = true }
-                return items
-            end
 
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 leftRgn, 210, leftRgn:GetFrameLevel() + 2,

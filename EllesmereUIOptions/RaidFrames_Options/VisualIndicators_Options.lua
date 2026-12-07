@@ -304,6 +304,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 for _, token in ipairs(ROLE_CLASSES[role]) do
                     local pre = ROLE_TITLE[role] .. ": " .. (LOCALIZED_CLASS_NAMES_MALE[token] or token)
                     r.cmpRows[#r.cmpRows + 1] = { type="reordercheck", label=pre, items=blessItems,
+                        cmpOrder=function() return Own(token) end,  -- nil: on the role's list
                         get=function(key)
                             for _, k in ipairs(Own(token) or {}) do
                                 if k == key then return true end

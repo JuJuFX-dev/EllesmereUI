@@ -1568,6 +1568,7 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                     { type = "reordercheck", label = "Stats to Show",
                       items = StatItems,
+                      cmpOrder = function() return {} end,  -- Compare Profiles: StatItems is in the saved order
                       -- A click replaces the hidden set, a drop the order:
                       -- one step over the profile.
                       undoDeep = true,

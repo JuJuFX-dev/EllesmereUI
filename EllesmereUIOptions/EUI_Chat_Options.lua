@@ -818,7 +818,8 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return "__placeholder" end,
               setValue=function() end })
         -- Compare Profiles reads the boxes, frameless pass included.
-        EllesmereUI.CompareCheckItems(iconOptionsRow._rightRegion, "Sidebar Icons", sidebarIconItems, function(k) return Cfg(k) ~= false end)
+        EllesmereUI.CompareCheckItems(iconOptionsRow._rightRegion, "Sidebar Icons", sidebarIconItems, function(k) return Cfg(k) ~= false end,
+            function() return ECHAT.ResolveSidebarIconOrder and ECHAT.ResolveSidebarIconOrder() or {} end)
         if not EllesmereUI._prebuilding then
             local rightRgn = iconOptionsRow._rightRegion
             if rightRgn._control then rightRgn._control:Hide() end

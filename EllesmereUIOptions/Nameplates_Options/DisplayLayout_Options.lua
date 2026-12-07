@@ -2395,6 +2395,17 @@ local function BuildDisplayLayout(parent, y, ctx)
         bottom   = { coreRow3, "_rightRegion" },
     }
     ctx.corePosToRegion = posToRegion
+    -- Compare Profiles: each position's element order, over the elements it
+    -- shows (the dropdown's own value stays its own line); pass included.
+    for pos, pr in pairs(posToRegion) do
+        EllesmereUI.CompareCogChecklists(pr[1][pr[2]], { rows = { { type = "reorder", items = function()
+            local out = {}
+            for _, k in ipairs(CoreOrderKeys(pos)) do
+                if CoreHas(pos, k) then out[#out + 1] = { key = k, label = CORE_LABEL[k] } end
+            end
+            return out
+        end } } })
+    end
 
     -- Where the Core Positions eye hangs: left of the slot's cog, past its Edit
     -- Tracked Auras link while that shows (never while hidden: the link keeps

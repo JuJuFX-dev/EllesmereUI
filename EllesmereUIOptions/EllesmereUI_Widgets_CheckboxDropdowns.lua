@@ -197,16 +197,46 @@ local function CheckAccessors(accs, items, getFn, prefix)
     return accs
 end
 
-function EllesmereUI.CompareCheckItems(rgn, label, items, getFn)
+-- The list's drag order as one accessor (cmpOrder): orderFn() -> keys in the
+-- saved order (the other movable items follow in their own order), or nil
+-- where the order takes no effect. The value is the checked keys in that
+-- order plus their labels; Compare compares only keys checked in both.
+local function OrderAccessor(accs, items, orderFn, getFn, name)
+    accs[#accs + 1] = { type = "order", cmpOrder = true, text = name, getValue = function()
+        local list = items
+        if type(list) == "function" then list = list() end
+        local keys = orderFn()
+        if type(keys) ~= "table" or type(list) ~= "table" then return nil end
+        local labels, out, used = {}, {}, {}
+        for _, it in ipairs(list) do
+            if it.key ~= nil and not (it.fixed or it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
+                labels[it.key] = type(it.label) == "string" and it.label or tostring(it.key)
+            end
+        end
+        local function Add(k)
+            if k == nil or not labels[k] or used[k] then return end
+            used[k] = true
+            if not getFn or getFn(k) then out[#out + 1] = k end
+        end
+        for _, k in ipairs(keys) do Add(k) end
+        for _, it in ipairs(list) do Add(it.key) end
+        return out, labels
+    end }
+end
+
+-- orderFn (optional): the list's drag order, as OrderAccessor.
+function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn)
     if type(rgn) ~= "table" or type(getFn) ~= "function" then return end
     local accs = CheckAccessors({}, items, getFn)
+    if orderFn then OrderAccessor(accs, items, orderFn, getFn, "Order") end
     rawset(rgn, "_cmpCfg", #accs > 0 and { type = "multi", text = label, accessors = accs } or nil)
 end
 
 -- Compare Profiles: the checklists (reordercheck rows) of an inline cog on
--- rgn, one toggle per item in rgn._cmpExtra. Spec Overrides skips these rows,
--- so they stay out of _captureCfg; a row with captureRows is captured already.
--- Item order is not compared.
+-- rgn, one toggle per item in rgn._cmpExtra, plus the drag order of a row
+-- with row.cmpOrder or row.openOrder; a reorder row (no boxes) adds its order
+-- unless row.disabled() is true. Spec Overrides skips these rows, so they stay
+-- out of _captureCfg; a row with captureRows is captured already.
 function EllesmereUI.CompareCogChecklists(rgn, opts)
     if type(rgn) ~= "table" or type(opts) ~= "table" then return end
     local rows = opts.rows
@@ -218,10 +248,17 @@ function EllesmereUI.CompareCogChecklists(rgn, opts)
     end
     local accs = {}
     local function Add(row)
-        if row.type == "reordercheck" and type(row.get) == "function"
-           and not row.captureRows and not row.noCapture then
-            local lbl = type(row.label) == "string" and row.label or nil
-            CheckAccessors(accs, row.items, row.get, lbl and (lbl .. ": "))
+        if row.captureRows or row.noCapture then return end
+        local pre = type(row.label) == "string" and (row.label .. ": ") or ""
+        if row.type == "reordercheck" and type(row.get) == "function" then
+            CheckAccessors(accs, row.items, row.get, pre ~= "" and pre or nil)
+            local of = row.cmpOrder or row.openOrder
+            if of then OrderAccessor(accs, row.items, of, row.get, pre .. "Order") end
+        elseif row.type == "reorder" and row.items then
+            OrderAccessor(accs, row.items, function()
+                if type(row.disabled) == "function" and row.disabled() then return nil end
+                return row.cmpOrder and row.cmpOrder() or {}
+            end, nil, pre .. "Order")
         end
     end
     -- row.cmpRows: lists of a popup the row opens on a click (read only here)

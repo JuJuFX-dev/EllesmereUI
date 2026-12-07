@@ -1558,8 +1558,13 @@ local function BuildMainPage(pageName, parent, yOffset)
             ReloadAndUpdate()
         end
 
-        -- Compare Profiles reads the boxes, frameless pass included.
-        EllesmereUI.CompareCheckItems(rgn, "Show Groups", groupItems, GroupVisible)
+        -- Compare Profiles reads the boxes, frameless pass included, and the
+        -- group order where it applies (custom order, not merged).
+        EllesmereUI.CompareCheckItems(rgn, "Show Groups", groupItems, GroupVisible, function()
+            local p = db.profile
+            if not p.customGroupOrder or p.mergeGroups then return nil end
+            return ns._RFValidatedGroupOrder(p.groupOrder) or { 1, 2, 3, 4, 5, 6, 7, 8 }
+        end)
         if not EllesmereUI._prebuilding then
             local cbDD, cbDDRefresh
             if useCustomOrder then

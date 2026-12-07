@@ -4019,6 +4019,11 @@ initFrame:SetScript("OnEvent", function(self)
                 do
                     local leftRgn = mmRow._leftRegion
                     if leftRgn._control then leftRgn._control:Hide() end
+                    -- Compare Profiles reads the boxes and the order (s follows the
+                    -- profile read, CompareRebind above), frameless pass included.
+                    EllesmereUI.CompareCheckItems(leftRgn, "Menu Elements", MM_ELEMENTS,
+                        function(k) return ns.MicroMenuButtonOn(s, k) end,
+                        function() return ns.GetMicroMenuOrder(s, {}) end)
                     -- Rows follow the block's saved button order.
                     local labels, items = {}, {}
                     for _, el in ipairs(MM_ELEMENTS) do labels[el.key] = el.label end
