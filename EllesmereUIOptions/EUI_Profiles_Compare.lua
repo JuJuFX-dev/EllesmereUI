@@ -4280,4 +4280,5 @@ EllesmereUI._compareDev = {
     IsExcludedPage = IsExcludedPage, EXCLUDED = EXCLUDED, ROOT_MODULES = ROOT_MODULES,
     SpellsCount = function(...) return Spells.Count(...) end,
     StartPeek = function() StartPeek() end, StopPeek = function() StopPeek() end,
+    menuButtons = menuButtons, SelectorEntries = SelectorEntries,
 }
