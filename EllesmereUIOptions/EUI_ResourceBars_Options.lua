@@ -4667,6 +4667,13 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         settingsBtn:SetScript("OnClick", function() ToggleFrame() end)
+        -- Compare Profiles: Hold to Peek rebuilds the page; an open editor
+        -- opens again on the new build (known by its section).
+        if EllesmereUI.CompareKeepOpen and cfg.pageHdr then
+            EllesmereUI.CompareKeepOpen("ERB:" .. tostring(rawget(cfg.pageHdr, "_sectionName")),
+                function() return thrPage ~= nil and thrPage:IsShown() end,
+                function() if not (thrPage and thrPage:IsShown()) then ToggleFrame() end end)
+        end
         -- Close on page switch or main panel close. Hidden inside its page's own
         -- hide, the editor may get no OnHide of its own (the engine's cascade
         -- order decides), so it also leaves the spec / talent watcher here (a
