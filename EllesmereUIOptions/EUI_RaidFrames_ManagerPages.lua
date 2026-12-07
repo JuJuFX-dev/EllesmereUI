@@ -307,20 +307,27 @@ local TILE_FILTER_ITEMS = {
 -- (`claim` is the effect entry's claim-shaped target set). The two dispel
 -- entries are mutually exclusive and steer dm.dispelMode. Tile dropdowns use
 -- the full two-lane build below instead.
-local function BuildFilterCBDropdown(rgn, claim, dm)
+-- Compare Profiles: claimFn() -> the entry's set in the profile that shows.
+local function BuildFilterCBDropdown(rgn, claim, dm, claimFn)
     local PP = EllesmereUI.PP or EllesmereUI.PanelPP
     if rgn._control then rgn._control:Hide() end
+    local function On(c, d, k)
+        if k == "dispel_you" then
+            return (c.dispel and true or false) and d.dispelMode ~= "typed"
+        elseif k == "dispel_typed" then
+            return (c.dispel and true or false) and d.dispelMode == "typed"
+        end
+        return c[k] and true or false
+    end
+    if claimFn and EllesmereUI.CompareCheckItems then
+        EllesmereUI.CompareCheckItems(rgn, "Filters", TILE_FILTER_ITEMS, function(k)
+            return On(claimFn() or {}, DmTable() or {}, k)
+        end)
+    end
     local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
         rgn, 190, rgn:GetFrameLevel() + 2,
         TILE_FILTER_ITEMS,
-        function(k)
-            if k == "dispel_you" then
-                return (claim.dispel and true or false) and dm.dispelMode ~= "typed"
-            elseif k == "dispel_typed" then
-                return (claim.dispel and true or false) and dm.dispelMode == "typed"
-            end
-            return claim[k] and true or false
-        end,
+        function(k) return On(claim, dm, k) end,
         function(k, v)
             if k == "dispel_you" or k == "dispel_typed" then
                 if v then
@@ -542,7 +549,8 @@ local function BuildTileFiltersDD(rgn, t, dm)
         EllesmereUI.L("These filters can never match together."),
         function() return not ns.DM_TileMatchEmpty(t) end)
 end
-local function BuildFxEffects(frame, sy, fxOwner)
+-- ownerFn() -> fxOwner in the profile that shows (Compare Profiles).
+local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PP or EllesmereUI.PanelPP
     if not (W and PP) then return sy end
@@ -564,16 +572,32 @@ local function BuildFxEffects(frame, sy, fxOwner)
 
     local GO = EllesmereUI.GlowOptions
 
+    -- Compare Profiles: entries bind by index; one the shown profile lacks
+    -- reads as unset, and Hold to Peek keeps A's extra ones (struck).
+    local function FxAt(i)
+        local o = ownerFn and ownerFn()
+        return o and o.fxList and o.fxList[i]
+    end
+    local CIA = EllesmereUI.CompareInA
+    local aList = CIA and CIA(function() local o = ownerFn and ownerFn(); return o and o.fxList end)
+    local n = math.max(#list, type(aList) == "table" and #aList or 0)
+
     -- One "ICON EFFECTS" section block per list entry.
-    for bi = 1, #list do
+    for bi = 1, n do
         local e = list[bi]
+        local kept = not e
+        if kept then e = aList[bi] end
         if not e.filters then e.filters = {} end
+        local rowFrom = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(frame)
+        if ownerFn and EllesmereUI.CompareRebind then
+            EllesmereUI.CompareRebind(function() local x = FxAt(bi); if x then e = x end end)
+        end
 
         local hdrRgn
         hdrRgn, hh = W:SectionHeader(frame, "ICON EFFECTS", sy); sy = sy - hh
         -- Remove X right after the section title text (none on a hidden
         -- build's absorber row)
-        if hdrRgn and not EllesmereUI._prebuilding then
+        if hdrRgn and not EllesmereUI._prebuilding and not kept then
             local del = CreateFrame("Button", nil, hdrRgn)
             del:SetSize(14, 14)
             if hdrRgn._label then
@@ -618,7 +642,8 @@ local function BuildFxEffects(frame, sy, fxOwner)
             -- The SAME filter dropdown as Assigned Debuffs / tile panes
             -- (shared items incl. the split dispel entries + tooltips).
             if not e.filters then e.filters = {} end
-            BuildFilterCBDropdown(row._leftRegion, e.filters, DmTable() or {})
+            BuildFilterCBDropdown(row._leftRegion, e.filters, DmTable() or {},
+                ownerFn and function() return e.filters end)
         end
         GO.AttachInline(row._rightRegion, glowDesc)
 
@@ -649,9 +674,27 @@ local function BuildFxEffects(frame, sy, fxOwner)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
+        if rowFrom and ownerFn and EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(frame, rowFrom, function() return FxAt(bi) ~= nil end)
+        end
     end
 
-    -- "Add Icon Effects Per-Filter" accent text link (centered)
+    -- "Add Icon Effects Per-Filter" accent text link (centered); an entry
+    -- only the other profile has counts on its line (Compare Profiles).
+    if ownerFn and EllesmereUI.CompareItems then
+        local slot = CreateFrame("Frame", nil, frame)
+        slot:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, sy - 8)
+        slot:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, sy - 8)
+        slot:SetHeight(40)
+        EllesmereUI.CompareItems(slot, "Add Icon Effects Per-Filter", function()
+            local o, out = ownerFn(), {}
+            local l = o and o.fxList or {}
+            for i = n + 1, #l do
+                out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = true }
+            end
+            return out
+        end)
+    end
     do
         local ar, ag, ab = 1, 0.82, 0.30
         if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
@@ -1157,7 +1200,7 @@ local function BuildBaseDetailDM(frame, fontPath)
         end
     end
 
-    sy = BuildFxEffects(frame, sy, dm)
+    sy = BuildFxEffects(frame, sy, dm, DmTable)
     return sy
 end
 
@@ -1166,12 +1209,13 @@ local function BuildTileDetail(frame, fontPath, t)
     if not W then return 0 end
     -- Compare Profiles: the same tile (by id) in the profile that shows.
     local tileId = t.id
-    EllesmereUI.CompareRebind(function()
+    local function TileNow()
         local list = ns.DM_BucketTiles and ns.DM_BucketTiles(dmSpecSel)
         for i = 1, #(list or {}) do
-            if list[i].id == tileId then t = list[i]; return end
+            if list[i].id == tileId then return list[i] end
         end
-    end)
+    end
+    EllesmereUI.CompareRebind(function() t = TileNow() or t end)
     frame._showRowDivider = true
     local sy, hh = 0, 0
     -- A local _: the global _ would hold the last row, and through it the page.
@@ -1395,7 +1439,7 @@ local function BuildTileDetail(frame, fontPath, t)
                 { type = "label", text = "" }); sy = sy - hh
         end
 
-        sy = BuildFxEffects(frame, sy, t)
+        sy = BuildFxEffects(frame, sy, t, TileNow)
         return sy
     end
 

@@ -801,7 +801,22 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             for i = 1, #rest do items[#items + 1] = rest[i] end
             return items
         end
-        EllesmereUI.CompareCheckItems(rgn, "Extra Spells", ExtraItems, HasDirect)
+        -- Compare Profiles: a spell of the shown profile's list with no box
+        -- here (a custom ID only the other profile has) counts on its own.
+        local builtItems, boxed = ExtraItems(), {}
+        for _, it in ipairs(builtItems) do
+            if it.key ~= nil and not it.isHeader and not it.isTopAction then boxed[it.key] = true end
+        end
+        EllesmereUI.CompareCheckItems(rgn, "Extra Spells", builtItems, HasDirect)
+        if EllesmereUI.CompareItems then
+            EllesmereUI.CompareItems(rgn, "Extra Spells", function()
+                local out = {}
+                for _, id in ipairs(cfg.spells or {}) do
+                    if not boxed[id] then out[#out + 1] = { key = id, text = SpellEntry(id).label, value = true } end
+                end
+                return out
+            end)
+        end
         local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
             ExtraItems,
@@ -1933,16 +1948,33 @@ local function BuildFxEffects(frame, sy, cfg, apply)
     -- host: the shared controls offer only what renders there.
     local GO = EllesmereUI.GlowOptions
 
+    -- Compare Profiles: entries bind by index in the bar that shows; one the
+    -- shown profile lacks reads as unset, and Hold to Peek keeps A's extra
+    -- ones (struck). The add link counts entries only the other one has.
+    local resolve = CmpBar.resolve
+    CmpBar.Rebind(function(c) cfg = c end)
+    local function FxAt(i)
+        local c = resolve and resolve()
+        return c and c.fxList and c.fxList[i]
+    end
+    local CIA = EllesmereUI.CompareInA
+    local aList = resolve and CIA and CIA(function() local c = resolve(); return c and c.fxList end)
+    local n = math.max(#list, type(aList) == "table" and #aList or 0)
+
     -- One "ICON EFFECTS" section block per list entry.
-    for bi = 1, #list do
+    for bi = 1, n do
         local e = list[bi]
+        local kept = not e
+        if kept then e = aList[bi] end
         if not e.filters then e.filters = {} end
+        local rowFrom = resolve and EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(frame)
+        CmpBar.Rebind(function() local x = FxAt(bi); if x then e = x end end)
 
         local hdrRgn
         hdrRgn, hh = W:SectionHeader(frame, "ICON EFFECTS", sy); sy = sy - hh
         -- Remove X right after the section title text (none on a hidden
         -- build's absorber row)
-        if hdrRgn and not EllesmereUI._prebuilding then
+        if hdrRgn and not EllesmereUI._prebuilding and not kept then
             local del = CreateFrame("Button", nil, hdrRgn)
             del:SetSize(14, 14)
             if hdrRgn._label then
@@ -1987,6 +2019,11 @@ local function BuildFxEffects(frame, sy, cfg, apply)
             local rgn = row._leftRegion
             if rgn._control then rgn._control:Hide() end
             local items = ns.PAB_FxClassItems and ns.PAB_FxClassItems() or {}
+            if EllesmereUI.CompareCheckItems then
+                EllesmereUI.CompareCheckItems(rgn, "Filters", items, function(k)
+                    return e.filters ~= nil and e.filters[k] == true
+                end)
+            end
             local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 190, rgn:GetFrameLevel() + 2, items,
                 function(k) return e.filters[k] == true end,
@@ -2047,9 +2084,26 @@ local function BuildFxEffects(frame, sy, cfg, apply)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
+        if rowFrom and EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(frame, rowFrom, function() return FxAt(bi) ~= nil end)
+        end
     end
 
     -- "Add Icon Effects Per-Filter" accent text link (centered)
+    if resolve and EllesmereUI.CompareItems then
+        local slot = CreateFrame("Frame", nil, frame)
+        slot:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, sy - 8)
+        slot:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, sy - 8)
+        slot:SetHeight(40)
+        EllesmereUI.CompareItems(slot, "Add Icon Effects Per-Filter", function()
+            local c, out = resolve(), {}
+            local l = c and c.fxList or {}
+            for i = n + 1, #l do
+                out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = true }
+            end
+            return out
+        end)
+    end
     do
         local ar, ag, ab = 1, 0.82, 0.30
         if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
