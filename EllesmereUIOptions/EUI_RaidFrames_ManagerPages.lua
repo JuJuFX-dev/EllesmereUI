@@ -2187,6 +2187,8 @@ function ns.DMP_CompareVariants()
     return {
         keys = keys, currentKey = cur,
         label = function(k) return names[k] end,
+        -- the Editing Spec entry a tile sits in
+        group = function(k) return buckets[k] end,
         -- No page refresh: Compare calls it inside its profile swap.
         setter = function(k)
             dmSel, dmInhSel, dmSpecSel = k, nil, buckets[k] or "allspecs"
@@ -2887,6 +2889,10 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         -- Switches the view only: no undo step (a step keeps its own view).
         specDD._undoView = true
         specDD:SetPoint("TOP", specLabel, "BOTTOM", 0, -7)
+        -- Compare Profiles: each spec counts its differing entries
+        if EllesmereUI.CompareGroupMenu then
+            EllesmereUI.CompareGroupMenu(specDD, "EllesmereUIRaidFrames", "Debuff Manager", specDDValues._menuOpts)
+        end
     end
 
     -- No text under the DM preview (user call 2026-07-24): the "Edit

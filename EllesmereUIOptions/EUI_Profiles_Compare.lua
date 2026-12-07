@@ -1740,7 +1740,8 @@ do
         local j = withItems[items]
         if j and j.base == cfg then return j.cfg end
         j = { base = cfg, cfg = { type = "multi", text = cfg and cfg.text or items.text,
-            accessors = cfg and (cfg.accessors or { cfg }) or {}, cmpItems = items.fn } }
+            accessors = cfg and (cfg.accessors or { cfg }) or {}, cmpItems = items.fn,
+            cmpItemsText = items.text } }
         withItems[items] = j
         return j.cfg
     end
@@ -1754,7 +1755,7 @@ do
         if j and j.base == cfg and j.fn == shown and j.both == both then return j.cfg end
         j = { base = cfg, fn = shown, both = both, cfg = { type = "multi", text = cfg.text,
             accessors = cfg.accessors or { cfg }, cmpItems = cfg.cmpItems, cmpShown = shown,
-            cmpBoth = both } }
+            cmpItemsText = cfg.cmpItemsText, cmpBoth = both } }
         gated[region] = j
         return j.cfg
     end
@@ -1926,9 +1927,9 @@ local function RowDiffs(cfg, aRow, bRow)
                 bGone = bGone, slotGone = (bGone and acc.cmpGone) and true or nil,
                 acc = j, aList = aList, bList = bList,
                 accRef = acc,   -- a cog popup marks its row (CompareCogRows)
-                -- a value's own colour (cmpTint(v) -> r, g, b: Show / Hide lanes)
-                aTint = acc.cmpTint and { acc.cmpTint(av) } or nil,
-                bTint = acc.cmpTint and { acc.cmpTint(bv) } or nil,
+                -- a value's own colour (cmpTint(v, isB) -> r, g, b: Show / Hide lanes)
+                aTint = acc.cmpTint and { acc.cmpTint(av, false) } or nil,
+                bTint = acc.cmpTint and { acc.cmpTint(bv, true) } or nil,
             }
         end
     end
@@ -1976,7 +1977,8 @@ local function RowWeight(cfg, diffs, labels)
     for i = 1, #diffs do
         if diffs[i].item then
             n = n + 1
-            labels[#labels + 1] = diffs[i].part
+            -- the list's name ("Extra Spells"), as a checklist row is named
+            labels[#labels + 1] = cfg.cmpItemsText and L(cfg.cmpItemsText) or diffs[i].part
         else
             plain = true
         end
@@ -2287,6 +2289,31 @@ local function UpdateSelectorBadges()
                 btn._euiCmpSel:Hide()
                 btn._euiCmpSel._rows = nil
             end
+            -- a group selector (CompareGroupMenu) is tinted like a marked row
+            -- (its own frame on the button, as a row mark's tint)
+            local tint = btn._euiCmpSelTint
+            if n > 0 and info.tint and not tint then
+                tint = CreateFrame("Frame", nil, btn)
+                tint:SetAllPoints()
+                tint:EnableMouse(false)
+                local t = tint:CreateTexture(nil, "OVERLAY", nil, 6)
+                t:SetAllPoints()
+                t:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.12)
+                local bar = tint:CreateTexture(nil, "OVERLAY", nil, 7)
+                bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
+                bar:SetPoint("TOPLEFT", tint, "TOPLEFT", 0, 0)
+                bar:SetPoint("BOTTOMLEFT", tint, "BOTTOMLEFT", 0, 0)
+                bar:SetWidth(2)
+                btn._euiCmpSelTint = tint
+                local Pool = EllesmereUI._Pool
+                if Pool and Pool.Gen and Pool.Gen(btn) then
+                    Pool.Attach(btn, tint, "_euiCmpSelTint", function(h) h:Hide() end)
+                end
+            end
+            if tint then
+                tint:SetFrameLevel(btn:GetFrameLevel() + 1)
+                tint:SetShown(n > 0 and info.tint and true or false)
+            end
         elseif btn._euiCmpStruck then
             -- Dressed for something else since: its strike goes.
             if EllesmereUI.SetStrike then Strike(btn._euiCmpStruck, false) end
@@ -2317,6 +2344,52 @@ end
 -- open), btn._compareMenuOpen tells whether it is open.
 function EllesmereUI.CompareTrackMenu(btn, folder, page)
     Track(btn, folder, page)
+    UpdateSelectorBadges()
+end
+-- A selector over groups of the page's entries (the managers' Editing Spec:
+-- a bucket holds many entries; the variants' group(key) names an entry's
+-- menu key). Each menu row counts its group's differing entries; the button
+-- carries the badge and is tinted like a marked row. menuOpts: the dropdown's
+-- own option table (values._menuOpts), else the button's.
+function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
+    -- the variants once per menu open, not per row (they build a roster)
+    local vCache, vAt
+    local function Group(key)
+        local r = S.active and S.passDone and S.rows[folder] and S.rows[folder][page]
+        if not (r and r.variants) then return 0 end
+        local now = GetTime()
+        if not vAt or now - vAt > 1 then
+            local PV = EllesmereUI.PageVariants
+            vCache, vAt = PV and PV(folder, page), now
+        end
+        local v = vCache
+        if not (v and v.group) then return 0 end
+        local n, labels = 0, {}
+        for vk, e in pairs(r.variants) do
+            local c = e.onlyA and 1 or e.n or 0
+            if c > 0 and v.group(vk) == key then
+                n = n + c
+                labels[#labels + 1] = v.label and v.label(vk) or tostring(vk)
+            end
+        end
+        for _, e in ipairs(r.onlyB or {}) do
+            if v.group(e.key) == key then
+                n = n + 1
+                labels[#labels + 1] = Lf("%1$s (only in '%2$s')", e.text, S.bName or "?")
+            end
+        end
+        table.sort(labels)
+        return n, labels
+    end
+    local o = menuOpts or {}
+    o.notePill = function(key) local n = Group(key); return n > 0 and tostring(n) or nil end
+    o.noteTip = function(key)
+        local n, labels = Group(key)
+        return n > 0 and table.concat(labels, "\n") or nil
+    end
+    if not menuOpts then ddBtn._menuOpts = o end
+    Track(ddBtn, folder, page)
+    ddBtn._cmpSel.tint = true
     UpdateSelectorBadges()
 end
 EllesmereUI.CompareMenuNote = MenuNote

@@ -3270,6 +3270,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- Switches the view only: no undo step (a step keeps its own view).
         specDD._undoView = true
         specDD:SetPoint("TOP", specLabel, "BOTTOM", 0, -7)
+        -- Compare Profiles: each spec counts its differing indicators
+        if EllesmereUI.CompareGroupMenu then
+            EllesmereUI.CompareGroupMenu(specDD, "EllesmereUIRaidFrames", "Buff Manager", specDDValues._menuOpts)
+        end
 
         -- Buff manager indicators on the preview
         if ns.BM_CreatePreviewIndicators then
@@ -4463,6 +4467,8 @@ function ns.BM_CompareVariants()
     return {
         keys = keys, currentKey = cur,
         label = function(k) return label[k] end,
+        -- the Editing Spec entry an indicator sits in (also one only in B)
+        group = function(k) return type(k) == "string" and k:match("^(.-)\31") or nil end,
         -- another type under the same id is another indicator
         identity = function(k)
             local w = where[k]
