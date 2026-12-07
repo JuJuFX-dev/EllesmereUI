@@ -2407,7 +2407,14 @@ do
     local function Update(tile, info)
         local r = S.active and S.passDone and S.rows[info.folder] and S.rows[info.folder][info.page]
         local e = r and r.variants and r.variants[info.key]
-        local n = e and (e.onlyA and 1 or e.n) or 0
+        -- a tile only B has (built while peeking): counts 1, as in the menu
+        local onlyB
+        if r and r.onlyB and (S.peeking or not e) then
+            for _, ob in ipairs(r.onlyB) do
+                if ob.key == info.key then onlyB = true; break end
+            end
+        end
+        local n = onlyB and 1 or e and (e.onlyA and 1 or e.n) or 0
         local p = tile._euiCmpTile
         if n <= 0 then
             if p then p:Hide() end
@@ -2435,7 +2442,8 @@ do
         p:SetPoint("CENTER", tile, "RIGHT", -58, 0)
         p:SetFrameLevel(tile:GetFrameLevel() + 6)
         p:SetCount(tostring(n))
-        p._tip = e.onlyA and Lf("Only in '%1$s'", S.aName or "?") or MenuTip(info.folder, info.page, info.key)
+        p._tip = onlyB and Lf("Only in '%1$s'", S.bName or "?")
+            or e.onlyA and Lf("Only in '%1$s'", S.aName or "?") or MenuTip(info.folder, info.page, info.key)
         p:Show()
     end
     UpdateManagerTiles = function()
