@@ -180,9 +180,12 @@ end
 -- label, cmpPre; Compare shows "<prefix>: <item>").
 local DUAL_VALUES = { show = "Show", hide = "Hide", off = "-" }
 local DUAL_ORDER = { "show", "hide", "off" }
--- the menu's box colours: the accent for Show, its red for Hide
-local function DualTint(v)
+-- the menu's box colours: Show in the profile's own colour (A the accent,
+-- B Compare's green), Hide in the hide lane's red
+local function DualTint(v, isB)
     if v == "show" then
+        local c = isB and EllesmereUI.COMPARE_RGB
+        if c then return c[1], c[2], c[3] end
         local g = EllesmereUI.ELLESMERE_GREEN
         if g then return g.r, g.g, g.b end
     elseif v == "hide" then
