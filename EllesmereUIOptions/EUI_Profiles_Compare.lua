@@ -437,6 +437,62 @@ local function ComputeRootRaw()
     CountRaw("_EUIGlobal", glob)
 end
 
+-- Style latches: each module reads its look from its profile once a session
+-- (a profile switch reloads). Under B the latches of the swapped folders are
+-- cleared, so B's page builds with B's look (Style banners, gated rows,
+-- preview art), and put back after. Minimap and the Threat Meter keep theirs
+-- (on the addon object / file upvalues, out of reach).
+local Latch = {}
+do
+    -- { module ns folder, db folder if another, fields }
+    local LIST = {
+        { "EllesmereUIUnitFrames", nil, { "_ufStyle", "_ufForever", "UF_BLIZZ", "_pabStyle" } },
+        { "EllesmereUINameplates", nil, { "_npStyle", "_npForever" } },
+        { "EllesmereUIDamageMeters", nil, { "_dmStyle", "_dmForever", "_dmFvKind", "_dmFvHeavy" } },
+        { "EllesmereUICooldownManager", nil, { "_cdmIconStyle", "_cdmFvIcons", "_cdmBarStyle", "_cdmFvBars" } },
+        { "EllesmereUIRaidFrames", nil, { "_rfStyle" } },
+        { "EllesmereUIResourceBars", nil, { "_erbCastStyle", "_erbFvCast", "_erbBarsStyle" } },
+        { "EllesmereUIQuestTracker", nil, { "_qtStyle" } },
+        { "EllesmereUIFriends", nil, { "_frStyle" } },
+        { "EllesmereUIChat", nil, { "_chatStyle", "_chatForeverFlag", "_chatForever", "_chatFvKind" } },
+        { "EllesmereUIBlizzardSkin", "EllesmereUIDragonRiding", { "_edrStyle" } },
+    }
+    -- A cleared latch reads the profile again; UF's kit pointer goes back to
+    -- the Blizzard kit, which UF_Style replaces only for Classic / Forever.
+    local function Clear(rec)
+        for i = 1, #rec, 3 do
+            local n, k = rec[i], rec[i + 1]
+            if k == "UF_BLIZZ" then
+                n[k] = n.UF_KITS and n.UF_KITS.blizzard or rec[i + 2]
+            else
+                n[k] = nil
+            end
+        end
+    end
+    function Latch.Take(saved)
+        local folders, rec = {}, {}
+        for db in pairs(saved) do
+            if db.folder then folders[db.folder] = true end
+        end
+        local reg = EllesmereUI._ModuleNS
+        for _, e in ipairs(LIST) do
+            local n = reg and reg[e[1]]
+            if type(n) == "table" and folders[e[2] or e[1]] then
+                for _, k in ipairs(e[3]) do
+                    rec[#rec + 1] = n; rec[#rec + 1] = k; rec[#rec + 1] = rawget(n, k)
+                end
+            end
+        end
+        Clear(rec)
+        return rec
+    end
+    Latch.Clear = Clear
+    function Latch.Put(rec)
+        if not rec then return end
+        for i = 1, #rec, 3 do rec[i][rec[i + 1]] = rec[i + 2] end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  The swap. fn runs with every db.profile of a copied folder pointing at its
 --  B copy; the real tables are put back on every path before UnderB returns.
@@ -493,8 +549,12 @@ UnderB = function(fn, ...)
         if r.colorDiff and EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
     end
     if S.spellB then EllesmereUI._cdmCompareSpecProfiles = S.spellB end
+    local okL, latch = pcall(Latch.Take, saved)
+    S.latch = okL and latch or nil
     local ok, err = pcall(fn, ...)
     EllesmereUI._cdmCompareSpecProfiles = nil
+    pcall(Latch.Put, S.latch)
+    S.latch = nil
     for db, real in pairs(saved) do db.profile = real end
     if npSet then pcall(npSet, npDB.profile) end
     if rebind then rebind() end
@@ -571,6 +631,7 @@ do
             EllesmereUI._cdmCompareSpecProfiles, keptSpell = keptSpell, nil
         end
         if S.npSet then pcall(S.npSet, S.npDB.profile) end
+        if S.latch then pcall(toReal and Latch.Put or Latch.Clear, S.latch) end
         if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
     end
     function EllesmereUI.CompareInA(fn, ...)
