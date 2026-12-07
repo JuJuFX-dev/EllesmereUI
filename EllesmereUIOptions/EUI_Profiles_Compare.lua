@@ -1580,10 +1580,19 @@ do
     -- EllesmereUI.CompareGateRows(parent, from, fn, to): the rows built on
     -- parent after its child number from, up to child number to (a section a
     -- profile does not show, as a bar on Never) read as unset in a profile
-    -- where fn() is false.
+    -- where fn() is false. In a hidden build the numbers count the pass's
+    -- stand-in regions instead (EllesmereUI.CompareRowMark gives both).
+    local function PassRows()
+        return EllesmereUI._PrebuildRows and EllesmereUI._PrebuildRows()
+    end
+    function EllesmereUI.CompareRowMark(parent)
+        local rows = PassRows()
+        if rows then return #rows end
+        return select("#", parent:GetChildren())
+    end
     function EllesmereUI.CompareGateRows(parent, from, fn, to)
         if type(parent) ~= "table" or type(fn) ~= "function" then return end
-        local kids = { parent:GetChildren() }
+        local kids = PassRows() or { parent:GetChildren() }
         for i = (from or 0) + 1, math.min(to or #kids, #kids) do
             local row = kids[i]
             for _, rgn in ipairs({ row, rawget(row, "_leftRegion"), rawget(row, "_rightRegion") }) do
@@ -1598,6 +1607,7 @@ do
     function EllesmereUI.CompareItems(rgn, label, fn)
         if type(rgn) ~= "table" or type(fn) ~= "function" then return end
         rawset(rgn, "_cmpItems", { text = label, fn = fn })
+        if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
     end
 end
 
