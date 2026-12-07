@@ -1578,26 +1578,45 @@ do
         return j.cfg
     end
     -- EllesmereUI.CompareGateRows(parent, from, fn, to): the rows built on
-    -- parent after its child number from, up to child number to (a section a
-    -- profile does not show, as a bar on Never) read as unset in a profile
-    -- where fn() is false. In a hidden build the numbers count the pass's
-    -- stand-in regions instead (EllesmereUI.CompareRowMark gives both).
+    -- parent after the mark from (EllesmereUI.CompareRowMark), up to the mark
+    -- to (a section a profile does not show, as a bar on Never) read as unset
+    -- in a profile where fn() is false. A live mark keeps each child's pool
+    -- generation: a rebuilt page reuses its frames, so a row built after the
+    -- mark is one handed out (or made) since, wherever it sits among the
+    -- children. In a hidden build a mark counts the pass's stand-in regions.
     local function PassRows()
         return EllesmereUI._PrebuildRows and EllesmereUI._PrebuildRows()
+    end
+    local function GenOf(kid)
+        local Pool = EllesmereUI._Pool
+        return Pool and Pool.Gen and Pool.Gen(kid) or false
     end
     function EllesmereUI.CompareRowMark(parent)
         local rows = PassRows()
         if rows then return #rows end
-        return select("#", parent:GetChildren())
+        local gens = {}
+        for _, kid in ipairs({ parent:GetChildren() }) do gens[kid] = GenOf(kid) end
+        return gens
+    end
+    local function Gate(row, fn)
+        for _, rgn in ipairs({ row, rawget(row, "_leftRegion"), rawget(row, "_rightRegion") }) do
+            if type(rgn) == "table" then rawset(rgn, "_cmpShown", fn) end
+        end
     end
     function EllesmereUI.CompareGateRows(parent, from, fn, to)
         if type(parent) ~= "table" or type(fn) ~= "function" then return end
-        local kids = PassRows() or { parent:GetChildren() }
-        for i = (from or 0) + 1, math.min(to or #kids, #kids) do
-            local row = kids[i]
-            for _, rgn in ipairs({ row, rawget(row, "_leftRegion"), rawget(row, "_rightRegion") }) do
-                if type(rgn) == "table" then rawset(rgn, "_cmpShown", fn) end
-            end
+        local rows = PassRows()
+        if rows then
+            if type(from) ~= "number" then return end
+            local last = type(to) == "number" and to or #rows
+            for i = from + 1, math.min(last, #rows) do Gate(rows[i], fn) end
+            return
+        end
+        if type(from) ~= "table" then return end
+        for _, kid in ipairs({ parent:GetChildren() }) do
+            local was, now = from[kid], GenOf(kid)
+            if type(to) == "table" then now = to[kid] end
+            if now ~= nil and (was == nil or was ~= now) then Gate(kid, fn) end
         end
     end
     -- EllesmereUI.CompareItems(rgn, label, fn): elements a profile may have or
