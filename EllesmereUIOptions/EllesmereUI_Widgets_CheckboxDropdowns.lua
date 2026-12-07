@@ -1114,6 +1114,8 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 -- checklist keeps the behaviour it has always had.
                 if opts.notifyWrites then
                     EllesmereUI._NotifySettingWrite(ddBtn, snap)
+                elseif EllesmereUI.CompareWrite then
+                    EllesmereUI.CompareWrite()   -- Compare Profiles marks again
                 end
                 UpdateLabel()
                 -- Refresh checkbox visuals + dynamic action labels, so items whose checked state depends on others (e.g. "Always" in crosshair) update live. Locked visuals refresh too, so rows whose lockedFn depends on the current selection never show a stale gray/active state.
@@ -2126,6 +2128,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
                 end
                 PaintPlainRows()
                 EndUndo(u)
+                if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end   -- Compare Profiles
             end)
             allRows[#allRows + 1] = row
             return row
@@ -2162,6 +2165,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
                 if opts.setOrder then opts.setOrder(keys) end
                 UpdateLabel()
                 if opts.setOrder then EndUndo(u) end
+                if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end   -- Compare Profiles
             end,
         })
 
