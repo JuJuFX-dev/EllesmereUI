@@ -2626,7 +2626,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 tileY = tileY - gh
                 -- Compare Profiles: counted once, at its owner bucket's entry
                 if EllesmereUI.CompareTile then
-                    EllesmereUI.CompareTile(gtile, "EllesmereUIRaidFrames", "Buff Manager", gkey .. "" .. tostring(gind.id))
+                    EllesmereUI.CompareTile(gtile, "EllesmereUIRaidFrames", "Buff Manager", gkey .. "\31" .. tostring(gind.id))
                 end
             end
         end
@@ -2755,7 +2755,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             end,
         })
         if EllesmereUI.CompareTile then
-            EllesmereUI.CompareTile(tile, "EllesmereUIRaidFrames", "Buff Manager", selectedSpecKey .. "" .. tostring(ind.id))
+            EllesmereUI.CompareTile(tile, "EllesmereUIRaidFrames", "Buff Manager", selectedSpecKey .. "\31" .. tostring(ind.id))
         end
 
         -- Frame Alpha is removed: the notice covers the tile body but leaves the right controls usable so it can still be toggled off or deleted.
@@ -4422,8 +4422,11 @@ function ns.BM_RawInds(key)
     return type(spec) == "table" and type(spec.inds) == "table" and spec.inds or nil
 end
 function ns.BM_RawIndicator(key, id)
-    for _, ind in ipairs(ns.BM_RawInds(key) or {}) do
-        if ind.id == id then return ind end
+    -- indexed reads, not ipairs: a table read through __index counts too
+    local list, i = ns.BM_RawInds(key) or {}, 1
+    while list[i] ~= nil do
+        if list[i].id == id then return list[i] end
+        i = i + 1
     end
 end
 
@@ -4485,7 +4488,7 @@ end
 -- prelude). Setters never run there.
 function ns.BM_BuildCompareSettings(pageName, parent, yOffset)
     if not (selectedIndicator and parent) then return 0 end
-    local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\FRIZQT__.TTF"
+    local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
     local function Noop() end
     return math.abs(BM_BuildIndicatorSettings(parent, 0, selectedIndicator, fontPath, Noop, Noop) or 0)
 end
