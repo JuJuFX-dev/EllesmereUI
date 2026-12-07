@@ -225,6 +225,26 @@ local function DataBarKit(parent)
     end
 
     K.BarIsNever = BarIsNever
+    -- Compare Profiles: the rows under a bar's Visibility exist only while it
+    -- is not Never. They read as unset in a profile with Never (they count
+    -- there), and Hold to Peek keeps them, struck, where only A shows them.
+    -- The pure read of BarIsNever (its Normalize writes): the mode wins over
+    -- the legacy flag, as in EAB.VisibilityCompat.Normalize.
+    local function NeverNow(barKey)
+        local s = EAB.db.profile.bars[barKey]
+        if not s then return false end
+        if s.barVisibility then return s.barVisibility == "never" end
+        return s.alwaysHidden == true
+    end
+    function K.KeptInA(barKey)
+        local CIA = EllesmereUI.CompareInA
+        return CIA and CIA(function() return not NeverNow(barKey) end) or false
+    end
+    function K.GateNever(from, barKey)
+        if EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(parent, from, function() return not NeverNow(barKey) end)
+        end
+    end
     -- A data bar's Visibility row with rightCfg in its right slot (nil =
     -- blank), locked under Blizzard's bars; a Never flip rebuilds the page.
     function K.VisRow(y, barKey, visLabel, rightCfg)
@@ -994,7 +1014,8 @@ local function DataBarKit(parent)
         end
         local visRow
         visRow, y = K.VisRow(y, barKey, visLabel, customCfg)
-        if BarIsNever(barKey) then return y, visRow end
+        if BarIsNever(barKey) and not K.KeptInA(barKey) then return y, visRow end
+        local from = select("#", parent:GetChildren())
 
         if S().customBorder then y = K.BorderRows(y, barKey) end
         y = K.SizeRow(y, barKey)
@@ -1006,6 +1027,7 @@ local function DataBarKit(parent)
         local textRow
         textRow, h = W:DualRow(parent, y, K.ClickThroughCfg(barKey), K.TextSizeCfg(barKey));  y = y - h
         K.TextCog(textRow._rightRegion, barKey)
+        K.GateNever(from, barKey)
         return y, visRow
     end
     return K

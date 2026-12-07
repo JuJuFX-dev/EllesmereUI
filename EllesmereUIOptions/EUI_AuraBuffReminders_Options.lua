@@ -1380,6 +1380,20 @@ initFrame:SetScript("OnEvent", function(self)
                 DressSlot(row._leftRegion, ids[k - 2])
                 DressSlot(row._rightRegion, ids[k - 1])
             end
+            -- Compare Profiles: the spell groups (their sections are buttons,
+            -- no values) as elements of the New Spell Group slot, by name.
+            if k == 1 and EllesmereUI.CompareItems then
+                EllesmereUI.CompareItems(row._rightRegion, "Spell Groups", function()
+                    local fo, out = FDB(), {}
+                    for _, g in ipairs(fo and fo.customGroups or {}) do
+                        if type(g) == "table" and g.name ~= nil then
+                            out[#out + 1] = { key = g.name, value = g.ids or {},
+                                text = EllesmereUI.Lf("SPELL GROUP: %1$s", g.name), chip = tostring(#(g.ids or {})) }
+                        end
+                    end
+                    return out
+                end)
+            end
             y = y - h
         end
         return y

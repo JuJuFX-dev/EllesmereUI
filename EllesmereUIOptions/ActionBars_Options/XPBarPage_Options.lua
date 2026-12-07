@@ -363,7 +363,8 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         })
     end
     -- Rows below are hidden while visibility is Never (a Never flip rebuilds).
-    if K.BarIsNever(XP) then return math.abs(y) end
+    if K.BarIsNever(XP) and not K.KeptInA(XP) then return math.abs(y) end
+    local gateFrom = select("#", parent:GetChildren())
 
     y = K.SizeRow(y, XP)
 
@@ -1385,6 +1386,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             rawTooltip = _blizzDis })
     end
 
+    K.GateNever(gateFrom, XP)
     return math.abs(y)
 end
 

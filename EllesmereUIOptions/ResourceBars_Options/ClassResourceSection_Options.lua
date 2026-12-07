@@ -1230,6 +1230,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
 
 		-- class settings [start]
     -- Threshold & Hash Lines (row 5 slot 2): the shared editor, given the class resource's own rules
+    ns.ERB_ThresholdCompare(classColorRow._rightRegion, cfg, "thresholdCount")
     if not EllesmereUI._prebuilding then
         local settingsRgn = classColorRow._rightRegion
         -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.

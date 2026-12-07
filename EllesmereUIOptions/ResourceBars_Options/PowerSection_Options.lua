@@ -813,6 +813,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         if not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
     end
     local powerSettingsBtn
+    ns.ERB_ThresholdCompare(powerColorRow._rightRegion, cfg, "thresholdPct")
     if not EllesmereUI._prebuilding then
     powerSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = powerColorRow._rightRegion,

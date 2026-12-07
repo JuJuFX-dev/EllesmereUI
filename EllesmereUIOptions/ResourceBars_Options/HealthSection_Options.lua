@@ -905,6 +905,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     -- Threshold & Hash Lines editor: edits the health bar config (multi-spec, with the spec dropdown).
 
     local healthSettingsBtn
+    ns.ERB_ThresholdCompare(healthColorRow._rightRegion, cfg, "thresholdPct")
     if not EllesmereUI._prebuilding then
     healthSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = healthColorRow._rightRegion,

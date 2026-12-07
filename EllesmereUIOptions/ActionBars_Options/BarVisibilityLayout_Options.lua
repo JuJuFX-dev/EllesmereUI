@@ -156,6 +156,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
               end,
               setValue=function() end });  y = y - h
 
+        if ns.ABO_BarSpellsCompare then ns.ABO_BarSpellsCompare(visRow1._leftRegion) end
         do
             local rgn = visRow1._leftRegion
             local function CopyTo(key, src)

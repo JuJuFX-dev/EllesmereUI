@@ -1884,6 +1884,14 @@ initFrame:SetScript("OnEvent", function(self)
             theme = { style = "eui", euiAlpha = 0.5, modernColor = { r = 0.067, g = 0.067, b = 0.067, a = 0.95 } }
             cfg.theme = theme
         end
+        -- Compare Profiles: the getters read this bar in the profile being
+        -- read (same id, EllesmereUI.CompareRebind); the blocks rebind below.
+        if EllesmereUI.CompareRebind then
+            EllesmereUI.CompareRebind(function()
+                local c = ns.GetBar(barId)
+                if c then cfg = c; theme = c.theme or theme end
+            end)
+        end
 
         local function Apply()
             ns.ApplyBar(barId)
@@ -2348,7 +2356,8 @@ initFrame:SetScript("OnEvent", function(self)
                   Apply()
               end });  y = y - h
 
-        _, h = W:DualRow(parent, y, scaleCfg, hoverBlocksCfg);  y = y - h
+        local scaleRow
+        scaleRow, h = W:DualRow(parent, y, scaleCfg, hoverBlocksCfg);  y = y - h
 
         -- Bar deletion lives in the selector dropdown's inline delete -- no
         -- body row. Visibility moved to the top of the section; rename =
@@ -2368,11 +2377,39 @@ initFrame:SetScript("OnEvent", function(self)
             blocks = shown
         end
         local blockHoverRegions = {}   -- { id, rgn } Width % control regions
+        -- Compare Profiles: a block's rows read as unset in a profile whose bar
+        -- lacks it; a block only that profile has counts on the Scale row.
+        local function BlockIn(id)
+            local c = ns.GetBar(barId)
+            for _, x in ipairs(c and c.blocks or {}) do
+                if x.id == id then return x end
+            end
+        end
+        local builtBlocks, blockFrom = {}, {}
+        if EllesmereUI.CompareItems then
+            EllesmereUI.CompareItems(scaleRow._leftRegion, "Blocks", function()
+                local c, out = ns.GetBar(barId), {}
+                for _, x in ipairs(c and c.blocks or {}) do
+                    if not builtBlocks[x.id] then
+                        out[#out + 1] = { key = x.id, text = TYPE_LABEL[x.type] or x.type, value = true }
+                    end
+                end
+                return out
+            end)
+        end
         for i = 1, #blocks do
             local b = blocks[i]
             local blockId = b.id
             local s = b.settings
             if not s then s = {}; b.settings = s end
+            builtBlocks[blockId] = true
+            blockFrom[i] = select("#", parent:GetChildren())
+            if EllesmereUI.CompareRebind then
+                EllesmereUI.CompareRebind(function()
+                    local x = BlockIn(blockId)
+                    if x then b = x; s = x.settings or s end
+                end)
+            end
             local isSpacer = b.type == "spacer"
             local typeLabel = TYPE_LABEL[b.type]
             if not typeLabel then typeLabel = b.type end
@@ -4042,6 +4079,13 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Reordering = drag the segment in the preview strip; removal =
             -- right-click the segment (Remove Block). No body rows for either.
+        end
+        if EllesmereUI.CompareGateRows then
+            for i = 1, #blocks do
+                local id = blocks[i].id
+                EllesmereUI.CompareGateRows(parent, blockFrom[i], function() return BlockIn(id) ~= nil end,
+                    blockFrom[i + 1] or select("#", parent:GetChildren()))
+            end
         end
 
         -- Width % hover highlight: while the cursor is over a block's Width % control

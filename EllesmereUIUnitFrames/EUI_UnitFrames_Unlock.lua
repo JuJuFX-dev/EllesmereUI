@@ -23,19 +23,20 @@ I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 --  combat lockdown re-engaged, leaving anchored unit frames unpositionable
 --  until combat dropped.
 -------------------------------------------------------------------------------
+local UNIT_LABELS = {
+    player = "Player", target = "Target", focus = "Focus",
+    pet = "Pet", targettarget = "Target of Target",
+    focustarget = "Focus Target", boss = "Boss Frames",
+    classPower = "Class Resource",
+    playerCastbar = "Player Frame Mini Cast Bar",
+    targetCastbar = "Target Cast Bar",
+    focusCastbar = "Focus Cast Bar",
+    petCastbar = "Pet Cast Bar",
+}
+
 local function RegisterUFUnlockElements()
     if EllesmereUI and EllesmereUI.RegisterUnlockElements then
         local MK = EllesmereUI.MakeUnlockElement
-        local UNIT_LABELS = {
-            player = "Player", target = "Target", focus = "Focus",
-            pet = "Pet", targettarget = "Target of Target",
-            focustarget = "Focus Target", boss = "Boss Frames",
-            classPower = "Class Resource",
-            playerCastbar = "Player Frame Mini Cast Bar",
-            targetCastbar = "Target Cast Bar",
-            focusCastbar = "Focus Cast Bar",
-            petCastbar = "Pet Cast Bar",
-        }
         local elements = {}
         local orderBase = 100
 
@@ -67,6 +68,9 @@ local function RegisterUFUnlockElements()
                 -- minis and an unlocked class resource bar have no Visibility of
                 -- their own and ride the frame they follow; Always Show Pet opts out.
                 isHidden = function()
+                    -- No EllesmereUI frame (Blizzard's or Hidden): no mover, as
+                    -- at registration (Compare Profiles reads the other profile).
+                    if ns.GetUnitFrameSource(key == "classPower" and "player" or key) ~= "eui" then return true end
                     if key == "pet" and ns.UF_PetAlwaysShown() then return false end
                     return ns.VisEffective(db.profile[MoverVisKey(key)]) == "never"
                 end,
@@ -366,6 +370,7 @@ local function RegisterUFUnlockElements()
                     -- (player defaults off; target/focus default on). The mover is
                     -- gated on each unlock-mode open, so toggling the setting takes
                     -- effect without a /reload.
+                    if ns.GetUnitFrameSource(unitKey) ~= "eui" then return true end
                     local s = GetCBSettings()
                     if not s then return true end
                     if ns.VisEffective(s) == "never" then return true end
@@ -542,3 +547,26 @@ local function RegisterUFUnlockElements()
 end
 
 I.RegisterUFUnlockElements = RegisterUFUnlockElements
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the frames on the EllesmereUI
+-- frame in the profile in use, as plain geometry in UIParent units, read
+-- only, so a frame only the other profile has gets a ghost where it has no
+-- mover. The cast bars and the class resource ride their frame: not listed.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIUnitFrames = function()
+    local out = {}
+    local p = db and db.profile
+    if not p then return out end
+    local positions = p.positions or {}
+    for _, u in ipairs({ "player", "target", "focus", "pet", "targettarget", "focustarget", "boss" }) do
+        local pos = positions[u]
+        if ns.GetUnitFrameSource(u) == "eui" and pos and pos.point then
+            local ok, w, h = pcall(GetFrameDimensions, u == "boss" and "boss1" or u, true)
+            if ok then
+                out[#out + 1] = { key = u, label = UNIT_LABELS[u] or u, w = w, h = h,
+                    point = pos.point, relPoint = pos.relPoint or pos.point, x = pos.x or 0, y = pos.y or 0 }
+            end
+        end
+    end
+    return out
+end
