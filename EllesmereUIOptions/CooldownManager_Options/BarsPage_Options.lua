@@ -1124,8 +1124,10 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
         fy = fy - DD_H - PV_PAD
 
-        -- Live CDM bar preview
-        local previewH = BuildCDMLivePreview(hdr, fy)
+        -- Live CDM bar preview (none while Compare Profiles peeks at a bar
+        -- only the active profile has)
+        local gone = EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone()
+        local previewH = gone and 0 or BuildCDMLivePreview(hdr, fy)
         fy = fy - previewH - PV_PAD
 
         optState._cdmHeaderFixedH = 20 + DD_H + PV_PAD + PV_PAD
@@ -1134,6 +1136,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     end
     EllesmereUI:SetContentHeader(optState._cdmHeaderBuilder)
     if keepLive then optState._cdmHeaderBuilder = liveHeader end
+    if EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone() then return math.abs(y) end
 
     -- Refresh preview icons on mount/dismount (mountLive above): listening while this page
     -- shows, from now on and whenever it shows again. Skipped during a hidden search

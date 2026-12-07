@@ -172,12 +172,7 @@ initFrame:SetScript("OnEvent", function(self)
     -- Compare Profiles: Hold to Peek shows the other profile; a bar only the
     -- active one has shows there with no preview and no settings.
     local function PeekBarGone()
-        local CIA = EllesmereUI.CompareInA
-        local aSel = CIA and CIA(function()
-            local pa = Profile()
-            return pa and pa.selectedBarId or false
-        end)
-        return aSel and ns.GetBar(aSel) == nil or false
+        return EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone() or false
     end
 
     local function ResolvedBarLength(cfg)
