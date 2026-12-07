@@ -1015,7 +1015,7 @@ local function DataBarKit(parent)
         local visRow
         visRow, y = K.VisRow(y, barKey, visLabel, customCfg)
         if BarIsNever(barKey) and not K.KeptInA(barKey) then return y, visRow end
-        local from = select("#", parent:GetChildren())
+        local from = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
 
         if S().customBorder then y = K.BorderRows(y, barKey) end
         y = K.SizeRow(y, barKey)

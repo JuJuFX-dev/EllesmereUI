@@ -865,6 +865,15 @@ local _absorberMeta
 -- live page join it through EllesmereUI._PrebuildCapture. Off (nil) during the
 -- index pass, which then sees no change.
 local _rowSink = nil
+-- The regions handed to _rowSink so far, in build order (the stand-in rows
+-- are no children of the wrapper; EllesmereUI.CompareGateRows reads these).
+local _rowList = nil
+function EllesmereUI._PrebuildRows() return _rowSink and _rowList or nil end
+-- A Compare-only slot that is no factory row (a list's add link, its own
+-- frame on the wrapper) joins the pass's regions as the live walk sees it.
+function EllesmereUI._PrebuildSink(rgn)
+    if _rowSink and type(rgn) == "table" then _rowSink(rgn) end
+end
 
 local function HalfCfg(cfg)
     if type(cfg) ~= "table" or cfg.noCapture then return nil end
@@ -1338,9 +1347,9 @@ local function PrebuildJob(job)
             savedMethods[name] = EllesmereUI[name]
             EllesmereUI[name] = function() end
         end
-        _rowSink = job.sink   -- nil for the index pass
+        _rowSink, _rowList = job.sink, job.rows   -- nil for the index pass
         PrebuildOnce(config, job.folder, job.page, job.selectorSetter, job.selectorKey)
-        _rowSink = nil
+        _rowSink, _rowList = nil, nil
         for _, name in ipairs(_CONTENT_HEADER_METHODS) do
             EllesmereUI[name] = savedMethods[name]
         end
@@ -1547,6 +1556,7 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
         jobs[#jobs + 1] = {
             folder = folder, page = page, config = config,
             selectorSetter = setter, selectorKey = key, rebuildCached = rebuildCached,
+            rows = regions,
             sink = function(rgn)
                 if not seen[rgn] then seen[rgn] = true; regions[#regions + 1] = rgn end
             end,

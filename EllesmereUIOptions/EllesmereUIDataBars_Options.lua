@@ -2403,7 +2403,7 @@ initFrame:SetScript("OnEvent", function(self)
             local s = b.settings
             if not s then s = {}; b.settings = s end
             builtBlocks[blockId] = true
-            blockFrom[i] = select("#", parent:GetChildren())
+            blockFrom[i] = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
             if EllesmereUI.CompareRebind then
                 EllesmereUI.CompareRebind(function()
                     local x = BlockIn(blockId)
@@ -4084,7 +4084,7 @@ initFrame:SetScript("OnEvent", function(self)
             for i = 1, #blocks do
                 local id = blocks[i].id
                 EllesmereUI.CompareGateRows(parent, blockFrom[i], function() return BlockIn(id) ~= nil end,
-                    blockFrom[i + 1] or select("#", parent:GetChildren()))
+                    blockFrom[i + 1] or EllesmereUI.CompareRowMark(parent))
             end
         end
 
