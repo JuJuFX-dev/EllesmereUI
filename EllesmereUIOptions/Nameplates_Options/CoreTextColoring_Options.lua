@@ -136,22 +136,51 @@ local function BuildCoreTextColoring(parent, y, W)
                 },
             })
         end
-        -- The search index pass stops after the cog (it indexes the cog's rows)
-        if EllesmereUI._prebuilding then return end
+        local function CustomColorGet()
+            local c = (DB() and DB()[colorKey]) or defaults[colorKey]
+            return c.r, c.g, c.b
+        end
+        local function CustomColorSet(r, g, b)
+            DB()[colorKey] = { r = r, g = g, b = b }
+            Apply()
+        end
+        -- Hostility / Class: the NPC swatches (key, fallback, tooltip).
+        local npcColors = (not isToT and Mode() == "class") and {
+            { "enemyNameHostileColor", "hostile", EllesmereUI.L("Hostile Color") },
+            { "enemyNameNeutralColor", "neutral", EllesmereUI.L("Neutral Color") },
+            { "enemyNameTappedColor", "tapped", EllesmereUI.L("Tapped Color") },
+        } or nil
+        local function NPCColorGet(key, fallbackKey)
+            return function()
+                local c = (DB() and DB()[key]) or defaults[fallbackKey]
+                return c.r, c.g, c.b
+            end
+        end
+        -- Read live by the per-unit painter, so a health color pass repaints.
+        local function NPCColorSet(key)
+            return function(r, g, b)
+                DB()[key] = { r = r, g = g, b = b }
+                RefreshAllPlates()
+                UpdatePreview()
+                for i = 1, #npcSwatchUpdates do npcSwatchUpdates[i]() end
+            end
+        end
+        -- The search index pass stops after the cog (it indexes the cog's
+        -- rows); Compare's row pass still takes the swatches' settings.
+        if EllesmereUI._prebuilding then
+            EllesmereUI.PrebuildSwatchCapture(rgn, CustomColorGet, CustomColorSet)
+            for _, n in ipairs(npcColors or {}) do
+                EllesmereUI.PrebuildSwatchCapture(rgn, NPCColorGet(n[1], n[2]), NPCColorSet(n[1]))
+            end
+            return
+        end
 
         -- The custom swatch and the first NPC swatch (never shown together) both
         -- sit beside the cog, or beside the dropdown on a half without one.
         local anchor = rgn._lastInline or rgn._control
         local gap = rgn._lastInline and -8 or -12
         local custom, updateCustom = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-            function()
-                local c = (DB() and DB()[colorKey]) or defaults[colorKey]
-                return c.r, c.g, c.b
-            end,
-            function(r, g, b)
-                DB()[colorKey] = { r = r, g = g, b = b }
-                Apply()
-            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+            CustomColorGet, CustomColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(custom, "RIGHT", anchor, "LEFT", gap, 0)
         custom:SetScript("OnEnter", function()
             if isToT and Mode() == "class" then
@@ -165,22 +194,12 @@ local function BuildCoreTextColoring(parent, y, W)
         -- Hostility / Class: Tapped / Neutral / Hostile left to right, Hostile in
         -- the custom swatch's place.
         local npc, npcUpd
-        if not isToT and Mode() == "class" then
+        if npcColors then
             npc, npcUpd = {}, {}
             local prev, prevGap = anchor, gap
             local function NPCSwatch(key, fallbackKey, tip)
                 local sw, upd = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                    function()
-                        local c = (DB() and DB()[key]) or defaults[fallbackKey]
-                        return c.r, c.g, c.b
-                    end,
-                    -- Read live by the per-unit painter, so a health color pass repaints.
-                    function(r, g, b)
-                        DB()[key] = { r = r, g = g, b = b }
-                        RefreshAllPlates()
-                        UpdatePreview()
-                        for i = 1, #npcSwatchUpdates do npcSwatchUpdates[i]() end
-                    end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+                    NPCColorGet(key, fallbackKey), NPCColorSet(key), nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(sw, "RIGHT", prev, "LEFT", prevGap, 0)
                 prev, prevGap = sw, -8
                 sw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, tip) end)
@@ -190,9 +209,7 @@ local function BuildCoreTextColoring(parent, y, W)
                 npcSwatchUpdates[#npcSwatchUpdates + 1] = upd
                 return sw
             end
-            NPCSwatch("enemyNameHostileColor", "hostile", EllesmereUI.L("Hostile Color"))
-            NPCSwatch("enemyNameNeutralColor", "neutral", EllesmereUI.L("Neutral Color"))
-            NPCSwatch("enemyNameTappedColor", "tapped", EllesmereUI.L("Tapped Color"))
+            for _, n in ipairs(npcColors) do NPCSwatch(n[1], n[2], n[3]) end
         end
 
         local function ShowForMode()

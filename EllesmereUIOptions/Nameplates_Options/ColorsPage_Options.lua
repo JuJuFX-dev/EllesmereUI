@@ -1116,16 +1116,17 @@ local function BuildColorsPage(pageName, parent, yOffset)
           end });  y = y - h
 
     -- Inline Quest Mob Color swatch
+    local questColorGet = function()
+        local c = DB().questMobColor or defaults.questMobColor
+        return c.r, c.g, c.b
+    end
+    local questColorSet = function(r, g, b)
+        DB().questMobColor = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
+    EllesmereUI.PrebuildSwatchCapture(neutralMiniRow._rightRegion, questColorGet, questColorSet)
     if not EllesmereUI._prebuilding then
         local rightRgn = neutralMiniRow._rightRegion
-        local questColorGet = function()
-            local c = DB().questMobColor or defaults.questMobColor
-            return c.r, c.g, c.b
-        end
-        local questColorSet = function(r, g, b)
-            DB().questMobColor = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
         local isQuestOff = function() return DBVal("questMobColorEnabled") ~= true end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, questColorGet, questColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
@@ -1427,6 +1428,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
                   set=function(v) DB().dpsNoAggroOverrideBoss = v; RefreshAllPlates() end },
             },
         })
+        EllesmereUI.PrebuildSwatchCapture(rgn, dpsNoAggroColorGet, dpsNoAggroColorSet)
         if not EllesmereUI._prebuilding then
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, dpsNoAggroColorGet, dpsNoAggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
@@ -1466,13 +1468,14 @@ local function BuildColorsPage(pageName, parent, yOffset)
           end });  y = y - h
 
     -- Inline "Has Aggro" color swatch next to Classic Tank Aggro toggle
+    local aggroColorGet = function() return DBColor("tankHasAggro") end
+    local aggroColorSet = function(r, g, b)
+        DB().tankHasAggro = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
+    EllesmereUI.PrebuildSwatchCapture(tankAggroRow._leftRegion, aggroColorGet, aggroColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = tankAggroRow._leftRegion
-        local aggroColorGet = function() return DBColor("tankHasAggro") end
-        local aggroColorSet = function(r, g, b)
-            DB().tankHasAggro = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, aggroColorGet, aggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
         LockThreatSwatch(swatch, updateSwatch, isClassicTankAggroDisabled, "Classic Tank Aggro")
@@ -1513,6 +1516,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
                   set=function(v) DB().tankHasAggroOverrideBoss = v; RefreshAllPlates() end },
             },
         })
+        EllesmereUI.PrebuildSwatchCapture(rgn, tankAggroColorGet, tankAggroColorSet)
         if not EllesmereUI._prebuilding then
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, tankAggroColorGet, tankAggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
@@ -1572,13 +1576,14 @@ local function BuildColorsPage(pageName, parent, yOffset)
         offTankRightCfg);  y = y - h
 
     -- Inline "Off-Tank" color swatch next to the Off-Tank toggle
+    local otColorGet = function() return DBColor("offTankAggro") end
+    local otColorSet = function(r, g, b)
+        DB().offTankAggro = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
+    EllesmereUI.PrebuildSwatchCapture(offTankRow._leftRegion, otColorGet, otColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = offTankRow._leftRegion
-        local otColorGet = function() return DBColor("offTankAggro") end
-        local otColorSet = function(r, g, b)
-            DB().offTankAggro = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, otColorGet, otColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
         LockThreatSwatch(swatch, updateSwatch, isOffTankDisabled, 'Tank: Show Special "Off-Tank" Color')

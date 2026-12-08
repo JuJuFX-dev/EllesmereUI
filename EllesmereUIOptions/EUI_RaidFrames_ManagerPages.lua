@@ -125,14 +125,17 @@ function ns.RFO_AuraBorderSettings(parent, y, W, get, set, apply, disabled, disp
     EllesmereUI.BuildInlineCog(row._rightRegion, EllesmereUI.AuraRadiusCogCfg(tex,
         function() return Val("CornerRadius", 0) end,
         function(v) set("CornerRadius", v); apply() end, disabled, "Hide Icons"))
+    local colorGet = function()
+        local c = Val("Color", {})
+        return c.r or 0, c.g or 0, c.b or 0, c.a or 1
+    end
+    local colorSet = function(r, g, b, a) set("Color", { r=r, g=g, b=b, a=a }); apply() end
+    EllesmereUI.PrebuildSwatchCapture(row._rightRegion, colorGet, colorSet, true)
     if not EllesmereUI._prebuilding then
         local rgn = row._rightRegion
         local swatch, refresh = EllesmereUI.BuildColorSwatch(rgn, row:GetFrameLevel() + 3,
-            function()
-                local c = Val("Color", {})
-                return c.r or 0, c.g or 0, c.b or 0, c.a or 1
-            end,
-            function(r, g, b, a) set("Color", { r=r, g=g, b=b, a=a }); apply() end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+            colorGet,
+            colorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         EllesmereUI.RegisterWidgetRefresh(refresh)

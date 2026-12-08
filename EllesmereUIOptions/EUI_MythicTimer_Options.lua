@@ -596,18 +596,21 @@ initFrame:SetScript("OnEvent", function(self)
                 })
                 end
                 -- Inline color swatch on Border Size (right region)
+                local borderColorGet = function()
+                    return Cfg("borderR") or 0, Cfg("borderG") or 0, Cfg("borderB") or 0, Cfg("borderA") or 1
+                end
+                local borderColorSet = function(r, g, b, a)
+                    local p = DB(); if p then ns.MTO_PickBorderColor(p, r, g, b, a) end
+                    ApplyBorder()
+                end
+                EllesmereUI.PrebuildSwatchCapture(bsRow._rightRegion, borderColorGet, borderColorSet, true)
                 if not EllesmereUI._prebuilding then
                     local rgn = bsRow._rightRegion
                     local ctrl = rgn._control
                     local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                         rgn, rgn:GetFrameLevel() + 3,
-                        function()
-                            return Cfg("borderR") or 0, Cfg("borderG") or 0, Cfg("borderB") or 0, Cfg("borderA") or 1
-                        end,
-                        function(r, g, b, a)
-                            local p = DB(); if p then ns.MTO_PickBorderColor(p, r, g, b, a) end
-                            ApplyBorder()
-                        end,
+                        borderColorGet,
+                        borderColorSet,
                         true, EllesmereUI.INLINE_SWATCH_SIZE)
                     PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
                     -- Disabled block: swallows clicks and shows the requirement tooltip.
