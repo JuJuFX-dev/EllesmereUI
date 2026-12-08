@@ -874,17 +874,20 @@ initFrame:SetScript("OnEvent", function(self)
                         },
                     })
 
+                    local itemlevelCustomColorGet = function()
+                        local c = db.profile.itemlevelCustomColor
+                        if c then return c.r, c.g, c.b, 1 end
+                        return 1, 1, 1, 1
+                    end
+                    local itemlevelCustomColorSet = function(r, g, b)
+                        db.profile.itemlevelCustomColor = { r = r, g = g, b = b }
+                        if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                    end
+                    EllesmereUI.PrebuildSwatchCapture(rgn, itemlevelCustomColorGet, itemlevelCustomColorSet)
                     if not EllesmereUI._prebuilding then
                         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                            function()
-                                local c = db.profile.itemlevelCustomColor
-                                if c then return c.r, c.g, c.b, 1 end
-                                return 1, 1, 1, 1
-                            end,
-                            function(r, g, b)
-                                db.profile.itemlevelCustomColor = { r = r, g = g, b = b }
-                                if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                            itemlevelCustomColorGet,
+                            itemlevelCustomColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                         rgn._lastInline = swatch
                         local swatchBlock = CreateFrame("Frame", nil, swatch)

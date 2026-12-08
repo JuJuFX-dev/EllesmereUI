@@ -2452,11 +2452,17 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                       set=function(v) db.profile.boss.debuffStackTextOffsetY = v; ReloadAndUpdate() end },
                 },
             })
+            local debuffCooldownTextColorGet = function() local c = db.profile.boss.debuffCooldownTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end
+            local debuffCooldownTextColorSet = function(r, g, b) db.profile.boss.debuffCooldownTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+            EllesmereUI.PrebuildSwatchCapture(rightRgn, debuffCooldownTextColorGet, debuffCooldownTextColorSet)
+            local debuffStackTextColorGet = function() local c = db.profile.boss.debuffStackTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end
+            local debuffStackTextColorSet = function(r, g, b) db.profile.boss.debuffStackTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+            EllesmereUI.PrebuildSwatchCapture(rightRgn, debuffStackTextColorGet, debuffStackTextColorSet)
             if not EllesmereUI._prebuilding then
                 do
                     local sw, upd = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-                        function() local c = db.profile.boss.debuffCooldownTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end,
-                        function(r, g, b) db.profile.boss.debuffCooldownTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                        debuffCooldownTextColorGet,
+                        debuffCooldownTextColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                     sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Duration Text Color") end)
                     sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
                     PP.Point(sw, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
@@ -2466,8 +2472,8 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                 end
                 do
                     local sw, upd = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-                        function() local c = db.profile.boss.debuffStackTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end,
-                        function(r, g, b) db.profile.boss.debuffStackTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                        debuffStackTextColorGet,
+                        debuffStackTextColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                     sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Stack Text Color") end)
                     sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
                     PP.Point(sw, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
@@ -2635,11 +2641,17 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                       set=function(v) db.profile.boss.buffStackTextOffsetY = v; ReloadAndUpdate() end },
                 },
             })
+            local buffCooldownTextColorGet = function() local c = db.profile.boss.buffCooldownTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end
+            local buffCooldownTextColorSet = function(r, g, b) db.profile.boss.buffCooldownTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+            EllesmereUI.PrebuildSwatchCapture(rightRgn, buffCooldownTextColorGet, buffCooldownTextColorSet)
+            local buffStackTextColorGet = function() local c = db.profile.boss.buffStackTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end
+            local buffStackTextColorSet = function(r, g, b) db.profile.boss.buffStackTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+            EllesmereUI.PrebuildSwatchCapture(rightRgn, buffStackTextColorGet, buffStackTextColorSet)
             if not EllesmereUI._prebuilding then
                 do
                     local sw, upd = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-                        function() local c = db.profile.boss.buffCooldownTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end,
-                        function(r, g, b) db.profile.boss.buffCooldownTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                        buffCooldownTextColorGet,
+                        buffCooldownTextColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                     sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Duration Text Color") end)
                     sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
                     PP.Point(sw, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
@@ -2649,8 +2661,8 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                 end
                 do
                     local sw, upd = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-                        function() local c = db.profile.boss.buffStackTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end,
-                        function(r, g, b) db.profile.boss.buffStackTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                        buffStackTextColorGet,
+                        buffStackTextColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                     sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Stack Text Color") end)
                     sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
                     PP.Point(sw, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
@@ -2769,11 +2781,17 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                 -- Disabled while Simple Debuff Display is active: simple mode
                 -- uses its own (simpleDebuff*) cooldown text, so the regular
                 -- debuff Duration & Stack controls do not apply.
+                local debuffCooldownTextColorGet2 = function() local c = db.profile.boss.debuffCooldownTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end
+                local debuffCooldownTextColorSet2 = function(r, g, b) db.profile.boss.debuffCooldownTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+                EllesmereUI.PrebuildSwatchCapture(rightRgn, debuffCooldownTextColorGet2, debuffCooldownTextColorSet2)
+                local debuffStackTextColorGet2 = function() local c = db.profile.boss.debuffStackTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end
+                local debuffStackTextColorSet2 = function(r, g, b) db.profile.boss.debuffStackTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+                EllesmereUI.PrebuildSwatchCapture(rightRgn, debuffStackTextColorGet2, debuffStackTextColorSet2)
                 if not EllesmereUI._prebuilding then
                     do
                         local sw, upd = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-                            function() local c = db.profile.boss.debuffCooldownTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end,
-                            function(r, g, b) db.profile.boss.debuffCooldownTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                            debuffCooldownTextColorGet2,
+                            debuffCooldownTextColorSet2, false, EllesmereUI.INLINE_SWATCH_SIZE)
                         sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Duration Text Color") end)
                         sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
                         PP.Point(sw, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
@@ -2783,8 +2801,8 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                     end
                     do
                         local sw, upd = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-                            function() local c = db.profile.boss.debuffStackTextColor; if c then return c.r, c.g, c.b end; return 1, 1, 1 end,
-                            function(r, g, b) db.profile.boss.debuffStackTextColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                            debuffStackTextColorGet2,
+                            debuffStackTextColorSet2, false, EllesmereUI.INLINE_SWATCH_SIZE)
                         sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Stack Text Color") end)
                         sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
                         PP.Point(sw, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
@@ -2874,11 +2892,14 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                           set=function(v) B.auraBorderAboveEffects=v;ReloadAndUpdate() end },
                     } })
                 end
+                local auraBorderColorGet = function() return B.auraBorderR or 0,B.auraBorderG or 0,B.auraBorderB or 0,B.auraBorderA or 1 end
+                local auraBorderColorSet = function(r,g,b,a) B.auraBorderR=r;B.auraBorderG=g;B.auraBorderB=b;B.auraBorderA=a;ReloadAndUpdate() end
+                EllesmereUI.PrebuildSwatchCapture(borderRow._rightRegion, auraBorderColorGet, auraBorderColorSet, true)
                 if not EllesmereUI._prebuilding then
                     local rgn=borderRow._rightRegion
                     local sw,upd=EllesmereUI.BuildColorSwatch(rgn,borderRow:GetFrameLevel()+3,
-                        function() return B.auraBorderR or 0,B.auraBorderG or 0,B.auraBorderB or 0,B.auraBorderA or 1 end,
-                        function(r,g,b,a) B.auraBorderR=r;B.auraBorderG=g;B.auraBorderB=b;B.auraBorderA=a;ReloadAndUpdate() end,true,EllesmereUI.INLINE_SWATCH_SIZE)
+                        auraBorderColorGet,
+                        auraBorderColorSet,true,EllesmereUI.INLINE_SWATCH_SIZE)
                     PP.Point(sw,"RIGHT",rgn._lastInline or rgn._control,"LEFT",-8,0)
                     rgn._lastInline=sw
                     EllesmereUI.RegisterWidgetRefresh(upd)
@@ -3215,18 +3236,23 @@ function ns.UFO_BuildBossOptions(W, parent, y)
             })
         end
         -- Enemy cast colors on Show Cast Bar (left region), matching target/focus.
-        if not EllesmereUI._prebuilding then
+        do
             local rgn = castMainRow._leftRegion
             local function AddCastColorSwatch(tooltip, colorKey, fallback, disabledFn)
+                local function castColorGet()
+                    local c = B[colorKey] or fallback
+                    return c.r, c.g, c.b, 1
+                end
+                local function castColorSet(r, g, b)
+                    B[colorKey] = { r=r, g=g, b=b }
+                    ReloadAndUpdate()
+                end
+                if EllesmereUI._prebuilding then
+                    EllesmereUI.PrebuildSwatchCapture(rgn, castColorGet, castColorSet)
+                    return
+                end
                 local sw, updateSw = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                    function()
-                        local c = B[colorKey] or fallback
-                        return c.r, c.g, c.b, 1
-                    end,
-                    function(r, g, b)
-                        B[colorKey] = { r=r, g=g, b=b }
-                        ReloadAndUpdate()
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    castColorGet, castColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 sw:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 sw:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, tooltip) end)
                 sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -3333,15 +3359,18 @@ function ns.UFO_BuildBossOptions(W, parent, y)
               getValue=function() return math.floor((B.castBgAlpha or 0.5) * 100 + 0.5) end,
               setValue=function(v) B.castBgAlpha = v / 100; ReloadAndUpdate() end });  yy = yy - hh
         -- Inline color swatch on Bar Background (right region).
+        local castBgColorGet = function()
+            local c = B.castBgColor
+            if c then return c.r, c.g, c.b end
+            return 0, 0, 0
+        end
+        local castBgColorSet = function(r, g, b) B.castBgColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+        EllesmereUI.PrebuildSwatchCapture(reverseRow._rightRegion, castBgColorGet, castBgColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = reverseRow._rightRegion
             local sw = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local c = B.castBgColor
-                    if c then return c.r, c.g, c.b end
-                    return 0, 0, 0
-                end,
-                function(r, g, b) B.castBgColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                castBgColorGet,
+                castBgColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             sw:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             sw:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, "Cast Background") end)
             sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -3398,10 +3427,13 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                       set=function(v) B.castSpellNameY = v; ReloadAndUpdate() end },
                 },
             })
+            local castSpellNameColorGet = function() local c = B.castSpellNameColor or { r=1, g=1, b=1 }; return c.r, c.g, c.b end
+            local castSpellNameColorSet = function(r, g, b) B.castSpellNameColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+            EllesmereUI.PrebuildSwatchCapture(rgn, castSpellNameColorGet, castSpellNameColorSet)
             if not EllesmereUI._prebuilding then
                 local sw = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                    function() local c = B.castSpellNameColor or { r=1, g=1, b=1 }; return c.r, c.g, c.b end,
-                    function(r, g, b) B.castSpellNameColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    castSpellNameColorGet,
+                    castSpellNameColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 sw:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = sw
             end
@@ -3423,10 +3455,13 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                       set=function(v) B.castDurationY = v; ReloadAndUpdate() end },
                 },
             })
+            local castDurationColorGet = function() local c = B.castDurationColor or { r=1, g=1, b=1 }; return c.r, c.g, c.b end
+            local castDurationColorSet = function(r, g, b) B.castDurationColor = { r=r, g=g, b=b }; ReloadAndUpdate() end
+            EllesmereUI.PrebuildSwatchCapture(rgn, castDurationColorGet, castDurationColorSet)
             if not EllesmereUI._prebuilding then
                 local sw = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                    function() local c = B.castDurationColor or { r=1, g=1, b=1 }; return c.r, c.g, c.b end,
-                    function(r, g, b) B.castDurationColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    castDurationColorGet,
+                    castDurationColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 sw:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = sw
             end

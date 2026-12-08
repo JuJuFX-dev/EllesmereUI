@@ -3116,14 +3116,17 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             },
         })
 
+        local cooldownTextColorGet = function() return BD().cooldownTextR or 1, BD().cooldownTextG or 1, BD().cooldownTextB or 1 end
+        local cooldownTextColorSet = function(r, g, b)
+            BD().cooldownTextR = r; BD().cooldownTextG = g; BD().cooldownTextB = b
+            ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(leftRgn, cooldownTextColorGet, cooldownTextColorSet)
         if not EllesmereUI._prebuilding then
             local durSwatch, updateDurSwatch = EllesmereUI.BuildColorSwatch(
                 leftRgn, durationRow:GetFrameLevel() + 3,
-                function() return BD().cooldownTextR or 1, BD().cooldownTextG or 1, BD().cooldownTextB or 1 end,
-                function(r, g, b)
-                    BD().cooldownTextR = r; BD().cooldownTextG = g; BD().cooldownTextB = b
-                    ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                end,
+                cooldownTextColorGet,
+                cooldownTextColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(durSwatch, "RIGHT", leftRgn._lastInline or ctrl, "LEFT", -8, 0)
             leftRgn._lastInline = durSwatch
@@ -3217,14 +3220,17 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         if not isBuffGlowBar then table.remove(scPopupSpec.rows, 3) end
         EllesmereUI.BuildInlineCog(rightRgn, scPopupSpec)
 
+        local stackCountColorGet = function() return BD().stackCountR or 1, BD().stackCountG or 1, BD().stackCountB or 1 end
+        local stackCountColorSet = function(r, g, b)
+            BD().stackCountR = r; BD().stackCountG = g; BD().stackCountB = b
+            ns.RefreshCDMIconAppearance(BD().key); ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, stackCountColorGet, stackCountColorSet)
         if not EllesmereUI._prebuilding then
             local scSwatch, updateScSwatch = EllesmereUI.BuildColorSwatch(
                 rightRgn, durationRow:GetFrameLevel() + 3,
-                function() return BD().stackCountR or 1, BD().stackCountG or 1, BD().stackCountB or 1 end,
-                function(r, g, b)
-                    BD().stackCountR = r; BD().stackCountG = g; BD().stackCountB = b
-                    ns.RefreshCDMIconAppearance(BD().key); ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
-                end,
+                stackCountColorGet,
+                stackCountColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(scSwatch, "RIGHT", rightRgn._lastInline or ctrl, "LEFT", -8, 0)
             rightRgn._lastInline = scSwatch

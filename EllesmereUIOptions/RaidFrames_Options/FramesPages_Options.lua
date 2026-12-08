@@ -1275,19 +1275,30 @@ local function BuildMainPage(pageName, parent, yOffset)
             },
         })
 
+        local hoverBorderColorGet = function()
+            local c = SGet("hoverBorderColor") or { r = 1, g = 1, b = 1 }
+            return c.r, c.g, c.b, SVal("hoverBorderAlpha", 1)
+        end
+        local hoverBorderColorSet = function(r, g, b, a)
+            SWrite("hoverBorderColor", { r=r, g=g, b=b }); SWrite("hoverBorderAlpha", a); ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, hoverBorderColorGet, hoverBorderColorSet, true)
+        local targetBorderColorGet = function()
+            local c = SGet("targetBorderColor") or { r = 1, g = 1, b = 1 }
+            return c.r, c.g, c.b, SVal("targetBorderAlpha", 1)
+        end
+        local targetBorderColorSet = function(r, g, b, a)
+            SWrite("targetBorderColor", { r=r, g=g, b=b }); SWrite("targetBorderAlpha", a); ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, targetBorderColorGet, targetBorderColorSet, true)
         if not EllesmereUI._prebuilding then
             -- Hover sits nearest the cog (the dropdown while the cog is hidden),
             -- Target to its left.
             local lvl = hoverBordersRow:GetFrameLevel() + 3
             local hoverSwatch, updHover = EllesmereUI.BuildColorSwatch(
                 rightRgn, lvl,
-                function()
-                    local c = SGet("hoverBorderColor") or { r = 1, g = 1, b = 1 }
-                    return c.r, c.g, c.b, SVal("hoverBorderAlpha", 1)
-                end,
-                function(r, g, b, a)
-                    SWrite("hoverBorderColor", { r=r, g=g, b=b }); SWrite("hoverBorderAlpha", a); ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                hoverBorderColorGet,
+                hoverBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             hoverSwatch:SetPoint("RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
             local hoverAnchor = rightRgn._lastInline or rightRgn._control  -- memo: what Hover hangs from
             rightRgn._lastInline = hoverSwatch
@@ -1296,13 +1307,8 @@ local function BuildMainPage(pageName, parent, yOffset)
 
             local targetSwatch, updTarget = EllesmereUI.BuildColorSwatch(
                 rightRgn, lvl,
-                function()
-                    local c = SGet("targetBorderColor") or { r = 1, g = 1, b = 1 }
-                    return c.r, c.g, c.b, SVal("targetBorderAlpha", 1)
-                end,
-                function(r, g, b, a)
-                    SWrite("targetBorderColor", { r=r, g=g, b=b }); SWrite("targetBorderAlpha", a); ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                targetBorderColorGet,
+                targetBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             targetSwatch:SetPoint("RIGHT", rightRgn._lastInline, "LEFT", -8, 0)
             rightRgn._lastInline = targetSwatch
             targetSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(targetSwatch, "Target") end)

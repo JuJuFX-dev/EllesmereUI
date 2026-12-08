@@ -1141,24 +1141,27 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     })
 
     -- Inline swatch: friendly NPC bar & name color, full-plate mode only -- the exact complement of the rows below, which own the name-only colors.
+    local refreshNpcSwatch  -- the live swatch's repaint, set by its build below
+    local friendlyNPCColorGet = function() local c = DBVal("friendlyNPCColor") or defaults.friendlyNPCColor; return c.r, c.g, c.b end
+    local friendlyNPCColorSet = function(r, g, b)
+        DB().friendlyNPCColor = { r = r, g = g, b = b }
+        ns.RefreshFriendlyColors()
+        if refreshNpcSwatch then refreshNpcSwatch() end
+        ns.NPO_FriendlyPreviewUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(npcRow._leftRegion, friendlyNPCColorGet, friendlyNPCColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = npcRow._leftRegion
         local function npcColorOff() return npcOff() or friendlyPlateOff() end
         local npcSwatch, updateNpcSwatch
-        local function refreshNpcSwatch()
+        refreshNpcSwatch = function()
             if updateNpcSwatch then updateNpcSwatch() end
             local off = npcColorOff()
             npcSwatch:SetAlpha(off and 0.3 or 1)
             npcSwatch:SetMouseClickEnabled(not off)
         end
         npcSwatch, updateNpcSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-            function() local c = DBVal("friendlyNPCColor") or defaults.friendlyNPCColor; return c.r, c.g, c.b end,
-            function(r, g, b)
-                DB().friendlyNPCColor = { r = r, g = g, b = b }
-                ns.RefreshFriendlyColors()
-                refreshNpcSwatch()
-                ns.NPO_FriendlyPreviewUpdate()
-            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+            friendlyNPCColorGet, friendlyNPCColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(npcSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = npcSwatch
         local origNpcClick = npcSwatch:GetScript("OnClick")

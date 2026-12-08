@@ -1563,18 +1563,21 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUI:RefreshPage()
                   end },
                 { type="label", text="" })
+            local tabBorderColorActiveGet = function()
+                local c = Cfg("tabBorderColorActive") or { r=1, g=1, b=1 }
+                return c.r, c.g, c.b, c.a == nil and 0.18 or c.a
+            end
+            local tabBorderColorActiveSet = function(r, g, b, a)
+                Set("tabBorderColorActive", { r=r, g=g, b=b, a=a })
+                if ECHAT.ApplyTabBorders then ECHAT.ApplyTabBorders() end
+            end
+            EllesmereUI.PrebuildSwatchCapture(activeBorderRow._leftRegion, tabBorderColorActiveGet, tabBorderColorActiveSet, true)
             if not EllesmereUI._prebuilding then
                 local rgn = activeBorderRow._leftRegion
                 local swatch, refreshSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, activeBorderRow:GetFrameLevel() + 3,
-                    function()
-                        local c = Cfg("tabBorderColorActive") or { r=1, g=1, b=1 }
-                        return c.r, c.g, c.b, c.a == nil and 0.18 or c.a
-                    end,
-                    function(r, g, b, a)
-                        Set("tabBorderColorActive", { r=r, g=g, b=b, a=a })
-                        if ECHAT.ApplyTabBorders then ECHAT.ApplyTabBorders() end
-                    end,
+                    tabBorderColorActiveGet,
+                    tabBorderColorActiveSet,
                     true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch

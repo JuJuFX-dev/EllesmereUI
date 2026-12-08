@@ -2084,14 +2084,17 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
+            local keybindColorGet = function() return BD().keybindR or 1, BD().keybindG or 1, BD().keybindB or 1, BD().keybindA or 0.9 end
+            local keybindColorSet = function(r, g, b, a)
+                BD().keybindR = r; BD().keybindG = g; BD().keybindB = b; BD().keybindA = a
+                RefreshKeybindStyle()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, keybindColorGet, keybindColorSet, true)
             if not EllesmereUI._prebuilding then
                 local kbSwatch, updateKbSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, kbRow:GetFrameLevel() + 3,
-                    function() return BD().keybindR or 1, BD().keybindG or 1, BD().keybindB or 1, BD().keybindA or 0.9 end,
-                    function(r, g, b, a)
-                        BD().keybindR = r; BD().keybindG = g; BD().keybindB = b; BD().keybindA = a
-                        RefreshKeybindStyle()
-                    end,
+                    keybindColorGet,
+                    keybindColorSet,
                     true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(kbSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = kbSwatch

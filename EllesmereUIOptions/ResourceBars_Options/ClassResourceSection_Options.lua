@@ -690,21 +690,24 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   EllesmereUI:RefreshPage()
               end });  y = y - h
         -- Bar Spacing inline enable toggle + gap-color swatch
+        local gapColorGet = function()
+            local c = cfg()
+            return (c and c.gapR or 0), (c and c.gapG or 0),
+                   (c and c.gapB or 0), (c and c.gapA or 1)
+        end
+        local gapColorSet = function(r, g, b, a)
+            local c = cfg(); if not c then return end
+            c.gapR, c.gapG, c.gapB, c.gapA = r, g, b, a
+            SmoothRefresh(); EllesmereUI:RefreshPage()
+        end
+        EllesmereUI.PrebuildSwatchCapture(classGapRow._leftRegion, gapColorGet, gapColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = classGapRow._leftRegion
             local ctrl = rgn._control
             local gapSwatch, updateGapSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, classGapRow:GetFrameLevel() + 3,
-                function()
-                    local c = cfg()
-                    return (c and c.gapR or 0), (c and c.gapG or 0),
-                           (c and c.gapB or 0), (c and c.gapA or 1)
-                end,
-                function(r, g, b, a)
-                    local c = cfg(); if not c then return end
-                    c.gapR, c.gapG, c.gapB, c.gapA = r, g, b, a
-                    SmoothRefresh(); EllesmereUI:RefreshPage()
-                end,
+                gapColorGet,
+                gapColorSet,
                 true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(gapSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
             rgn._lastInline = gapSwatch
@@ -738,21 +741,24 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             })
         end
         -- Empty Bar Overlay inline color swatch (RGB only)
+        local bgColorGet = function()
+            local c = cfg()
+            return (c and c.bgR or 1), (c and c.bgG or 1),
+                   (c and c.bgB or 1), 1
+        end
+        local bgColorSet = function(r, g, b)
+            local c = cfg(); if not c then return end
+            c.bgR, c.bgG, c.bgB = r, g, b
+            RefreshClass(); EllesmereUI:RefreshPage()
+        end
+        EllesmereUI.PrebuildSwatchCapture(classGapRow._rightRegion, bgColorGet, bgColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = classGapRow._rightRegion
             local ctrl = rgn._control
             local ovSwatch, updateOvSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, classGapRow:GetFrameLevel() + 3,
-                function()
-                    local c = cfg()
-                    return (c and c.bgR or 1), (c and c.bgG or 1),
-                           (c and c.bgB or 1), 1
-                end,
-                function(r, g, b)
-                    local c = cfg(); if not c then return end
-                    c.bgR, c.bgG, c.bgB = r, g, b
-                    RefreshClass(); EllesmereUI:RefreshPage()
-                end,
+                bgColorGet,
+                bgColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(ovSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(function() updateOvSwatch() end)
@@ -1193,21 +1199,24 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     end
     -- Resource Text inline color swatch, left of the cog; the druid per-form
     -- button left of it
+    local textColorGet = function()
+        local p = DB()
+        if not p then return 1, 1, 1, 1 end
+        return p.secondary.textR or 1, p.secondary.textG or 1, p.secondary.textB or 1, 1
+    end
+    local textColorSet = function(r, g, b)
+        local p = DB(); if not p then return end
+        p.secondary.textR, p.secondary.textG, p.secondary.textB = r, g, b
+        RefreshClass()
+    end
+    EllesmereUI.PrebuildSwatchCapture(classColorRow._leftRegion, textColorGet, textColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = classColorRow._leftRegion
         local ctrl = rgn._control
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
             rgn, classColorRow:GetFrameLevel() + 3,
-            function()
-                local p = DB()
-                if not p then return 1, 1, 1, 1 end
-                return p.secondary.textR or 1, p.secondary.textG or 1, p.secondary.textB or 1, 1
-            end,
-            function(r, g, b)
-                local p = DB(); if not p then return end
-                p.secondary.textR, p.secondary.textG, p.secondary.textB = r, g, b
-                RefreshClass()
-            end,
+            textColorGet,
+            textColorSet,
             false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -1450,22 +1459,25 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                       RebuildClass()
                   end }); y = y - h
             -- Custom recharge color inline swatch
+            local runesRechargeColorGet = function()
+                local c = cfg(); if not c then return 0.5, 0.5, 0.5, 1 end
+                return c.runesRechargeR or 0.5, c.runesRechargeG or 0.5, c.runesRechargeB or 0.5, c.runesRechargeA or 1
+            end
+            local runesRechargeColorSet = function(r, g, b, a)
+                local c = cfg(); if not c then return end
+                c.runesRechargeR = r
+                c.runesRechargeG = g
+                c.runesRechargeB = b
+                c.runesRechargeA = a
+                SmoothRefresh()
+            end
+            EllesmereUI.PrebuildSwatchCapture(simpleRuneRow._leftRegion, runesRechargeColorGet, runesRechargeColorSet, true)
             if not EllesmereUI._prebuilding then
                 local rgn = simpleRuneRow._leftRegion
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, simpleRuneRow:GetFrameLevel() + 3,
-                    function()
-                        local c = cfg(); if not c then return 0.5, 0.5, 0.5, 1 end
-                        return c.runesRechargeR or 0.5, c.runesRechargeG or 0.5, c.runesRechargeB or 0.5, c.runesRechargeA or 1
-                    end,
-                    function(r, g, b, a)
-                        local c = cfg(); if not c then return end
-                        c.runesRechargeR = r
-                        c.runesRechargeG = g
-                        c.runesRechargeB = b
-                        c.runesRechargeA = a
-                        SmoothRefresh()
-                    end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                    runesRechargeColorGet,
+                    runesRechargeColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
                 local swatchBlock = CreateFrame("Frame", nil, swatch)
@@ -1524,21 +1536,24 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   end },
                 { type = "label", text = "" }); y = y - h
             -- Overflow color inline swatch
+            local enhanceOverflowColorGet = function()
+                local c = cfg(); if not c then return 1, 0.6, 0.2, 1 end
+                return c.enhanceOverflowR or 1, c.enhanceOverflowG or 0.6, c.enhanceOverflowB or 0.2, 1
+            end
+            local enhanceOverflowColorSet = function(r, g, b)
+                local c = cfg(); if not c then return end
+                c.enhanceOverflowR = r
+                c.enhanceOverflowG = g
+                c.enhanceOverflowB = b
+                SmoothRefresh()
+            end
+            EllesmereUI.PrebuildSwatchCapture(enhRow._leftRegion, enhanceOverflowColorGet, enhanceOverflowColorSet)
             if not EllesmereUI._prebuilding then
                 local rgn = enhRow._leftRegion
                 local swatch = EllesmereUI.BuildColorSwatch(
                     rgn, enhRow:GetFrameLevel() + 3,
-                    function()
-                        local c = cfg(); if not c then return 1, 0.6, 0.2, 1 end
-                        return c.enhanceOverflowR or 1, c.enhanceOverflowG or 0.6, c.enhanceOverflowB or 0.2, 1
-                    end,
-                    function(r, g, b)
-                        local c = cfg(); if not c then return end
-                        c.enhanceOverflowR = r
-                        c.enhanceOverflowG = g
-                        c.enhanceOverflowB = b
-                        SmoothRefresh()
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    enhanceOverflowColorGet,
+                    enhanceOverflowColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
                 local function UpdateEnhSwatchVis()

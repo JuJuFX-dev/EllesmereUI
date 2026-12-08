@@ -645,6 +645,21 @@ _G._EUI_BuildBattleResSection = function(parent, yOffset, W, PP)
         function() return Cfg("desaturateNoCharges") ~= false end,
         function(v) Set("desaturateNoCharges", v); Refresh() end,
         TextModeOn, ICON_ROWS_TIP)
+    local function TextColorGet(colorKey)
+        return function()
+            local c = Cfg(colorKey)
+            if c then return c.r or 1, c.g or 1, c.b or 1 end
+            return 1, 1, 1
+        end
+    end
+    local function TextColorSet(colorKey)
+        return function(r, g, b)
+            Set(colorKey, { r = r, g = g, b = b })
+            Refresh()
+        end
+    end
+    EllesmereUI.PrebuildSwatchCapture(dispRow._leftRegion, TextColorGet("textTimerColor"), TextColorSet("textTimerColor"))
+    EllesmereUI.PrebuildSwatchCapture(dispRow._leftRegion, TextColorGet("textCountColor"), TextColorSet("textCountColor"))
     if not EllesmereUI._prebuilding then
         local rgn = dispRow._leftRegion
         -- Builds one inline color swatch with the blocking-overlay disabled
@@ -652,15 +667,7 @@ _G._EUI_BuildBattleResSection = function(parent, yOffset, W, PP)
         -- right-to-left so the visual order matches the "2 | 4:14" line.
         local function MakeInlineTextSwatch(colorKey, tipText, anchorTo)
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local c = Cfg(colorKey)
-                    if c then return c.r or 1, c.g or 1, c.b or 1 end
-                    return 1, 1, 1
-                end,
-                function(r, g, b)
-                    Set(colorKey, { r = r, g = g, b = b })
-                    Refresh()
-                end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+                TextColorGet(colorKey), TextColorSet(colorKey), nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", anchorTo, "LEFT", -8, 0)
             swatch:HookScript("OnEnter", function()
                 if TextModeOn() then EllesmereUI.ShowWidgetTooltip(swatch, tipText) end

@@ -1506,14 +1506,17 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
+            local queueTimerTextColorGet = function()
+                local c = EllesmereUIDB and EllesmereUIDB.queueTimerTextColor
+                return (c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G, (c and c.b) or QT.TEXT_B
+            end
+            local queueTimerTextColorSet = function(r, g, b) Set("queueTimerTextColor", { r = r, g = g, b = b }) end
+            EllesmereUI.PrebuildSwatchCapture(timerRgn, queueTimerTextColorGet, queueTimerTextColorSet)
             if not EllesmereUI._prebuilding then
                 local qtSwatch, qtSwatchRefresh = EllesmereUI.BuildColorSwatch(timerRgn,
                     timerRgn:GetFrameLevel() + 5,
-                    function()
-                        local c = EllesmereUIDB and EllesmereUIDB.queueTimerTextColor
-                        return (c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G, (c and c.b) or QT.TEXT_B
-                    end,
-                    function(r, g, b) Set("queueTimerTextColor", { r = r, g = g, b = b }) end,
+                    queueTimerTextColorGet,
+                    queueTimerTextColorSet,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(qtSwatch, "RIGHT", timerRgn._lastInline or timerRgn._control, "LEFT", -8, 0)
                 timerRgn._lastInline = qtSwatch

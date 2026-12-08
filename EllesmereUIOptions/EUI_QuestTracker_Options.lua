@@ -309,16 +309,19 @@ initFrame:SetScript("OnEvent", function(self)
                     end,
                 }),
             }
+            local bgColorGet = function()
+                return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
+            end
+            local bgColorSet = function(cr, cg, cb)
+                Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
+                ApplyBg()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, bgColorGet, bgColorSet)
             if not EllesmereUI._prebuilding then
                 local bgSwatch, bgSwatchRefresh = EllesmereUI.BuildColorSwatch(
                     rgn, r:GetFrameLevel() + 3,
-                    function()
-                        return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
-                    end,
-                    function(cr, cg, cb)
-                        Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
-                        ApplyBg()
-                    end,
+                    bgColorGet,
+                    bgColorSet,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(bgSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = bgSwatch
@@ -703,6 +706,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Title Color | Title Text Size, then Objective Text Size.
                 local r
                 r, h = W:DualRow(parent, y, { type="label", text="Title Color" }, titleSizeCfg)
+                EllesmereUI.PrebuildSwatchCapture(r._leftRegion, ColorGetter(TITLE_KEYS, TITLE_DEFAULT), ColorSetter(TITLE_KEYS))
                 if not EllesmereUI._prebuilding then
                     local sw, swRefresh = EllesmereUI.BuildColorSwatch(
                         r._leftRegion, r:GetFrameLevel() + 3, ColorGetter(TITLE_KEYS, TITLE_DEFAULT), ColorSetter(TITLE_KEYS),

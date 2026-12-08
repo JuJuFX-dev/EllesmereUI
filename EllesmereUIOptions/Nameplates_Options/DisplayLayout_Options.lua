@@ -900,17 +900,18 @@ local function BuildDisplayLayout(parent, y, ctx)
     end
 
     -- Inline absorb color swatch (right of Row 2): white by default, tints every style except Blizzard (disabled there since Blizzard keeps its own coloring); mirrors the Focus Texture swatch's disabled pattern.
+    local acColorGet = function()
+        local c = (DB() and DB().absorbColor) or defaults.absorbColor or { r = 1, g = 1, b = 1 }
+        return c.r, c.g, c.b
+    end
+    local acColorSet = function(r, g, b)
+        DB().absorbColor = { r = r, g = g, b = b }
+        ns.ApplyAbsorbStyleAll()
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(bgHoverRow._rightRegion, acColorGet, acColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = bgHoverRow._rightRegion
-        local acColorGet = function()
-            local c = (DB() and DB().absorbColor) or defaults.absorbColor or { r = 1, g = 1, b = 1 }
-            return c.r, c.g, c.b
-        end
-        local acColorSet = function(r, g, b)
-            DB().absorbColor = { r = r, g = g, b = b }
-            ns.ApplyAbsorbStyleAll()
-            UpdatePreview()
-        end
         local acSwatch, acUpdateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, acColorGet, acColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(acSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = acSwatch

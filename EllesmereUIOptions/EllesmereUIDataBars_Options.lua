@@ -2250,6 +2250,22 @@ initFrame:SetScript("OnEvent", function(self)
                 end,
             }),
         }
+        local modernColorGet = function()
+            local c = theme.modernColor
+            if not c then return 0.067, 0.067, 0.067 end
+            local r = c.r; if r == nil then r = 0.067 end
+            local g = c.g; if g == nil then g = 0.067 end
+            local b2 = c.b; if b2 == nil then b2 = 0.067 end
+            return r, g, b2
+        end
+        local modernColorSet = function(r, g, b2)
+            local c = theme.modernColor
+            if not c then c = { a = 0.95 }; theme.modernColor = c end
+            c.r = r; c.g = g; c.b = b2
+            ns.ApplyTheme(barId)
+            RefreshPreviewTheme()
+        end
+        EllesmereUI.PrebuildSwatchCapture(opacityRow._leftRegion, modernColorGet, modernColorSet)
         if not EllesmereUI._prebuilding then
             -- Inline Modern-background swatch: always present, disabled
             -- (house pattern) while the EllesmereUI style is active. Style
@@ -2257,21 +2273,8 @@ initFrame:SetScript("OnEvent", function(self)
             local rgn = opacityRow._leftRegion
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, opacityRow:GetFrameLevel() + 3,
-                function()
-                    local c = theme.modernColor
-                    if not c then return 0.067, 0.067, 0.067 end
-                    local r = c.r; if r == nil then r = 0.067 end
-                    local g = c.g; if g == nil then g = 0.067 end
-                    local b2 = c.b; if b2 == nil then b2 = 0.067 end
-                    return r, g, b2
-                end,
-                function(r, g, b2)
-                    local c = theme.modernColor
-                    if not c then c = { a = 0.95 }; theme.modernColor = c end
-                    c.r = r; c.g = g; c.b = b2
-                    ns.ApplyTheme(barId)
-                    RefreshPreviewTheme()
-                end,
+                modernColorGet,
+                modernColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
@@ -2871,24 +2874,27 @@ initFrame:SetScript("OnEvent", function(self)
                     end,
                 }),
             }
+            local bgColorGet = function()
+                local c = b.bg
+                if not c then return 0, 0, 0, 0.5 end
+                local r = c.r; if r == nil then r = 0 end
+                local g = c.g; if g == nil then g = 0 end
+                local b2 = c.b; if b2 == nil then b2 = 0 end
+                local a = c.a; if a == nil then a = 0.5 end
+                return r, g, b2, a
+            end
+            local bgColorSet = function(r, g, b2, a)
+                b.bg = { r = r, g = g, b = b2, a = a }
+                Apply()
+            end
+            EllesmereUI.PrebuildSwatchCapture(bgRow._leftRegion, bgColorGet, bgColorSet, true)
             if not EllesmereUI._prebuilding then
                 local rgn = bgRow._leftRegion
                 local ctrl = rgn._control
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, bgRow:GetFrameLevel() + 3,
-                    function()
-                        local c = b.bg
-                        if not c then return 0, 0, 0, 0.5 end
-                        local r = c.r; if r == nil then r = 0 end
-                        local g = c.g; if g == nil then g = 0 end
-                        local b2 = c.b; if b2 == nil then b2 = 0 end
-                        local a = c.a; if a == nil then a = 0.5 end
-                        return r, g, b2, a
-                    end,
-                    function(r, g, b2, a)
-                        b.bg = { r = r, g = g, b = b2, a = a }
-                        Apply()
-                    end,
+                    bgColorGet,
+                    bgColorSet,
                     true, EllesmereUI.INLINE_SWATCH_SIZE)
                 EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
                 rgn._lastInline = swatch
@@ -4066,19 +4072,22 @@ initFrame:SetScript("OnEvent", function(self)
                           Apply(); EllesmereUI:RefreshPage()
                       end },
                     EllesmereUI.BlankRowCfg());  y = y - h
+                local guildNoteColorGet = function()
+                    local c = s.guildNoteColor
+                    if not c then return 0.925, 0.839, 0.447 end
+                    return c.r or 0.925, c.g or 0.839, c.b or 0.447
+                end
+                local guildNoteColorSet = function(r, g, b2)
+                    s.guildNoteColor = { r = r, g = g, b = b2 }
+                    Apply()
+                end
+                EllesmereUI.PrebuildSwatchCapture(notesRow._leftRegion, guildNoteColorGet, guildNoteColorSet)
                 if not EllesmereUI._prebuilding then
                     local rgn = notesRow._leftRegion
                     local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                         rgn, notesRow:GetFrameLevel() + 3,
-                        function()
-                            local c = s.guildNoteColor
-                            if not c then return 0.925, 0.839, 0.447 end
-                            return c.r or 0.925, c.g or 0.839, c.b or 0.447
-                        end,
-                        function(r, g, b2)
-                            s.guildNoteColor = { r = r, g = g, b = b2 }
-                            Apply()
-                        end,
+                        guildNoteColorGet,
+                        guildNoteColorSet,
                         false, EllesmereUI.INLINE_SWATCH_SIZE)
                     EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
                     rgn._lastInline = swatch

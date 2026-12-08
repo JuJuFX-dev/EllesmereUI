@@ -1170,6 +1170,40 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
     -- Hover Borders dropdown (mirrors Raid Frames): Highlight (per-unit hover
     -- border) + Player Threat (player frame only, global). Inline swatches:
     -- Highlight / Has Aggro / Close to Aggro.
+    local highlightColorGet = function()
+        local c = UNIT_DB_MAP.player().highlightColor or { r = 1, g = 1, b = 1 }
+        return c.r, c.g, c.b, UNIT_DB_MAP.player().highlightAlpha or 1
+    end
+    local highlightColorSet = function(r, g, b, a)
+        -- Shared across all 3 main frames (see Highlight enable above).
+        for _, key in ipairs(GROUP_UNIT_ORDER) do
+            local d = UNIT_DB_MAP[key]()
+            d.highlightColor = { r=r, g=g, b=b }
+            d.highlightAlpha = a
+        end
+        ReloadAndUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(decRow._rightRegion, highlightColorGet, highlightColorSet, true)
+    local playerThreatHasAggroColorGet = function()
+        local c = db.profile.playerThreatHasAggroColor or { r = 1, g = 0.5, b = 0 }
+        return c.r, c.g, c.b, 1
+    end
+    local playerThreatHasAggroColorSet = function(r, g, b)
+        db.profile.playerThreatHasAggroColor = { r=r, g=g, b=b }
+        if ns.UpdatePlayerThreatBorder then ns.UpdatePlayerThreatBorder() end
+    end
+    local playerThreatNearAggroColorGet = function()
+        local c = db.profile.playerThreatNearAggroColor or { r = 0.81, g = 0.72, b = 0.19 }
+        return c.r, c.g, c.b, 1
+    end
+    local playerThreatNearAggroColorSet = function(r, g, b)
+        db.profile.playerThreatNearAggroColor = { r=r, g=g, b=b }
+        if ns.UpdatePlayerThreatBorder then ns.UpdatePlayerThreatBorder() end
+    end
+    if optState.selectedUnit == "player" then
+        EllesmereUI.PrebuildSwatchCapture(decRow._rightRegion, playerThreatHasAggroColorGet, playerThreatHasAggroColorSet)
+        EllesmereUI.PrebuildSwatchCapture(decRow._rightRegion, playerThreatNearAggroColorGet, playerThreatNearAggroColorSet)
+    end
     if not EllesmereUI._prebuilding then
         local rightRgn = decRow._rightRegion
         if rightRgn._control then rightRgn._control:Hide() end
@@ -1211,19 +1245,8 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         -- Highlight swatch (per-unit), nearest the dropdown.
         local hlSwatch, updHl = EllesmereUI.BuildColorSwatch(
             rightRgn, lvl,
-            function()
-                local c = UNIT_DB_MAP.player().highlightColor or { r = 1, g = 1, b = 1 }
-                return c.r, c.g, c.b, UNIT_DB_MAP.player().highlightAlpha or 1
-            end,
-            function(r, g, b, a)
-                -- Shared across all 3 main frames (see Highlight enable above).
-                for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    local d = UNIT_DB_MAP[key]()
-                    d.highlightColor = { r=r, g=g, b=b }
-                    d.highlightAlpha = a
-                end
-                ReloadAndUpdate()
-            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+            highlightColorGet,
+            highlightColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
         hlSwatch:SetPoint("RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = hlSwatch
         hlSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hlSwatch, "Highlight") end)
@@ -1234,14 +1257,8 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
             -- Has Aggro swatch (global), left of Highlight.
             hasSwatch, updHas = EllesmereUI.BuildColorSwatch(
                 rightRgn, lvl,
-                function()
-                    local c = db.profile.playerThreatHasAggroColor or { r = 1, g = 0.5, b = 0 }
-                    return c.r, c.g, c.b, 1
-                end,
-                function(r, g, b)
-                    db.profile.playerThreatHasAggroColor = { r=r, g=g, b=b }
-                    if ns.UpdatePlayerThreatBorder then ns.UpdatePlayerThreatBorder() end
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                playerThreatHasAggroColorGet,
+                playerThreatHasAggroColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             hasSwatch:SetPoint("RIGHT", rightRgn._lastInline, "LEFT", -8, 0)
             rightRgn._lastInline = hasSwatch
             hasSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hasSwatch, "Has Aggro") end)
@@ -1250,14 +1267,8 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
             -- Close to Aggro swatch (global), left of Has Aggro.
             nearSwatch, updNear = EllesmereUI.BuildColorSwatch(
                 rightRgn, lvl,
-                function()
-                    local c = db.profile.playerThreatNearAggroColor or { r = 0.81, g = 0.72, b = 0.19 }
-                    return c.r, c.g, c.b, 1
-                end,
-                function(r, g, b)
-                    db.profile.playerThreatNearAggroColor = { r=r, g=g, b=b }
-                    if ns.UpdatePlayerThreatBorder then ns.UpdatePlayerThreatBorder() end
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                playerThreatNearAggroColorGet,
+                playerThreatNearAggroColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             nearSwatch:SetPoint("RIGHT", rightRgn._lastInline, "LEFT", -8, 0)
             rightRgn._lastInline = nearSwatch
             nearSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(nearSwatch, "Close to Aggro") end)
@@ -2411,20 +2422,23 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
         })
     end
     -- Inline color swatch for BTB background on Enable Text Bar
+    local btbBgColorGet = function()
+        local c = SGet("btbBgColor")
+        c = c or { r=0.2, g=0.2, b=0.2 }
+        local a = SGet("btbBgOpacity")
+        return c.r, c.g, c.b, a or 1.0
+    end
+    local btbBgColorSet = function(r, g, b, a)
+        UNIT_DB_MAP[optState.selectedUnit]().btbBgColor = { r=r, g=g, b=b }
+        UNIT_DB_MAP[optState.selectedUnit]().btbBgOpacity = a
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(sharedBtbToggleRow._leftRegion, btbBgColorGet, btbBgColorSet, true)
     if not EllesmereUI._prebuilding then
         local btbRgn = sharedBtbToggleRow._leftRegion
         local sw = EllesmereUI.BuildColorSwatch(btbRgn, btbRgn:GetFrameLevel() + 5,
-            function()
-                local c = SGet("btbBgColor")
-                c = c or { r=0.2, g=0.2, b=0.2 }
-                local a = SGet("btbBgOpacity")
-                return c.r, c.g, c.b, a or 1.0
-            end,
-            function(r, g, b, a)
-                UNIT_DB_MAP[optState.selectedUnit]().btbBgColor = { r=r, g=g, b=b }
-                UNIT_DB_MAP[optState.selectedUnit]().btbBgOpacity = a
-                ReloadAndUpdate(); UpdatePreview()
-            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+            btbBgColorGet,
+            btbBgColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
         sw:SetPoint("RIGHT", btbRgn._lastInline or btbRgn._control, "LEFT", -12, 0)
         btbRgn._lastInline = sw
         -- Disabled state for swatch when text bar is off
@@ -3254,17 +3268,20 @@ function ns.UFO_BuildExtrasSection(parent, y, ctx)
         -- the Heal Absorb Style row above: eye, cog, swatch at -8 gaps,
         -- with the swatch dimmed + click-blocked (never hidden, so the
         -- inline chain keeps its spacing) when the color doesn't apply.
+        local combatIndicatorCustomColorGet = function()
+            local cc = SGetSupported("combatIndicatorCustomColor")
+            cc = cc or { r=1, g=1, b=1 }
+            return cc.r, cc.g, cc.b, 1
+        end
+        local combatIndicatorCustomColorSet = function(r, g, b)
+            UNIT_DB_MAP[optState.selectedUnit]().combatIndicatorCustomColor = { r=r, g=g, b=b }
+            ReloadAndUpdate(); UpdatePreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(ciRgn, combatIndicatorCustomColorGet, combatIndicatorCustomColorSet)
         if not EllesmereUI._prebuilding then
             local combatSwatch = EllesmereUI.BuildColorSwatch(ciRgn, ciRgn:GetFrameLevel() + 5,
-                function()
-                    local cc = SGetSupported("combatIndicatorCustomColor")
-                    cc = cc or { r=1, g=1, b=1 }
-                    return cc.r, cc.g, cc.b, 1
-                end,
-                function(r, g, b)
-                    UNIT_DB_MAP[optState.selectedUnit]().combatIndicatorCustomColor = { r=r, g=g, b=b }
-                    ReloadAndUpdate(); UpdatePreview()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                combatIndicatorCustomColorGet,
+                combatIndicatorCustomColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             combatSwatch:SetPoint("RIGHT", ciRgn._lastInline or ciRgn._control, "LEFT", -8, 0)
             ciRgn._lastInline = combatSwatch
             local combatSwatchBlock = CreateFrame("Frame", nil, combatSwatch)

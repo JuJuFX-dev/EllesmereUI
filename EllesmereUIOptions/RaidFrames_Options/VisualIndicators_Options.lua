@@ -662,19 +662,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             },
         })
     end
+    local statusTextColorGet = function()
+        local c = SGet("statusTextColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 1, 1, 1
+    end
+    local statusTextColorSet = function(r, g, b)
+        SWrite("statusTextColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(stRow._rightRegion, statusTextColorGet, statusTextColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = stRow._rightRegion
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, stRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("statusTextColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 1, 1, 1
-            end,
-            function(r, g, b)
-                SWrite("statusTextColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            statusTextColorGet,
+            statusTextColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
@@ -811,19 +814,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             },
         })
     end
+    local combatIndicatorCustomColorGet = function()
+        local c = SGet("combatIndicatorCustomColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 0.2, 0.2, 1
+    end
+    local combatIndicatorCustomColorSet = function(r, g, b)
+        SWrite("combatIndicatorCustomColor", { r=r, g=g, b=b })
+        if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
+    end
+    EllesmereUI.PrebuildSwatchCapture(ciRow._rightRegion, combatIndicatorCustomColorGet, combatIndicatorCustomColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = ciRow._rightRegion
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, ciRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("combatIndicatorCustomColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 0.2, 0.2, 1
-            end,
-            function(r, g, b)
-                SWrite("combatIndicatorCustomColor", { r=r, g=g, b=b })
-                if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            combatIndicatorCustomColorGet,
+            combatIndicatorCustomColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
@@ -838,19 +844,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             { type="slider", text="Number Size", min=6, max=30, step=1,
               getValue=function() return SVal("groupNumberSize", 10) end,
               setValue=function(v) SSet("groupNumberSize", v) end });  y = y - h
+        local groupNumberColorGet = function()
+            local c = SGet("groupNumberColor")
+            if c then return c.r, c.g, c.b, c.a or 0.75 end
+            return 1, 1, 1, 0.75
+        end
+        local groupNumberColorSet = function(r, g, b, a)
+            SWrite("groupNumberColor", { r=r, g=g, b=b, a=a })
+            ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(gnRow._rightRegion, groupNumberColorGet, groupNumberColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = gnRow._rightRegion
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, gnRow:GetFrameLevel() + 3,
-                function()
-                    local c = SGet("groupNumberColor")
-                    if c then return c.r, c.g, c.b, c.a or 0.75 end
-                    return 1, 1, 1, 0.75
-                end,
-                function(r, g, b, a)
-                    SWrite("groupNumberColor", { r=r, g=g, b=b, a=a })
-                    ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                groupNumberColorGet,
+                groupNumberColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
@@ -1183,19 +1192,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         { type="slider", text="Text Size", min=6, max=30, step=1,
           getValue=function() return SVal("topNameBarTextSize", 11) end,
           setValue=function(v) SSet("topNameBarTextSize", v) end });  y = y - h
+    local topNameBarBgColorGet = function()
+        local c = SGet("topNameBarBgColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 17/255, 17/255, 17/255, 1
+    end
+    local topNameBarBgColorSet = function(r, g, b)
+        SWrite("topNameBarBgColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(tnbRow2._leftRegion, topNameBarBgColorGet, topNameBarBgColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = tnbRow2._leftRegion
         local bgSwatch = EllesmereUI.BuildColorSwatch(
             rgn, tnbRow2:GetFrameLevel() + 3,
-            function()
-                local c = SGet("topNameBarBgColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 17/255, 17/255, 17/255, 1
-            end,
-            function(r, g, b)
-                SWrite("topNameBarBgColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            topNameBarBgColorGet,
+            topNameBarBgColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSwatch
     end
@@ -1410,19 +1422,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 },
             })
         end
+        local healthColorGet = function()
+            local c = FBSet().healthColor
+            if c then return c.r, c.g, c.b, 1 end
+            return 23/255, 172/255, 49/255, 1
+        end
+        local healthColorSet = function(r, g, b)
+            FBSet().healthColor = { r=r, g=g, b=b }
+            ns.FB_Apply()
+        end
+        EllesmereUI.PrebuildSwatchCapture(row._rightRegion, healthColorGet, healthColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = row._rightRegion
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, row:GetFrameLevel() + 3,
-                function()
-                    local c = FBSet().healthColor
-                    if c then return c.r, c.g, c.b, 1 end
-                    return 23/255, 172/255, 49/255, 1
-                end,
-                function(r, g, b)
-                    FBSet().healthColor = { r=r, g=g, b=b }
-                    ns.FB_Apply()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                healthColorGet,
+                healthColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
             rgn._lastInline = swatch
             -- Dimming alone leaves the swatch clickable; this blocks it.

@@ -658,20 +658,23 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return Cfg("hdrBgAlpha") or 1 end,
               setValue = function(v) Set("hdrBgAlpha", v); ApplyHdr() end })
         -- Inline color swatch on Opacity
+        local hdrBgColorGet = function()
+            local c = Cfg("hdrBgColor")
+            if c then return c.r or 0x1B/255, c.g or 0x1B/255, c.b or 0x1B/255 end
+            return 0x1B/255, 0x1B/255, 0x1B/255
+        end
+        local hdrBgColorSet = function(r, g, b)
+            Set("hdrBgColor", { r = r, g = g, b = b })
+            ApplyHdr()
+        end
+        EllesmereUI.PrebuildSwatchCapture(hdrRow1._rightRegion, hdrBgColorGet, hdrBgColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = hdrRow1._rightRegion
             local ctrl = rgn._control
             local hdrSwatch, hdrSwatchRefresh = EllesmereUI.BuildColorSwatch(
                 rgn, hdrRow1:GetFrameLevel() + 3,
-                function()
-                    local c = Cfg("hdrBgColor")
-                    if c then return c.r or 0x1B/255, c.g or 0x1B/255, c.b or 0x1B/255 end
-                    return 0x1B/255, 0x1B/255, 0x1B/255
-                end,
-                function(r, g, b)
-                    Set("hdrBgColor", { r = r, g = g, b = b })
-                    ApplyHdr()
-                end,
+                hdrBgColorGet,
+                hdrBgColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(hdrSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(function() hdrSwatchRefresh() end)
@@ -706,18 +709,20 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             }))
         end
+        local hdrBottomBorderColorGet = function()
+            local c = Cfg("hdrBottomBorderColor") or {}
+            return c.r or 0, c.g or 0, c.b or 0, c.a or 1
+        end
+        local hdrBottomBorderColorSet = function(r, g, b, a)
+            Set("hdrBottomBorderColor", { r=r, g=g, b=b, a=a or 1 })
+            ApplyHdr()
+        end
+        EllesmereUI.PrebuildSwatchCapture(hdrBorderRow._leftRegion, hdrBottomBorderColorGet, hdrBottomBorderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn, ctrl = hdrBorderRow._leftRegion, hdrBorderRow._leftRegion._control
             local swatch, refreshSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, hdrBorderRow:GetFrameLevel() + 3,
-                function()
-                    local c = Cfg("hdrBottomBorderColor") or {}
-                    return c.r or 0, c.g or 0, c.b or 0, c.a or 1
-                end,
-                function(r, g, b, a)
-                    Set("hdrBottomBorderColor", { r=r, g=g, b=b, a=a or 1 })
-                    ApplyHdr()
-                end,
+                hdrBottomBorderColorGet, hdrBottomBorderColorSet,
                 true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(refreshSwatch)
@@ -1098,18 +1103,21 @@ initFrame:SetScript("OnEvent", function(self)
             -- sliders are harmless no-ops for solid).
         end
         -- Inline color swatch on Border Size (right region)
+        local borderColorGet = function()
+            return Cfg("borderR") or 0, Cfg("borderG") or 0, Cfg("borderB") or 0, Cfg("borderA") or 1
+        end
+        local borderColorSet = function(r, g, b, a)
+            ns.DMO_PickRowBorderColor(DB(), r, g, b, a)
+            ApplyBrd()
+        end
+        EllesmereUI.PrebuildSwatchCapture(bsRow._rightRegion, borderColorGet, borderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = bsRow._rightRegion
             local ctrl = rgn._control
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, bsRow:GetFrameLevel() + 3,
-                function()
-                    return Cfg("borderR") or 0, Cfg("borderG") or 0, Cfg("borderB") or 0, Cfg("borderA") or 1
-                end,
-                function(r, g, b, a)
-                    ns.DMO_PickRowBorderColor(DB(), r, g, b, a)
-                    ApplyBrd()
-                end,
+                borderColorGet,
+                borderColorSet,
                 true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(function() updateSwatch() end)
@@ -1214,18 +1222,21 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
         -- Inline color swatch on Border Size (right region)
+        local iconBorderColorGet = function()
+            return Cfg("iconBorderR") or 0, Cfg("iconBorderG") or 0, Cfg("iconBorderB") or 0, Cfg("iconBorderA") or 1
+        end
+        local iconBorderColorSet = function(r, g, b, a)
+            Set("iconBorderR", r); Set("iconBorderG", g); Set("iconBorderB", b); Set("iconBorderA", a)
+            ApplyIconBrd()
+        end
+        EllesmereUI.PrebuildSwatchCapture(ibsRow._rightRegion, iconBorderColorGet, iconBorderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = ibsRow._rightRegion
             local ctrl = rgn._control
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, ibsRow:GetFrameLevel() + 3,
-                function()
-                    return Cfg("iconBorderR") or 0, Cfg("iconBorderG") or 0, Cfg("iconBorderB") or 0, Cfg("iconBorderA") or 1
-                end,
-                function(r, g, b, a)
-                    Set("iconBorderR", r); Set("iconBorderG", g); Set("iconBorderB", b); Set("iconBorderA", a)
-                    ApplyIconBrd()
-                end,
+                iconBorderColorGet,
+                iconBorderColorSet,
                 true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(function() updateSwatch() end)
@@ -1995,17 +2006,20 @@ initFrame:SetScript("OnEvent", function(self)
         );  y = y - h
         -- Background color swatch on the opacity slider; none in the search
         -- pre-build (it indexes nothing, and the row is a stand-in there)
+        local bgColorGet = function()
+            return (SHDB().bgR or 0), (SHDB().bgG or 0), (SHDB().bgB or 0)
+        end
+        local bgColorSet = function(r, g, b)
+            SHDB().bgR = r; SHDB().bgG = g; SHDB().bgB = b; RefreshSH()
+        end
+        EllesmereUI.PrebuildSwatchCapture(bgRow._leftRegion, bgColorGet, bgColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = bgRow._leftRegion
             local ctrl = rgn._control
             local swatch, swatchRefresh = EllesmereUI.BuildColorSwatch(
                 rgn, bgRow:GetFrameLevel() + 3,
-                function()
-                    return (SHDB().bgR or 0), (SHDB().bgG or 0), (SHDB().bgB or 0)
-                end,
-                function(r, g, b)
-                    SHDB().bgR = r; SHDB().bgG = g; SHDB().bgB = b; RefreshSH()
-                end,
+                bgColorGet,
+                bgColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
             -- Blizzard Style paints the stock window art (color unused); the

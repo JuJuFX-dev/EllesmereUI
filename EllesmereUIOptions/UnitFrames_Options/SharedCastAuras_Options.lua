@@ -330,19 +330,25 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         }
     end
     -- Inline cast color swatch(es) on Show Cast Bar
-    if not EllesmereUI._prebuilding then
+    do
         local leftRgn = sharedCastRow1._leftRegion
         local function AddCastColorSwatch(tooltip, colorKey, fallback, disabledFn)
+            local function castColorGet()
+                local c = SGetSupported(colorKey)
+                c = c or fallback
+                return c.r, c.g, c.b, 1
+            end
+            local function castColorSet(r, g, b)
+                SSetSupported(colorKey, { r = r, g = g, b = b })
+                ReloadAndUpdate(); UpdatePreview()
+            end
+            -- Compare Profiles' row pass takes only the setting (no swatch).
+            if EllesmereUI._prebuilding then
+                EllesmereUI.PrebuildSwatchCapture(leftRgn, castColorGet, castColorSet)
+                return
+            end
             local sw, updateSw = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
-                function()
-                    local c = SGetSupported(colorKey)
-                    c = c or fallback
-                    return c.r, c.g, c.b, 1
-                end,
-                function(r, g, b)
-                    SSetSupported(colorKey, { r = r, g = g, b = b })
-                    ReloadAndUpdate(); UpdatePreview()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                castColorGet, castColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(sw, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             sw:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, tooltip) end)
             sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -374,7 +380,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         else
             local fillSw, fillUpdate = AddCastColorSwatch("Fill Color", "castbarFillColor", { r = 1, g = 0.7, b = 0 })
             -- The player's Gradient is on: the fill color dims, and a click on it turns it off.
-            if castGradient then
+            if castGradient and fillSw then
                 local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient, true)
                 local function applyFillAlpha()
                     if fillUpdate then fillUpdate() end
@@ -687,17 +693,18 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     -- Inline swatch on Bar Background; defaults to the cast bar's hardcoded black.
+    local bgSwGet = function()
+        local c = UNIT_DB_MAP[optState.selectedUnit]().castBgColor
+        if c then return c.r, c.g, c.b end
+        return 0, 0, 0
+    end
+    local bgSwSet = function(r, g, b)
+        UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castRow2._rightRegion, bgSwGet, bgSwSet)
     if not EllesmereUI._prebuilding then
         local rgn = castRow2._rightRegion
-        local bgSwGet = function()
-            local c = UNIT_DB_MAP[optState.selectedUnit]().castBgColor
-            if c then return c.r, c.g, c.b end
-            return 0, 0, 0
-        end
-        local bgSwSet = function(r, g, b)
-            UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
-            ReloadAndUpdate(); UpdatePreview()
-        end
         local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSw
@@ -821,18 +828,21 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     -- Inline color swatch on Spell Name Size
+    local castSpellNameColorGet = function()
+        local c = SGetSupported("castSpellNameColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
+    end
+    local castSpellNameColorSet = function(r, g, b)
+        UNIT_DB_MAP[optState.selectedUnit]().castSpellNameColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castTextRow._leftRegion, castSpellNameColorGet, castSpellNameColorSet)
     if not EllesmereUI._prebuilding then
         local snRgn = castTextRow._leftRegion
         local snSw = EllesmereUI.BuildColorSwatch(snRgn, snRgn:GetFrameLevel() + 5,
-            function()
-                local c = SGetSupported("castSpellNameColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
-            end,
-            function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castSpellNameColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            castSpellNameColorGet,
+            castSpellNameColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         snSw:SetPoint("RIGHT", snRgn._lastInline or snRgn._control, "LEFT", -8, 0)
         snRgn._lastInline = snSw
     end
@@ -862,18 +872,21 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     -- Inline color swatch on Duration Size
+    local castDurationColorGet = function()
+        local c = SGetSupported("castDurationColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
+    end
+    local castDurationColorSet = function(r, g, b)
+        UNIT_DB_MAP[optState.selectedUnit]().castDurationColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castTextRow._rightRegion, castDurationColorGet, castDurationColorSet)
     if not EllesmereUI._prebuilding then
         local dtRgn = castTextRow._rightRegion
         local dtSw = EllesmereUI.BuildColorSwatch(dtRgn, dtRgn:GetFrameLevel() + 5,
-            function()
-                local c = SGetSupported("castDurationColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
-            end,
-            function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castDurationColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            castDurationColorGet,
+            castDurationColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         dtSw:SetPoint("RIGHT", dtRgn._lastInline or dtRgn._control, "LEFT", -8, 0)
         dtRgn._lastInline = dtSw
     end
@@ -1021,18 +1034,21 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     -- Inline color swatch on Spell Target Size
+    local castSpellTargetColorGet = function()
+        local c = SGetSupported("castSpellTargetColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
+    end
+    local castSpellTargetColorSet = function(r, g, b)
+        UNIT_DB_MAP[optState.selectedUnit]().castSpellTargetColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castTargetRow._leftRegion, castSpellTargetColorGet, castSpellTargetColorSet)
     if not EllesmereUI._prebuilding then
         local trgRgn = castTargetRow._leftRegion
         local trgSw = EllesmereUI.BuildColorSwatch(trgRgn, trgRgn:GetFrameLevel() + 5,
-            function()
-                local c = SGetSupported("castSpellTargetColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
-            end,
-            function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castSpellTargetColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            castSpellTargetColorGet,
+            castSpellTargetColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         trgSw:SetPoint("RIGHT", trgRgn._lastInline or trgRgn._control, "LEFT", -8, 0)
         trgRgn._lastInline = trgSw
     end
@@ -1753,15 +1769,18 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             })
         end
 
+        local auraBorderColorGet = function() return SVal("auraBorderR", 0), SVal("auraBorderG", 0), SVal("auraBorderB", 0), SVal("auraBorderA", 1) end
+        local auraBorderColorSet = function(r, g, b, a)
+            local s = SDB(); s.auraBorderR = r; s.auraBorderG = g; s.auraBorderB = b; s.auraBorderA = a
+            ReloadAndUpdate(); UpdatePreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(auraBorderRow._rightRegion, auraBorderColorGet, auraBorderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = auraBorderRow._rightRegion
             local swatch, refreshSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, auraBorderRow:GetFrameLevel() + 3,
-                function() return SVal("auraBorderR", 0), SVal("auraBorderG", 0), SVal("auraBorderB", 0), SVal("auraBorderA", 1) end,
-                function(r, g, b, a)
-                    local s = SDB(); s.auraBorderR = r; s.auraBorderG = g; s.auraBorderB = b; s.auraBorderA = a
-                    ReloadAndUpdate(); UpdatePreview()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                auraBorderColorGet,
+                auraBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             EllesmereUI.RegisterWidgetRefresh(refreshSwatch)

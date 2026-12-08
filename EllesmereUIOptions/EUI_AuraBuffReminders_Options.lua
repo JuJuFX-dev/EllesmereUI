@@ -2001,18 +2001,21 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
+            local textColorGet = function()
+                local d = DDB()
+                local tc = d and d.textColor or {r=1, g=1, b=1}
+                return tc.r, tc.g, tc.b, 1
+            end
+            local textColorSet = function(r, g, b)
+                local d = DDB(); if not d then return end
+                d.textColor = {r=r, g=g, b=b}
+                RefreshAll(); UpdatePreviewHeader()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, textColorGet, textColorSet)
             if not EllesmereUI._prebuilding then
                 local swatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel()+5,
-                    function()
-                        local d = DDB()
-                        local tc = d and d.textColor or {r=1, g=1, b=1}
-                        return tc.r, tc.g, tc.b, 1
-                    end,
-                    function(r, g, b)
-                        local d = DDB(); if not d then return end
-                        d.textColor = {r=r, g=g, b=b}
-                        RefreshAll(); UpdatePreviewHeader()
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    textColorGet,
+                    textColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
 
@@ -2976,25 +2979,28 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
+            local rcManaWarnColorGet = function()
+                local c = CDB()
+                local col = c and c.rcManaWarnColor
+                if col then return col.r, col.g, col.b, 1 end
+                local mc = EllesmereUI.GetPowerColor("MANA")
+                if mc then
+                    return math.min(mc.r * 1.5, 1), math.min(mc.g * 1.5, 1), math.min(mc.b * 1.5, 1), 1
+                end
+                return 0, 0.825, 1, 1
+            end
+            local rcManaWarnColorSet = function(r, g, b)
+                local c = CDB(); if not c then return end
+                c.rcManaWarnColor = { r = r, g = g, b = b }
+                if _G._EABR_RCWarnApply then _G._EABR_RCWarnApply() end
+            end
+            EllesmereUI.PrebuildSwatchCapture(leftRgn, rcManaWarnColorGet, rcManaWarnColorSet)
             if not EllesmereUI._prebuilding then
                 -- Color swatch (left of the cog). Default shows the brightened
                 -- mana color the warning uses when no custom is set.
                 local swatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local c = CDB()
-                        local col = c and c.rcManaWarnColor
-                        if col then return col.r, col.g, col.b, 1 end
-                        local mc = EllesmereUI.GetPowerColor("MANA")
-                        if mc then
-                            return math.min(mc.r * 1.5, 1), math.min(mc.g * 1.5, 1), math.min(mc.b * 1.5, 1), 1
-                        end
-                        return 0, 0.825, 1, 1
-                    end,
-                    function(r, g, b)
-                        local c = CDB(); if not c then return end
-                        c.rcManaWarnColor = { r = r, g = g, b = b }
-                        if _G._EABR_RCWarnApply then _G._EABR_RCWarnApply() end
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    rcManaWarnColorGet,
+                    rcManaWarnColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
                 leftRgn._lastInline = swatch
 

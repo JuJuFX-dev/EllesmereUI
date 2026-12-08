@@ -257,18 +257,21 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                 end)
             end
         end
+        local swatchColorGet = function()
+            local c = cfg(); local col = c and c[k.color]
+            if col then return col.r or k.r, col.g or k.g, col.b or k.b, 1 end
+            return k.r, k.g, k.b, 1
+        end
+        local swatchColorSet = function(r, g, b)
+            local c = cfg(); if not c then return end
+            c[k.color] = { r = r, g = g, b = b }; RefreshHealth()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rgn, swatchColorGet, swatchColorSet)
         if not EllesmereUI._prebuilding then
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, absorbRow:GetFrameLevel() + 3,
-                function()
-                    local c = cfg(); local col = c and c[k.color]
-                    if col then return col.r or k.r, col.g or k.g, col.b or k.b, 1 end
-                    return k.r, k.g, k.b, 1
-                end,
-                function(r, g, b)
-                    local c = cfg(); if not c then return end
-                    c[k.color] = { r = r, g = g, b = b }; RefreshHealth()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                swatchColorGet,
+                swatchColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             EllesmereUI.RegisterWidgetRefresh(function() updateSwatch() end)
