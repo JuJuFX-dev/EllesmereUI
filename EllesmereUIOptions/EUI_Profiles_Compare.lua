@@ -2694,6 +2694,12 @@ do
         pill:SetScript("OnLeave", function() HideCard() end)
         m._pill = pill
         marks[slot] = m
+        -- A pooled slot (a rebuild of the header, e.g. after Hold to Peek)
+        -- would bury the mark as foreign: it rides on the slot instead.
+        local Pool = EllesmereUI._Pool
+        if Pool and Pool.Gen and Pool.Gen(slot) then
+            Pool.Attach(slot, m, nil, function(h) h:Hide(); h._diffs = nil end)
+        end
         return m
     end
     function Spells.ClearMarks()
@@ -2715,6 +2721,8 @@ do
                     local m = Mark(slot)
                     m._diffs, m._title = e.diffs, e.name
                     m._pill:SetCount(tostring(#e.diffs))
+                    m:SetFrameLevel(slot:GetFrameLevel() + 12)
+                    m._pill:SetFrameLevel(m:GetFrameLevel() + 2)
                     m:Show()
                 end
             end
