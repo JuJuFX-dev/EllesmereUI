@@ -730,6 +730,21 @@ RequestGoldWalk = function()
 end
 SetRequestGoldWalk(RequestGoldWalk)
 
+--- Compare Profiles (taking a value from another profile): the gold border's
+--- rule for ONE setting of a slot. acc: one accessor ({ getValue }), its getter
+--- traced on its own. Returns the "Overridden by: ..." tip when a spec or
+--- conditional override (active or not) holds a key it reads, else nil.
+function EllesmereUI.SpecOverrides_AccessorHeldTip(acc)
+    if type(acc) ~= "table" or not acc.getValue then return nil end
+    local sink = SlotReads(acc)
+    for fkey in pairs(sink) do
+        if EntryOwning(fkey) or Cond.EntryOwning(fkey) then
+            return SlotTipFor(sink) or ("|cffc7a65a" .. L("Overridden by:") .. "|r ?")
+        end
+    end
+    return nil
+end
+
 I.CurrentContext, I.DiffProfiles = CurrentContext, DiffProfiles
 I.IsExcludedContext, I.RequestGoldWalk = IsExcludedContext, RequestGoldWalk
 I.SnapshotProfiles, I.UpdateEditLocks = SnapshotProfiles, UpdateEditLocks
