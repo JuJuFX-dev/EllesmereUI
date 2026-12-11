@@ -481,24 +481,45 @@ end
 -- Threshold & Hash Lines editor) as elements of rgn's row, known by their
 -- specs and talent variant; an entry only one profile has, or with other
 -- settings, counts once. Set outside the hidden build's skip of the editor.
+-- An import (put) replaces or adds the entry of that key, nil removes it.
+local function ThresholdKeys(bd)
+    local keys, seen = {}, {}
+    for n, ent in ipairs(type(bd) == "table" and type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}) do
+        local ids = {}
+        for i, sid in ipairs(ent.specIDs or {}) do ids[i] = tostring(sid) end
+        table.sort(ids)
+        local key = table.concat(ids, ",") .. "|" .. tostring(ent.talentSpellID)
+        seen[key] = (seen[key] or 0) + 1
+        if seen[key] > 1 then key = key .. "#" .. seen[key] end
+        keys[n] = key
+    end
+    return keys
+end
+
 function ns.ERB_ThresholdCompare(rgn, getBarData, field)
     if not EllesmereUI.CompareItems then return end
     EllesmereUI.CompareItems(rgn, "Threshold & Hash Lines", function()
         local bd = getBarData()
-        local out, seen = {}, {}
-        for _, ent in ipairs(type(bd) == "table" and type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}) do
-            local ids = {}
-            for i, sid in ipairs(ent.specIDs or {}) do ids[i] = tostring(sid) end
-            table.sort(ids)
-            local key = table.concat(ids, ",") .. "|" .. tostring(ent.talentSpellID)
-            seen[key] = (seen[key] or 0) + 1
-            if seen[key] > 1 then key = key .. "#" .. seen[key] end
+        local out, keys = {}, ThresholdKeys(bd)
+        for n, ent in ipairs(type(bd) == "table" and type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}) do
+            local key = keys[n]
             local text = ns.EntryLabel and ns.EntryLabel(ent) or key
             if ent.talentName then text = text .. " (" .. ent.talentName .. ")" end
             local v = ent[field or "thresholdPct"]
             out[#out + 1] = { key = key, text = text, value = ent, chip = v ~= nil and tostring(v) or nil }
         end
         return out
+    end, function(key, ent)
+        local bd = getBarData()
+        if type(bd) ~= "table" then return end
+        bd.thresholdSpecs = type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}
+        local specs, at = bd.thresholdSpecs, nil
+        for n, k in ipairs(ThresholdKeys(bd)) do
+            if k == key then at = n; break end
+        end
+        if ent then specs[at or (#specs + 1)] = ent
+        elseif at then table.remove(specs, at) end
+        EllesmereUI.RunModuleRefresh("EllesmereUIResourceBars")
     end)
 end
 

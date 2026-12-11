@@ -1387,11 +1387,23 @@ initFrame:SetScript("OnEvent", function(self)
                     local fo, out = FDB(), {}
                     for _, g in ipairs(fo and fo.customGroups or {}) do
                         if type(g) == "table" and g.name ~= nil then
-                            out[#out + 1] = { key = g.name, value = g.ids or {},
+                            out[#out + 1] = { key = g.name, value = g.ids or {}, copy = g,
                                 text = EllesmereUI.Lf("SPELL GROUP: %1$s", g.name), chip = tostring(#(g.ids or {})) }
                         end
                     end
                     return out
+                end, function(name, g)
+                    -- an import replaces or adds the group of that name (nil: removes it)
+                    local fo = FDB()
+                    if not fo then return end
+                    fo.customGroups = fo.customGroups or {}
+                    local list, at = fo.customGroups, nil
+                    for n, x in ipairs(list) do
+                        if type(x) == "table" and x.name == name then at = n; break end
+                    end
+                    if g then list[at or (#list + 1)] = g
+                    elseif at then table.remove(list, at) end
+                    RefreshAll()
                 end)
             end
             y = y - h

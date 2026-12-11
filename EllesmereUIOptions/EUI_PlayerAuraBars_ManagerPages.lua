@@ -815,7 +815,7 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
                     if not boxed[id] then out[#out + 1] = { key = id, text = SpellEntry(id).label, value = true } end
                 end
                 return out
-            end)
+            end, true)   -- an import ticks the id in the dropdown below
         end
         local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
@@ -2114,9 +2114,16 @@ local function BuildFxEffects(frame, sy, cfg, apply)
                 local c, out = resolve(), {}
                 local l = c and c.fxList or {}
                 for i = n + 1, #l do
-                    out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = true }
+                    out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = l[i] }
                 end
                 return out
+            end, function(i, e)
+                -- an import appends the other profile's entry; undo removes it
+                local c = resolve()
+                if not c then return end
+                c.fxList = c.fxList or {}
+                if e then c.fxList[#c.fxList + 1] = e
+                elseif c.fxList[i] then table.remove(c.fxList, i) end
             end)
         end
         addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)

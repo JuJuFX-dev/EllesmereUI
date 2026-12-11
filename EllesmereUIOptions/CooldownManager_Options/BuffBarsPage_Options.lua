@@ -5205,6 +5205,20 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     end
                 end
                 return out
+            end, function(v, e)
+                -- an import replaces the stop of that stack count (nil: removes it)
+                local bd = SelectedTBB()
+                if not bd then return end
+                local list = type(bd.stackThresholds) == "table" and bd.stackThresholds or {}
+                bd.stackThresholds = list
+                for i = #list, 1, -1 do
+                    if tonumber(list[i].value) == v then table.remove(list, i) end
+                end
+                if e and #list < STACK_THRESH_MAX then
+                    list[#list + 1] = e
+                    SortStackThresholds(list)
+                end
+                RefreshTBB()
             end)
 
             local threshSwatch, updateThreshSwatch = EllesmereUI.BuildColorSwatch(

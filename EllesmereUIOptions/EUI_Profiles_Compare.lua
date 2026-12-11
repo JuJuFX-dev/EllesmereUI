@@ -1818,7 +1818,7 @@ do
         if j and j.base == cfg then return j.cfg end
         j = { base = cfg, cfg = { type = "multi", text = cfg and cfg.text or items.text,
             accessors = cfg and (cfg.accessors or { cfg }) or {}, cmpItems = items.fn,
-            cmpItemsText = items.text } }
+            cmpItemsText = items.text, cmpItemsSrc = items } }
         withItems[items] = j
         return j.cfg
     end
@@ -1832,7 +1832,7 @@ do
         if j and j.base == cfg and j.fn == shown and j.both == both then return j.cfg end
         j = { base = cfg, fn = shown, both = both, cfg = { type = "multi", text = cfg.text,
             accessors = cfg.accessors or { cfg }, cmpItems = cfg.cmpItems, cmpShown = shown,
-            cmpItemsText = cfg.cmpItemsText, cmpBoth = both } }
+            cmpItemsText = cfg.cmpItemsText, cmpItemsSrc = cfg.cmpItemsSrc, cmpBoth = both } }
         gated[region] = j
         return j.cfg
     end
@@ -1882,13 +1882,16 @@ do
             if now ~= nil and (was == nil or was ~= now) then Gate(kid, fn, both) end
         end
     end
-    -- EllesmereUI.CompareItems(rgn, label, fn): elements a profile may have or
-    -- lack (a class card, a threshold entry), read under A and under B. fn()
-    -- -> { { key, text, value, chip }, ... }; an element only one profile has,
-    -- or whose value differs, counts one row of its own on rgn's row.
-    function EllesmereUI.CompareItems(rgn, label, fn)
+    -- EllesmereUI.CompareItems(rgn, label, fn, put): elements a profile may
+    -- have or lack (a class card, a threshold entry), read under A and under
+    -- B. fn() -> { { key, text, value, chip, copy }, ... }; an element only one
+    -- profile has, or whose value differs, counts one row of its own on rgn's
+    -- row. put (optional): put(key, data) writes B's element into A (data:
+    -- a copy of its copy, else its value; nil removes it, for undo); true: the
+    -- checklist dropdown built on rgn ticks its box.
+    function EllesmereUI.CompareItems(rgn, label, fn, put)
         if type(rgn) ~= "table" or type(fn) ~= "function" then return end
-        rawset(rgn, "_cmpItems", { text = label, fn = fn })
+        rawset(rgn, "_cmpItems", { text = label, fn = fn, put = put })
         if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
     end
 end
@@ -2036,7 +2039,8 @@ local function RowDiffs(cfg, aRow, bRow)
             local ar, ag, ab = Hex(ea)
             local br, bg, bb = Hex(eb)
             diffs = diffs or {}
-            diffs[#diffs + 1] = { part = L(e.text or tostring(k)), item = true,
+            diffs[#diffs + 1] = { part = L(e.text or tostring(k)), item = true, key = k,
+                bData = eb and (eb.copy ~= nil and eb.copy or eb.value) or nil,
                 a = ea and (ea.chip or L("On")) or "-", b = eb and (eb.chip or L("On")) or "-",
                 aR = ar, aG = ag, aB = ab, bR = br, bG = bg, bB = bb,
                 bGone = (eb == nil) or nil }
@@ -3141,9 +3145,16 @@ do
     end
 
     -- Why one difference cannot be taken, or nil.
-    local function Reason(d, acc, aRow, held)
-        if acc and acc.cmpOrder then return L("Order cannot be imported yet") end
-        if d.item or not acc or (acc.cmpList and not acc.setValue) then return L("This list cannot be imported yet") end
+    -- put: the slot's element writer (EllesmereUI.CompareItems), or nil.
+    local function Reason(d, acc, aRow, held, put)
+        if d.item then
+            if d.bData == nil then return Lf("Only in '%1$s'", S.aName or "?") end
+            if type(put) ~= "function" then return L("This list cannot be imported yet") end
+            return nil
+        end
+        if not acc then return L("Cannot be imported") end
+        if acc.cmpOrder and not acc.setValue then return L("Order cannot be imported yet") end
+        if acc.cmpList and not acc.setValue then return L("This list cannot be imported yet") end
         if not acc.setValue then return L("Cannot be imported") end
         if held then return held end
         if d.bGone then return Lf("Only in '%1$s'", S.aName or "?") end
@@ -3176,12 +3187,29 @@ do
                         aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB }
                     local held = (not d.item) and HeldBy(regions[i], acc) or nil
                     it.held = held
-                    it.reason = root or Reason(d, acc, aRow, held)
-                    if not it.reason then
+                    local src = cfgs[i].cmpItemsSrc
+                    it.reason = root or Reason(d, acc, aRow, held, src and src.put)
+                    if not it.reason and d.item then
+                        -- an element: read back by its key, written by the slot's put
+                        local list, key = cfgs[i].cmpItems, d.key
+                        it.item, it.kind = true, "dropdown"
+                        it.get = function()
+                            local ok, l = pcall(list)
+                            for _, e in ipairs(ok and type(l) == "table" and l or {}) do
+                                if e.key == key then
+                                    if e.copy ~= nil then return e.copy end
+                                    return e.value
+                                end
+                            end
+                            return nil
+                        end
+                        it.set = function(v) src.put(key, v) end
+                        it.val = { n = 1, DeepCopy(d.bData) }
+                    elseif not it.reason then
                         local p, v = bRow[d.acc], {}
                         v.n = p.n
                         for k = 1, p.n do v[k] = DeepCopy(p[k]) end
-                        it.val, it.get, it.set = v, acc.getValue, acc.setValue
+                        it.val, it.get, it.set, it.acc = v, acc.getValue, acc.setValue, acc
                         it.kind = KIND[acc.type] or "dropdown"
                         if it.kind == "slider" then it.fmt = acc.step
                         elseif it.kind == "dropdown" and type(acc.values) == "table" then it.fmt = acc.values end
@@ -3239,6 +3267,15 @@ do
         if not ok then geterrorhandler()(err) end
     end
 
+    -- A holds B's value: as the row compares it (an order only over the keys
+    -- both hold, a slider by its shown step), an element by its data.
+    local function Holds(it)
+        local cur = Pack(pcall(it.get))
+        if not cur then return false end
+        if it.acc then return not AccDiffers(it.acc, cur, it.val) end
+        return SamePacked(cur, it.val) and cur[1] ~= nil
+    end
+
     -- One undo step over several setters (the undo's own record): open
     -- keeps every item's value before, close after; undo and redo run the
     -- setters with one side's values (last item first for the old side),
@@ -3287,6 +3324,9 @@ do
                 end
             end
             if EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
+            for _, it in ipairs(items) do
+                if it.item then EllesmereUI:RefreshPage(true); break end
+            end
         end
         return rec
     end
@@ -3300,15 +3340,19 @@ do
     -- rows that now hold B's value.
     local function Apply(items, frame, tag)
         local module = EllesmereUI:GetActiveModule()
-        local live = {}
+        local live, elements = {}, false
         for _, it in ipairs(items) do
-            local cur = Pack(pcall(it.get))
-            if not (cur and SamePacked(cur, it.val)) then live[#live + 1] = it end
+            if not Holds(it) then
+                live[#live + 1] = it
+                if it.item then elements = true end
+            end
         end
         if #live == 0 then return 0 end
         EllesmereUI._settingsChanged = true
         local Notify = EllesmereUI._NotifySettingWrite
-        if #live == 1 then
+        -- a value undo can replay on its own: one setting, no table, no element
+        local one = #live == 1 and not elements and type(live[1].val[1]) ~= "table"
+        if one then
             local it = live[1]
             EllesmereUI._UndoWrite(it.frame, it.get, it.set, it.kind, it.fmt, function()
                 Run(it)
@@ -3319,19 +3363,20 @@ do
             local u = EllesmereUI._UndoBegin(frame, nil, nil, "diff", nil, nil, NO_ROOT, ImportRecord(live, module))
             if u then u.labelTag = tag end
             for _, it in ipairs(live) do Run(it) end
+            -- a new element shows only after its module and page are rebuilt
+            if elements and EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
             Notify(frame)
             if u then EllesmereUI._UndoEnd(u) end
         end
         -- counted from a re-read: a setter that asks first may not have written
         local rows, n = {}, 0
         for _, it in ipairs(live) do
-            local cur = Pack(pcall(it.get))
-            if cur and SamePacked(cur, it.val) and not rows[it.frame] then
+            if Holds(it) and not rows[it.frame] then
                 rows[it.frame] = true
                 n = n + 1
             end
         end
-        return n
+        return n, elements
     end
 
     -- The strip's note after a take: what was taken, and the rows a taken
@@ -3362,8 +3407,8 @@ do
     end
     Take.Notice = Notice
 
-    local function After(before, taken)
-        EllesmereUI:RefreshPage()
+    local function After(before, taken, rebuild)
+        EllesmereUI:RefreshPage(rebuild and true or nil)
         C_Timer.After(0, function()
             if not S.active then return end
             Notice(taken, Takeable(Take.Snap(PageSlots())) - (before - taken))
@@ -3380,8 +3425,8 @@ do
         for _, it in ipairs(slots[1].items) do
             if not it.reason then items[#items + 1] = it end
         end
-        local n = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
-        if n > 0 then After(before, n) end
+        local n, rebuild = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
+        if n > 0 then After(before, n, rebuild) end
     end
 
     -- The card's footer: the click's effect first, then each difference it
@@ -3731,8 +3776,8 @@ do
         end
         dlg._close()
         if #items == 0 then return end
-        local n = Apply(items, items[1].frame, Lf("Import from '%1$s'", ShortName(S.bName)))
-        if n > 0 then After(before, n) end
+        local n, rebuild = Apply(items, items[1].frame, Lf("Import from '%1$s'", ShortName(S.bName)))
+        if n > 0 then After(before, n, rebuild) end
     end
 
     Take.Why = Blocked
