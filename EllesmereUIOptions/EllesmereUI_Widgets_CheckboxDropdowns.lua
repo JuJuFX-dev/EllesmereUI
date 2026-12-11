@@ -205,13 +205,13 @@ local function CheckAccessors(accs, items, getFn, prefix, setFn)
             if it.dual then
                 -- both lanes as one line: Show / Hide / -, tinted like the boxes
                 accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix, cmpList = true,
-                    values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
+                    cmpKey = k, cmpDual = true, values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
                     getValue = function()
                         if getFn(k, true) then return "hide" end
                         return getFn(k) and "show" or "off"
                     end }
             else
-                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true,
+                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true, cmpKey = k,
                     getValue = function() return getFn(k) and true or false end,
                     setValue = setFn and function(v) setFn(k, v and true or false) end or nil }
             end
@@ -403,10 +403,38 @@ do
     end
 end
 
+-- Compare Profiles: a checklist dropdown lends its setter to the boxes
+-- EllesmereUI.CompareCheckItems left on its region without one, so an import
+-- from the other profile writes as a click on the box (then onChanged).
+-- orderFn (optional): the list's order, the reorder list's third argument.
+local function LendCompareSetter(rgn, setFn, onChanged, orderFn)
+    local cfg = type(rgn) == "table" and rawget(rgn, "_cmpCfg")
+    if type(cfg) ~= "table" or type(setFn) ~= "function" then return end
+    local function Set(k, v, neg) setFn(k, v, neg or (orderFn and orderFn()) or nil) end
+    for _, a in ipairs(cfg.accessors or {}) do
+        if a.cmpList and a.cmpKey ~= nil and not a.setValue then
+            local k = a.cmpKey
+            if a.cmpDual then
+                a.setValue = function(v)
+                    if v == "hide" then setFn(k, false); setFn(k, true, true)
+                    else setFn(k, false, true); setFn(k, v == "show") end
+                    if onChanged then onChanged() end
+                end
+            else
+                a.setValue = function(v)
+                    Set(k, v and true or false)
+                    if onChanged then onChanged() end
+                end
+            end
+        end
+    end
+end
+
 function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, getFn, setFn, onChanged, maxVisibleItems, searchable, closeButton, onMenuClosed, opts)
     -- Search prebuild on an absorber row: the dropdown indexes nothing, so none is built.
     local standIn = StandIn(parentFrame)
     if standIn then return standIn, standIn end
+    LendCompareSetter(parentFrame, setFn, onChanged)
     local PP = EllesmereUI.PanelPP
     opts = opts or {}
     -- Opt-in dynamic items: pass a FUNCTION returning the items array and it re-evaluates on every menu OPEN (the menu rebuilds), so lists that depend on other settings never go stale. A table stays static.
@@ -1983,6 +2011,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         for i = 1, #movable do keys[i] = movable[i].key end
         return keys
     end
+    LendCompareSetter(parentFrame, setFn, nil, MovableKeys)
     local plainPaints = {}
     local function PaintPlainRows()
         for i = 1, #plainPaints do plainPaints[i]() end
