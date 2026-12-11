@@ -193,7 +193,8 @@ local function DualTint(v, isB)
     end
 end
 -- setFn (optional): setFn(key, on) ticks or clears one item, so Compare
--- can import a box (dual items stay read only).
+-- can import a box (dual items stay read only). An item with noImport
+-- (keys that mean another thing in each profile) never gets a setter.
 local function CheckAccessors(accs, items, getFn, prefix, setFn)
     if type(items) == "function" then
         local ok, r = pcall(items); items = ok and r or nil
@@ -206,14 +207,16 @@ local function CheckAccessors(accs, items, getFn, prefix, setFn)
                 -- both lanes as one line: Show / Hide / -, tinted like the boxes
                 accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix, cmpList = true,
                     cmpKey = k, cmpDual = true, values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
+                    cmpNoImport = it.noImport and true or nil,
                     getValue = function()
                         if getFn(k, true) then return "hide" end
                         return getFn(k) and "show" or "off"
                     end }
             else
                 accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true, cmpKey = k,
+                    cmpNoImport = it.noImport and true or nil,
                     getValue = function() return getFn(k) and true or false end,
-                    setValue = setFn and function(v) setFn(k, v and true or false) end or nil }
+                    setValue = (setFn and not it.noImport) and function(v) setFn(k, v and true or false) end or nil }
             end
         end
     end
@@ -464,7 +467,7 @@ local function LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder)
     for _, a in ipairs(cfg.accessors or {}) do
         if a.cmpOrder and not a.setValue and type(setOrder) == "function" then
             a.setValue = function(keys) setOrder(MergedOrder(a, keys)) end
-        elseif a.cmpList and a.cmpKey ~= nil and not a.setValue then
+        elseif a.cmpList and a.cmpKey ~= nil and not a.setValue and not a.cmpNoImport then
             local k = a.cmpKey
             if a.cmpDual then
                 a.setValue = function(v)
