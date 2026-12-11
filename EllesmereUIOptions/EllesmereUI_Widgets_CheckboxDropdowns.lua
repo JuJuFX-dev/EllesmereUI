@@ -225,7 +225,8 @@ end
 -- where the order takes no effect. The value is the checked keys in that
 -- order plus their labels; Compare compares only keys checked in both.
 local function OrderAccessor(accs, items, orderFn, getFn, name)
-    accs[#accs + 1] = { type = "order", cmpOrder = true, text = name, getValue = function()
+    accs[#accs + 1] = { type = "order", cmpOrder = true, text = name,
+        cmpOrderItems = items, cmpOrderFn = orderFn, getValue = function()
         local list = items
         if type(list) == "function" then list = list() end
         local keys = orderFn()
@@ -245,6 +246,37 @@ local function OrderAccessor(accs, items, orderFn, getFn, name)
         for _, it in ipairs(list) do Add(it.key) end
         return out, labels
     end }
+end
+
+-- An import of the other profile's order (a, the order accessor; bKeys,
+-- its checked keys in that profile's order): A's full movable order, where
+-- the places of the keys both hold take them in bKeys' sequence and every
+-- other item keeps its place. The list's own write takes the result.
+local function MergedOrder(a, bKeys)
+    local list = a.cmpOrderItems
+    if type(list) == "function" then list = list() end
+    list = type(list) == "table" and list or {}
+    local movable, base, used = {}, {}, {}
+    for _, it in ipairs(list) do
+        if it.key ~= nil and not (it.fixed or it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
+            movable[it.key] = true
+        end
+    end
+    local saved = a.cmpOrderFn and a.cmpOrderFn()
+    local function Add(k)
+        if movable[k] and not used[k] then used[k] = true; base[#base + 1] = k end
+    end
+    for _, k in ipairs(type(saved) == "table" and saved or {}) do Add(k) end
+    for _, it in ipairs(list) do Add(it.key) end
+    local want, wanted = {}, {}
+    for _, k in ipairs(type(bKeys) == "table" and bKeys or {}) do
+        if used[k] and not wanted[k] then wanted[k] = true; want[#want + 1] = k end
+    end
+    local out, j = {}, 0
+    for i, k in ipairs(base) do
+        if wanted[k] then j = j + 1; out[i] = want[j] else out[i] = k end
+    end
+    return out
 end
 
 -- orderFn (optional): the list's drag order, as OrderAccessor. setFn
@@ -290,14 +322,21 @@ do
                 local of = row.cmpOrder or row.openOrder
                 if of then
                     OrderAccessor(accs, row.items, of, row.get, "Order")
-                    accs[#accs].cmpPre = pre
+                    local a = accs[#accs]
+                    a.cmpPre = pre
+                    local so = Fn(row.setOrder)
+                    if so then a.setValue = function(keys) so(MergedOrder(a, keys)) end end
                 end
             elseif t == "reorder" and row.items then
                 OrderAccessor(accs, row.items, function()
                     if Fn(row.disabled) and row.disabled() then return nil end
                     return row.cmpOrder and row.cmpOrder() or {}
                 end, nil, "Order")
-                accs[#accs].cmpPre = pre
+                local a = accs[#accs]
+                a.cmpPre = pre
+                -- a reorder row writes its whole order through row.set(keys)
+                local so = Fn(row.set)
+                if so then a.setValue = function(keys) so(MergedOrder(a, keys)) end end
             elseif not full then
                 return
             elseif t == "togglecolor" then
@@ -407,12 +446,25 @@ end
 -- EllesmereUI.CompareCheckItems left on its region without one, so an import
 -- from the other profile writes as a click on the box (then onChanged).
 -- orderFn (optional): the list's order, the reorder list's third argument.
-local function LendCompareSetter(rgn, setFn, onChanged, orderFn)
-    local cfg = type(rgn) == "table" and rawget(rgn, "_cmpCfg")
-    if type(cfg) ~= "table" or type(setFn) ~= "function" then return end
+-- setOrder (optional, a reorder list's): the order accessor's write too.
+-- Elements of EllesmereUI.CompareItems(rgn, label, fn, true) are the list's
+-- items: an import ticks their box.
+local function LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder)
+    if type(rgn) ~= "table" or type(setFn) ~= "function" then return end
+    local items = rawget(rgn, "_cmpItems")
+    if type(items) == "table" and items.put == true then
+        items.put = function(k, v)
+            setFn(k, v ~= nil and v ~= false)
+            if onChanged then onChanged() end
+        end
+    end
+    local cfg = rawget(rgn, "_cmpCfg")
+    if type(cfg) ~= "table" then return end
     local function Set(k, v, neg) setFn(k, v, neg or (orderFn and orderFn()) or nil) end
     for _, a in ipairs(cfg.accessors or {}) do
-        if a.cmpList and a.cmpKey ~= nil and not a.setValue then
+        if a.cmpOrder and not a.setValue and type(setOrder) == "function" then
+            a.setValue = function(keys) setOrder(MergedOrder(a, keys)) end
+        elseif a.cmpList and a.cmpKey ~= nil and not a.setValue then
             local k = a.cmpKey
             if a.cmpDual then
                 a.setValue = function(v)
@@ -2011,7 +2063,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         for i = 1, #movable do keys[i] = movable[i].key end
         return keys
     end
-    LendCompareSetter(parentFrame, setFn, nil, MovableKeys)
+    LendCompareSetter(parentFrame, setFn, nil, MovableKeys, opts.setOrder)
     local plainPaints = {}
     local function PaintPlainRows()
         for i = 1, #plainPaints do plainPaints[i]() end

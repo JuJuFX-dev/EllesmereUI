@@ -709,9 +709,17 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
                 local o, out = ownerFn(), {}
                 local l = o and o.fxList or {}
                 for i = n + 1, #l do
-                    out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = true }
+                    out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = l[i] }
                 end
                 return out
+            end, function(i, e)
+                -- an import appends the other profile's entry; undo removes it
+                local o = ownerFn()
+                if not o then return end
+                o.fxList = o.fxList or {}
+                if e then o.fxList[#o.fxList + 1] = e
+                elseif o.fxList[i] then table.remove(o.fxList, i) end
+                if ns.ReloadFrames then ns.ReloadFrames() end
             end)
         end
         addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
@@ -3883,7 +3891,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     out[#out + 1] = { key = id, text = SpellEntry(id).label, value = true }
                 end
                 return out
-            end)
+            end, true)   -- an import ticks the id in the dropdown below
         end
         local function ExtraItems()
             -- WoW Forever: a rank alternate stands for its family's primary

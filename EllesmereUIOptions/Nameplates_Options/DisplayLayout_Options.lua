@@ -2439,6 +2439,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                 RefreshAllSlots()
                 optState.RefreshCoreEyes()
             end,
+            setOrder = function(order) CoreSaveOrder(pos, order); RefreshAllSlots() end,
             cmpOrder = function() return CoreOrderKeys(pos) end } } })
     end
 
