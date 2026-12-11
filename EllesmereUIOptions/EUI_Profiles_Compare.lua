@@ -3452,7 +3452,7 @@ do
     end
 
     -- A value cell: its text and, for a colour, a swatch before it.
-    local function Cell(ln, key, x, right, text, r, g, b, tr, tg, tb)
+    local function ValueCell(ln, key, x, right, text, r, g, b, tr, tg, tb)
         local fs, sw = ln[key], ln[key .. "Sw"]
         fs:ClearAllPoints()
         sw:ClearAllPoints()
@@ -3559,8 +3559,8 @@ do
             ln:Show()
             return
         end
-        Cell(ln, "_a", COL_A, true, it.a, it.aR, it.aG, it.aB, 1, 1, 1)
-        Cell(ln, "_b", COL_B, false, it.b, it.bR, it.bG, it.bB, CMP_R, CMP_G, CMP_B)
+        ValueCell(ln, "_a", COL_A, true, it.a, it.aR, it.aG, it.aB, 1, 1, 1)
+        ValueCell(ln, "_b", COL_B, false, it.b, it.bR, it.bG, it.bB, CMP_R, CMP_G, CMP_B)
         ln._name:SetText(esc(it.part))
         local nameW = math.min(ln._name:GetStringWidth() or 0, COL_A - 30 - 100)
         if it.reason then
