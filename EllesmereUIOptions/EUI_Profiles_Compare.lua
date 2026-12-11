@@ -1638,7 +1638,8 @@ local function EnsureBanner()
     PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
     take:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
-            EllesmereUI.ShowWidgetTooltip(self, Lf("Take values from '%1$s'...", S.bName or "?"))
+            local why = Take.Why and Take.Why()
+            EllesmereUI.ShowWidgetTooltip(self, why or Lf("Take values from '%1$s'...", S.bName or "?"))
         end
     end)
     take:HookScript("OnLeave", function()
@@ -1670,12 +1671,14 @@ local function EnsureBanner()
     function banner.FitBox()
         local shown = peek:IsShown()
         close:ClearAllPoints()
-        if shown then PP.Point(close, "LEFT", take, "RIGHT", 8, 0)
+        local tShown = shown and take:IsShown()
+        if shown then PP.Point(close, "LEFT", tShown and take or peek, "RIGHT", 8, 0)
         else PP.Point(close, "LEFT", pillB, "RIGHT", 18, 0) end
         local function W(f) return f:GetWidth() or 0 end
         local w = 14 + (bannerText:GetStringWidth() or 0) + 12 + W(pillA) + 8
             + (vs:GetStringWidth() or 0) + 8 + W(pillB) + 18 + W(close) + 9
-        if shown then w = w + W(only) + 16 + W(peek) + 8 + W(take) + 8 end
+        if shown then w = w + W(only) + 16 + W(peek) + 8 end
+        if tShown then w = w + W(take) + 8 end
         box:SetWidth(math.ceil(w))
     end
 
@@ -1741,7 +1744,10 @@ local function UpdateBanner(excluded)
     UpdateShows()
     if banner._peek then banner._peek:SetShown(not excluded) end
     if banner._only then banner._only:SetShown(not excluded) end
-    if banner._take then banner._take:SetShown(not excluded) end
+    if banner._take then
+        banner._take:SetShown(not excluded and not ROOT_MODULES[EllesmereUI:GetActiveModule() or ""])
+        banner._take:SetAlpha((Take.Why and Take.Why()) and 0.4 or 1)
+    end
     if banner.FitBox then banner.FitBox() end
     local h = banner._onlyBHint
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
@@ -3158,6 +3164,10 @@ do
             local diffs = RowDiffs(cfgs[i], aRow, bRow)
             if diffs then
                 local held = HeldBy(regions[i])
+                -- a row whose undo needs its own root or reload notice
+                -- (undoDeep, undoReload) takes as a step of its own
+                local cc = rawget(regions[i], "_captureCfg")
+                local solo = type(cc) == "table" and (cc.undoDeep or cc.undoReload) and true or nil
                 local slot = { title = RowTitle(cfgs[i]), frame = regions[i], items = {}, held = held }
                 for _, d in ipairs(diffs) do
                     local acc = d.accRef
@@ -3168,6 +3178,7 @@ do
                         v.n = p.n
                         for k = 1, p.n do v[k] = DeepCopy(p[k]) end
                         it.val, it.get, it.set = v, acc.getValue, acc.setValue
+                        it.solo = solo or ((acc.undoDeep or acc.undoReload) and true) or nil
                         it.kind = KIND[acc.type] or "dropdown"
                         if it.kind == "slider" then it.fmt = acc.step
                         elseif it.kind == "dropdown" and type(acc.values) == "table" then it.fmt = acc.values end
@@ -3186,14 +3197,25 @@ do
         return out
     end
 
+    -- Rows with at least one takeable setting.
     local function Takeable(slots)
         local n = 0
         for _, s in ipairs(slots) do
             for _, it in ipairs(s.items) do
-                if not it.reason then n = n + 1 end
+                if not it.reason then n = n + 1; break end
             end
         end
         return n
+    end
+
+    -- The undo steps a take of items makes (Apply's split).
+    local function Steps(items, module)
+        local grouped, n = 0, 0
+        for _, it in ipairs(items) do
+            if it.solo or not REFRESH[module] then n = n + 1 else grouped = grouped + 1 end
+        end
+        if grouped == 1 then return n + 1 end
+        return n + (grouped > 1 and 1 or 0)
     end
 
     -- Why nothing on the page can be taken right now, or nil.
@@ -3210,36 +3232,52 @@ do
         if not ok then geterrorhandler()(err) end
     end
 
-    -- Writes items whose value in A still differs from B's. One item: a
-    -- step of its own, as a click on its row (_UndoWrite). Several: one step
-    -- over the module profile (_UndoDo) whose undo runs the module refresh;
-    -- a module without one takes them as a step each. The write is reported
-    -- inside the step (_NotifySettingWrite: Compare recounts, the editing
-    -- guide warns as for a click). Returns the number written.
+    -- Writes items whose value in A still differs from B's. Several
+    -- items of a module with a full refresh: one step over the module
+    -- profile (_UndoDo) whose undo runs that refresh. Every other item (one
+    -- alone, a row flagged undoDeep or undoReload, a module without a
+    -- refresh): a step of its own, as a click on its row (_UndoWrite). The
+    -- write is reported inside its step (_NotifySettingWrite: Compare
+    -- recounts, the editing guide warns as for a click). Returns the rows
+    -- that now hold B's value.
     local function Apply(items, frame, label)
         local module = EllesmereUI:GetActiveModule()
-        local live = {}
+        local group, solo = {}, {}
         for _, it in ipairs(items) do
             local cur = Pack(pcall(it.get))
-            if not (cur and SamePacked(cur, it.val)) then live[#live + 1] = it end
+            if not (cur and SamePacked(cur, it.val)) then
+                local own = it.solo or not REFRESH[module]
+                local list = own and solo or group
+                list[#list + 1] = it
+            end
         end
-        if #live == 0 then return 0 end
+        if #group == 1 then solo[#solo + 1] = table.remove(group) end
+        if #group == 0 and #solo == 0 then return 0 end
         EllesmereUI._settingsChanged = true
         local Notify = EllesmereUI._NotifySettingWrite
-        if #live == 1 or not REFRESH[module] then
-            for _, it in ipairs(live) do
-                EllesmereUI._UndoWrite(it.frame, it.get, it.set, it.kind, it.fmt, function()
-                    Run(it)
-                    Notify(it.frame)
-                end)
-            end
-        else
+        if #group > 0 then
             EllesmereUI._UndoDo(frame, label, nil, true, function() EllesmereUI.RunModuleRefresh(module) end, function()
-                for _, it in ipairs(live) do Run(it) end
+                for _, it in ipairs(group) do Run(it) end
                 Notify(frame)
             end)
         end
-        return #live
+        for _, it in ipairs(solo) do
+            EllesmereUI._UndoWrite(it.frame, it.get, it.set, it.kind, it.fmt, function()
+                Run(it)
+                Notify(it.frame)
+            end)
+        end
+        -- counted from a re-read: a setter that asks first may not have written
+        local rows = {}
+        for _, list in ipairs({ group, solo }) do
+            for _, it in ipairs(list) do
+                local cur = Pack(pcall(it.get))
+                if cur and SamePacked(cur, it.val) then rows[it.frame] = true end
+            end
+        end
+        local n = 0
+        for _ in pairs(rows) do n = n + 1 end
+        return n
     end
 
     -- The strip's note after a take: what was taken, and the rows a taken
@@ -3255,8 +3293,9 @@ do
             n._text:SetWordWrap(false)
             banner._takeNote = n
         end
-        local text = Lf("Took %1$d from '%2$s'", taken, ShortName(S.bName))
-        if more > 0 then text = text .. "  " .. Lf("%1$d more rows can be taken now", more) end
+        local text = Lf("Took values from '%1$s'", ShortName(S.bName))
+        if more == 1 then text = text .. "  " .. L("1 more row can be taken now")
+        elseif more > 1 then text = text .. "  " .. Lf("%1$d more rows can be taken now", more) end
         n._text:SetText(text)
         n:SetPillWidth((n._text:GetUnboundedStringWidth() or 0) + 20)
         n:ClearAllPoints()
@@ -3335,9 +3374,27 @@ do
         return k .. "\31" .. seen[k]
     end
 
+    -- The count on Take, and the message naming the undo steps it makes.
     local function UpdateCount()
-        local n = 0
-        for _ in pairs(dlg._ticked) do n = n + 1 end
+        local n, items = 0, {}
+        for k in pairs(dlg._ticked) do
+            n = n + 1
+            items[#items + 1] = dlg._items[k]
+        end
+        if dlg._nTake == 0 then
+            dlg._msg:SetText(L("Nothing on this page can be taken."))
+        else
+            local steps = Steps(items, EllesmereUI:GetActiveModule())
+            local text = Lf("The ticked rows of this page get '%1$s''s values in '%2$s'.", S.bName or "?", S.aName or "?")
+            if steps > 20 then
+                text = text .. " " .. Lf("%1$d undo steps: only the last 20 can be undone.", steps)
+            elseif steps > 1 then
+                text = text .. " " .. Lf("%1$d undo steps.", steps)
+            else
+                text = text .. " " .. L("One undo step.")
+            end
+            dlg._msg:SetText(text)
+        end
         dlg._take._lbl:SetText(Lf("Take %1$d", n))
         dlg._take:SetAlpha(n > 0 and 1 or 0.3)
         dlg._take:EnableMouse(n > 0)
@@ -3437,7 +3494,7 @@ do
         if why or IsExcludedPage() then return end
         local slots = Take.Snap(PageSlots())
         dlg = dlg or BuildDialog()
-        dlg._ticked, dlg._nTake = {}, 0
+        dlg._ticked, dlg._items, dlg._nTake = {}, {}, 0
         local n, seen, y = 0, {}, 0
         local function Put(ln, x, text, r, g, b, a)
             ln:ClearAllPoints()
@@ -3465,10 +3522,12 @@ do
                     ln._key = nil
                     ln._box:Hide()
                     ln:EnableMouse(false)
-                    Put(ln, 40, esc(it.part) .. ":  " .. esc(it.reason), GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], 0.8)
+                    -- a gold tip line carries colour codes: shown plain
+                    local why = it.reason:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+                    Put(ln, 40, esc(it.part) .. ":  " .. esc(why), GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], 0.8)
                 else
                     ln._key = key
-                    dlg._ticked[key] = true
+                    dlg._ticked[key], dlg._items[key] = true, it
                     dlg._nTake = dlg._nTake + 1
                     ln._box:Show()
                     ln._apply(true, false)
@@ -3481,16 +3540,9 @@ do
         PP.Height(dlg._list, math.max(1, y))
         dlg._sf:SetVerticalScroll(0)
         dlg._title:SetText(Lf("Take values from '%1$s'", S.bName or "?"))
-        if #slots == 0 then
-            dlg._msg:SetText(L("Nothing on this page differs."))
-        else
-            dlg._msg:SetText(Lf("The ticked rows of this page get '%1$s''s values in '%2$s', as one undo step.",
-                S.bName or "?", S.aName or "?"))
-        end
         local module = EllesmereUI:GetActiveModule()
-        local sm = EllesmereUIDB and EllesmereUIDB.syncedModules
-        local t = sm and module and sm[module]
-        if type(t) == "table" and t[S.aName] then
+        local synced = EllesmereUI.IsProfileSynced
+        if module and synced and synced(module, S.aName) then
             dlg._note:SetText(Lf("'%1$s' is synced for this module: the synced profiles get these values at the next logout or profile switch.", S.aName))
         else
             dlg._note:SetText("")
@@ -3520,6 +3572,8 @@ do
         local n = Apply(items, items[1].frame, Lf("Values from '%1$s'", S.bName or "?"))
         if n > 0 then After(before, n) end
     end
+
+    Take.Why = Blocked
 
     function Take.Close()
         if dlg then dlg._close() end
