@@ -5208,7 +5208,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             end, function(v, e)
                 -- an import replaces the stop of that stack count (nil: removes it)
                 local bd = SelectedTBB()
-                if not bd then return end
+                if not (bd and bd.stackThresholdEnabled and bd.stackThresholdMulti) then return end
                 local list = type(bd.stackThresholds) == "table" and bd.stackThresholds or {}
                 bd.stackThresholds = list
                 for i = #list, 1, -1 do
@@ -5219,6 +5219,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     SortStackThresholds(list)
                 end
                 RefreshTBB()
+            end, function()
+                -- the stops drive the bar only with both switches on
+                local bd = SelectedTBB()
+                if not (bd and bd.stackThresholdEnabled and bd.stackThresholdMulti) then
+                    return "Use Multiple Thresholds is off in this profile"
+                end
             end)
 
             local threshSwatch, updateThreshSwatch = EllesmereUI.BuildColorSwatch(

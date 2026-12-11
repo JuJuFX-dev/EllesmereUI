@@ -1888,10 +1888,11 @@ do
     -- profile has, or whose value differs, counts one row of its own on rgn's
     -- row. put (optional): put(key, data) writes B's element into A (data:
     -- a copy of its copy, else its value; nil removes it, for undo); true: the
-    -- checklist dropdown built on rgn ticks its box.
-    function EllesmereUI.CompareItems(rgn, label, fn, put)
+    -- checklist dropdown built on rgn ticks its box. ready (optional):
+    -- ready(key) -> a reason A cannot take that element now, or nil.
+    function EllesmereUI.CompareItems(rgn, label, fn, put, ready)
         if type(rgn) ~= "table" or type(fn) ~= "function" then return end
-        rawset(rgn, "_cmpItems", { text = label, fn = fn, put = put })
+        rawset(rgn, "_cmpItems", { text = label, fn = fn, put = put, ready = ready })
         if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
     end
 end
@@ -3145,11 +3146,15 @@ do
     end
 
     -- Why one difference cannot be taken, or nil.
-    -- put: the slot's element writer (EllesmereUI.CompareItems), or nil.
-    local function Reason(d, acc, aRow, held, put)
+    -- src: the slot's elements (EllesmereUI.CompareItems), or nil.
+    local function Reason(d, acc, aRow, held, src)
         if d.item then
             if d.bData == nil then return Lf("Only in '%1$s'", S.aName or "?") end
-            if type(put) ~= "function" then return L("This list cannot be imported yet") end
+            if not (src and type(src.put) == "function") then return L("This list cannot be imported yet") end
+            if type(src.ready) == "function" then
+                local ok, why = pcall(src.ready, d.key)
+                if ok and type(why) == "string" then return L(why) end
+            end
             return nil
         end
         if not acc then return L("Cannot be imported") end
@@ -3188,7 +3193,7 @@ do
                     local held = (not d.item) and HeldBy(regions[i], acc) or nil
                     it.held = held
                     local src = cfgs[i].cmpItemsSrc
-                    it.reason = root or Reason(d, acc, aRow, held, src and src.put)
+                    it.reason = root or Reason(d, acc, aRow, held, src)
                     if not it.reason and d.item then
                         -- an element: read back by its key, written by the slot's put
                         local list, key = cfgs[i].cmpItems, d.key
@@ -3205,11 +3210,20 @@ do
                         end
                         it.set = function(v) src.put(key, v) end
                         it.val = { n = 1, DeepCopy(d.bData) }
+                        -- the row's own store outside the profile joins the step
+                        local cc = rawget(regions[i], "_captureCfg")
+                        it.deepFn = type(cc) == "table" and type(cc.undoDeep) == "function" and cc.undoDeep or nil
                     elseif not it.reason then
                         local p, v = bRow[d.acc], {}
                         v.n = p.n
                         for k = 1, p.n do v[k] = DeepCopy(p[k]) end
                         it.val, it.get, it.set, it.acc = v, acc.getValue, acc.setValue, acc
+                        -- what the row's own undo would cover, read before any write
+                        local cc = rawget(regions[i], "_captureCfg")
+                        local deep = acc.undoDeep or (type(cc) == "table" and cc.undoDeep)
+                        it.deepFn = type(deep) == "function" and deep or nil
+                        it.after = acc.undoAfter or (type(cc) == "table" and cc.undoAfter) or nil
+                        it.asks = acc.cmpAsks and true or nil
                         it.kind = KIND[acc.type] or "dropdown"
                         if it.kind == "slider" then it.fmt = acc.step
                         elseif it.kind == "dropdown" and type(acc.values) == "table" then it.fmt = acc.values end
@@ -3240,6 +3254,37 @@ do
         local root, out = _G.EllesmereUIFrame, {}
         if root and root:IsShown() then CollectSlots(root, out, false) end
         return out
+    end
+
+    -- A row that asks before it writes (cmpAsks: a confirmation popup)
+    -- cannot share an undo step: with other settings to import it waits.
+    local function MarkAsks(slots)
+        local n = 0
+        for _, s in ipairs(slots) do
+            for _, it in ipairs(s.items) do
+                if not it.reason then n = n + 1 end
+            end
+        end
+        if n < 2 then return slots end
+        for _, s in ipairs(slots) do
+            for _, it in ipairs(s.items) do
+                if it.asks and not it.reason then it.reason = L("Asks first: import it on its own") end
+            end
+        end
+        return slots
+    end
+
+    -- The importable rows by title and occurrence (the notice counts the
+    -- ones an import made importable).
+    local function TakeableKeys(slots)
+        local keys, seen = {}, {}
+        for _, s in ipairs(slots) do
+            seen[s.title] = (seen[s.title] or 0) + 1
+            for _, it in ipairs(s.items) do
+                if not it.reason then keys[s.title .. "\31" .. seen[s.title]] = true; break end
+            end
+        end
+        return keys
     end
 
     -- Rows with at least one takeable setting.
@@ -3338,7 +3383,39 @@ do
     -- write. The write is reported inside its step (_NotifySettingWrite:
     -- Compare recounts, the editing guide warns as for a click). Returns the
     -- rows that now hold B's value.
-    local function Apply(items, frame, tag)
+    -- The module profile and every store a row's own undo names outside it
+    -- (undoDeep), as one root table for the import's step; nil without a
+    -- module profile (the record stands in).
+    local function ImportRoot(live, module)
+        local root, seen = {}, {}
+        for _, db in ipairs(Registry() or {}) do
+            if db.folder == module and type(db.profile) == "table" then
+                root[1], seen[db.profile] = db.profile, true
+                break
+            end
+        end
+        if not root[1] then return nil end
+        for _, it in ipairs(live) do
+            if it.deepFn then
+                local ok, t = pcall(it.deepFn)
+                if ok and type(t) == "table" and not seen[t] then
+                    seen[t] = true
+                    root[#root + 1] = t
+                end
+            end
+        end
+        return root
+    end
+
+    -- Writes items whose value in A still differs from B's. One plain
+    -- setting: a step of its own, as a click on its row (_UndoWrite). More:
+    -- one diff step over ImportRoot, as Apply to All records (undo writes
+    -- back every key the setters changed, then runs the module refresh and
+    -- the rows' own undoAfter); a setter that depends on another's state is
+    -- run once more inside it. label (a page import): the step's name.
+    -- Returns the rows now holding B's value, whether elements were written,
+    -- and whether anything was written at all.
+    local function Apply(items, frame, tag, label)
         local module = EllesmereUI:GetActiveModule()
         local live, elements = {}, false
         for _, it in ipairs(items) do
@@ -3350,7 +3427,6 @@ do
         if #live == 0 then return 0 end
         EllesmereUI._settingsChanged = true
         local Notify = EllesmereUI._NotifySettingWrite
-        -- a value undo can replay on its own: one setting, no table, no element
         local one = #live == 1 and not elements and type(live[1].val[1]) ~= "table"
         if one then
             local it = live[1]
@@ -3359,16 +3435,33 @@ do
                 Notify(it.frame)
             end)
         else
-            -- a diff step without a root falls back to the record (_UndoBegin)
-            local u = EllesmereUI._UndoBegin(frame, nil, nil, "diff", nil, nil, NO_ROOT, ImportRecord(live, module))
-            if u then u.labelTag = tag end
+            local root = ImportRoot(live, module)
+            local afters, seenAfter = {}, {}
+            for _, it in ipairs(live) do
+                if type(it.after) == "function" and not seenAfter[it.after] then
+                    seenAfter[it.after] = true
+                    afters[#afters + 1] = it.after
+                end
+            end
+            local function after()
+                if EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
+                for _, f in ipairs(afters) do pcall(f) end
+            end
+            local u = EllesmereUI._UndoBegin(frame, nil, after, "diff", nil, nil,
+                root and function() return root end or NO_ROOT, ImportRecord(live, module))
+            if u then
+                u.labelTag = tag
+                if label then u.label, u.section = label, nil end
+            end
             for _, it in ipairs(live) do Run(it) end
+            for _, it in ipairs(live) do
+                if not Holds(it) then Run(it) end
+            end
             -- a new element shows only after its module and page are rebuilt
             if elements and EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
             Notify(frame)
             if u then EllesmereUI._UndoEnd(u) end
         end
-        -- counted from a re-read: a setter that asks first may not have written
         local rows, n = {}, 0
         for _, it in ipairs(live) do
             if Holds(it) and not rows[it.frame] then
@@ -3376,7 +3469,7 @@ do
                 n = n + 1
             end
         end
-        return n, elements
+        return n, elements, true
     end
 
     -- The strip's note after a take: what was taken, and the rows a taken
@@ -3392,7 +3485,8 @@ do
             n._text:SetWordWrap(false)
             banner._takeNote = n
         end
-        local text = Lf("Imported values from '%1$s'", ShortName(S.bName))
+        local text = taken > 0 and Lf("Imported values from '%1$s'", ShortName(S.bName))
+            or L("Nothing could be imported")
         if more == 1 then text = text .. "  " .. L("1 more row can be imported now")
         elseif more > 1 then text = text .. "  " .. Lf("%1$d more rows can be imported now", more) end
         n._text:SetText(text)
@@ -3411,22 +3505,26 @@ do
         EllesmereUI:RefreshPage(rebuild and true or nil)
         C_Timer.After(0, function()
             if not S.active then return end
-            Notice(taken, Takeable(Take.Snap(PageSlots())) - (before - taken))
+            local more = 0
+            for k in pairs(TakeableKeys(MarkAsks(Take.Snap(PageSlots())))) do
+                if not before[k] then more = more + 1 end
+            end
+            Notice(taken, more)
         end)
     end
 
     -- A badge click: every takeable difference of the slot.
     function Take.Badge(region)
         if Blocked() then return end
-        local slots = Take.Snap({ region })
+        local slots = MarkAsks(Take.Snap({ region }))
         if not slots[1] or Takeable(slots) == 0 then return end
-        local before = Takeable(Take.Snap(PageSlots()))
+        local before = TakeableKeys(MarkAsks(Take.Snap(PageSlots())))
         local items = {}
         for _, it in ipairs(slots[1].items) do
             if not it.reason then items[#items + 1] = it end
         end
-        local n, rebuild = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
-        if n > 0 then After(before, n, rebuild) end
+        local n, rebuild, wrote = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
+        if wrote then After(before, n, rebuild) end
     end
 
     -- The card's footer: the click's effect first, then each difference it
@@ -3435,7 +3533,7 @@ do
         if not S.active then return nil end
         local why = Blocked()
         if why then return { { why, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] } } end
-        local s = Take.Snap({ region })[1]
+        local s = MarkAsks(Take.Snap({ region }))[1]
         if not s then return nil end
         local out, seen, any = {}, {}, false
         for _, it in ipairs(s.items) do
@@ -3657,11 +3755,8 @@ do
         local child = CreateFrame("Frame", nil, sf)
         PP.Size(child, LIST_W, 1)
         sf:SetScrollChild(child)
-        sf:EnableMouseWheel(true)
-        sf:SetScript("OnMouseWheel", function(self, delta)
-            local maxV = math.max(0, child:GetHeight() - self:GetHeight())
-            self:SetVerticalScroll(math.min(maxV, math.max(0, self:GetVerticalScroll() - delta * ROW_H * 3)))
-        end)
+        -- the house scrollbar (thumb, smooth wheel)
+        f._thumb = EllesmereUI.AttachSmoothScrollbar(sf, { step = ROW_H * 3, child = child })
         f._sf, f._list, f._lines = sf, child, {}
         local fr = f:CreateTexture(nil, "ARTWORK")
         fr:SetColorTexture(1, 1, 1, 0.1)
@@ -3713,7 +3808,7 @@ do
 
     function Take.OpenDialog()
         if Blocked() or IsExcludedPage() then return end
-        local slots = Take.Snap(PageSlots())
+        local slots = MarkAsks(Take.Snap(PageSlots()))
         dlg = dlg or BuildDialog()
         dlg._ticked, dlg._nImport = {}, 0
         local n, seen, y, lastSec = 0, {}, 0, nil
@@ -3739,6 +3834,7 @@ do
         for i = n + 1, #dlg._lines do dlg._lines[i]:Hide(); dlg._lines[i]._key = nil end
         PP.Height(dlg._list, math.max(1, y))
         dlg._sf:SetVerticalScroll(0)
+        if dlg._thumb then dlg._thumb() end
         local page = EllesmereUI:GetActivePage()
         dlg._title:SetText(Lf("Import from '%1$s' into '%2$s'", S.bName or "?", S.aName or "?")
             .. (page and ("  |cff8a8a92- " .. esc(L(page)) .. "|r") or ""))
@@ -3765,8 +3861,8 @@ do
             return
         end
         if Blocked() then dlg._close(); return end
-        local slots = Take.Snap(PageSlots())
-        local before = Takeable(slots)
+        local slots = MarkAsks(Take.Snap(PageSlots()))
+        local before = TakeableKeys(slots)
         local items, seen = {}, {}
         for _, s in ipairs(slots) do
             for _, it in ipairs(s.items) do
@@ -3776,8 +3872,10 @@ do
         end
         dlg._close()
         if #items == 0 then return end
-        local n, rebuild = Apply(items, items[1].frame, Lf("Import from '%1$s'", ShortName(S.bName)))
-        if n > 0 then After(before, n, rebuild) end
+        local page = EllesmereUI:GetActivePage()
+        local n, rebuild, wrote = Apply(items, items[1].frame, page and L(page) or nil,
+            Lf("Import from '%1$s'", ShortName(S.bName)))
+        if wrote then After(before, n, rebuild) end
     end
 
     Take.Why = Blocked

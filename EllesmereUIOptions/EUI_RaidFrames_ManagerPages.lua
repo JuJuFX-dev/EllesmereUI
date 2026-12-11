@@ -717,9 +717,14 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
                 local o = ownerFn()
                 if not o then return end
                 o.fxList = o.fxList or {}
-                if e then o.fxList[#o.fxList + 1] = e
+                if e then
+                    if i == #o.fxList + 1 then o.fxList[i] = e end
                 elseif o.fxList[i] then table.remove(o.fxList, i) end
                 if ns.ReloadFrames then ns.ReloadFrames() end
+            end, function(i)
+                -- entries keep their number: the ones before it come first
+                local o = ownerFn()
+                if i > #(o and o.fxList or {}) + 1 then return "Import the entries before it first" end
             end)
         end
         addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)

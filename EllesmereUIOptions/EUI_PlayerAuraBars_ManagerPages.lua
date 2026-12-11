@@ -2122,8 +2122,13 @@ local function BuildFxEffects(frame, sy, cfg, apply)
                 local c = resolve()
                 if not c then return end
                 c.fxList = c.fxList or {}
-                if e then c.fxList[#c.fxList + 1] = e
+                if e then
+                    if i == #c.fxList + 1 then c.fxList[i] = e end
                 elseif c.fxList[i] then table.remove(c.fxList, i) end
+            end, function(i)
+                -- entries keep their number: the ones before it come first
+                local c = resolve()
+                if i > #(c and c.fxList or {}) + 1 then return "Import the entries before it first" end
             end)
         end
         addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
