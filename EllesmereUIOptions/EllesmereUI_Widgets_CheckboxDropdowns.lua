@@ -192,7 +192,9 @@ local function DualTint(v, isB)
         return 0.85, 0.3, 0.3
     end
 end
-local function CheckAccessors(accs, items, getFn, prefix)
+-- setFn (optional): setFn(key, on) ticks or clears one item, so Compare
+-- can import a box (dual items stay read only).
+local function CheckAccessors(accs, items, getFn, prefix, setFn)
     if type(items) == "function" then
         local ok, r = pcall(items); items = ok and r or nil
     end
@@ -210,7 +212,8 @@ local function CheckAccessors(accs, items, getFn, prefix)
                     end }
             else
                 accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true,
-                    getValue = function() return getFn(k) and true or false end }
+                    getValue = function() return getFn(k) and true or false end,
+                    setValue = setFn and function(v) setFn(k, v and true or false) end or nil }
             end
         end
     end
@@ -244,10 +247,11 @@ local function OrderAccessor(accs, items, orderFn, getFn, name)
     end }
 end
 
--- orderFn (optional): the list's drag order, as OrderAccessor.
-function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn)
+-- orderFn (optional): the list's drag order, as OrderAccessor. setFn
+-- (optional): setFn(key, on), lets Compare import single boxes.
+function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn, setFn)
     if type(rgn) ~= "table" or type(getFn) ~= "function" then return end
-    local accs = CheckAccessors({}, items, getFn)
+    local accs = CheckAccessors({}, items, getFn, nil, type(setFn) == "function" and setFn or nil)
     if orderFn then OrderAccessor(accs, items, orderFn, getFn, "Order") end
     rawset(rgn, "_cmpCfg", #accs > 0 and { type = "multi", text = label, accessors = accs } or nil)
 end
@@ -282,7 +286,7 @@ do
                     for _, cr in ipairs(row.captureRows) do Add(cr, nil, host or row) end
                 end
             elseif t == "reordercheck" and Fn(row.get) then
-                CheckAccessors(accs, row.items, row.get, pre)
+                CheckAccessors(accs, row.items, row.get, pre, Fn(row.set))
                 local of = row.cmpOrder or row.openOrder
                 if of then
                     OrderAccessor(accs, row.items, of, row.get, "Order")

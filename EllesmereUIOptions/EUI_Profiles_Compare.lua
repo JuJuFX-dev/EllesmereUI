@@ -1627,19 +1627,26 @@ local function EnsureBanner()
     end)
     banner._peek = peek
 
-    -- Take values from B on this page (Take.OpenDialog): an icon only, the
-    -- strip has no room for a name.
+    -- Import B's values on this page (Take.OpenDialog): an icon only, the
+    -- strip has no room for a name; tinted like the other buttons' labels.
     local take = BannerButton(box, 32, "", function() Take.OpenDialog() end)
     local ico = take:CreateTexture(nil, "OVERLAY")
     PP.Size(ico, 16, 16)
     ico:SetPoint("CENTER")
+    local function Tint(hover)
+        local c, o = EllesmereUI.WB_COLOURS, hover and 4 or 0
+        if c and c[17 + o] then ico:SetVertexColor(c[17 + o], c[18 + o], c[19 + o], c[20 + o])
+        else ico:SetVertexColor(1, 1, 1, hover and 1 or 0.9) end
+    end
+    take:HookScript("OnEnter", function() Tint(true) end)
+    take:HookScript("OnLeave", function() Tint(false) end)
     ico:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-download.png")
-    ico:SetVertexColor(1, 1, 1, 0.85)
+    Tint(false)
     PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
     take:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
             local why = Take.Why and Take.Why()
-            EllesmereUI.ShowWidgetTooltip(self, why or Lf("Take values from '%1$s'...", S.bName or "?"))
+            EllesmereUI.ShowWidgetTooltip(self, why or Lf("Import values from '%1$s'...", S.bName or "?"))
         end
     end)
     take:HookScript("OnLeave", function()
@@ -1746,7 +1753,6 @@ local function UpdateBanner(excluded)
     if banner._only then banner._only:SetShown(not excluded) end
     if banner._take then
         banner._take:SetShown(not excluded and not ROOT_MODULES[EllesmereUI:GetActiveModule() or ""])
-        banner._take:SetAlpha((Take.Why and Take.Why()) and 0.4 or 1)
     end
     if banner.FitBox then banner.FitBox() end
     local h = banner._onlyBHint
@@ -3110,17 +3116,6 @@ do
     local DeepCopy = EllesmereUI.Lite.DeepCopy
     local KIND = { toggle = "toggle", checkbox = "toggle", slider = "slider",
         dropdown = "dropdown", colorpicker = "color" }
-    -- Modules with a full refresh (the folders of REFRESH_FNS in
-    -- EllesmereUI_SpecOverrides.lua): several rows are one undo step whose
-    -- undo runs it. Nameplates is left out as in Apply to All (its link
-    -- writes Cooldown Manager data); any module not here takes row by row.
-    local REFRESH = {
-        EllesmereUICooldownManager = true, EllesmereUIMinimap = true, EllesmereUIResourceBars = true,
-        EllesmereUIActionBars = true, EllesmereUIUnitFrames = true, EllesmereUIRaidFrames = true,
-        EllesmereUIQuestTracker = true, EllesmereUIChat = true, EllesmereUIFriends = true,
-        EllesmereUIMythicTimer = true, EllesmereUIDamageMeters = true, EllesmereUIDataBars = true,
-        EllesmereUIQuickdraw = true, EllesmereUIAuraBuffReminders = true,
-    }
     local GREY_RGB = { 0.7, 0.7, 0.72 }
 
     -- A setting held by an override in A: the first line of the gold tip
@@ -3147,8 +3142,9 @@ do
 
     -- Why one difference cannot be taken, or nil.
     local function Reason(d, acc, aRow, held)
-        if d.item or not acc or acc.cmpOrder or acc.cmpList then return L("Lists are not taken") end
-        if not acc.setValue then return L("Cannot be taken") end
+        if acc and acc.cmpOrder then return L("Order cannot be imported yet") end
+        if d.item or not acc or (acc.cmpList and not acc.setValue) then return L("This list cannot be imported yet") end
+        if not acc.setValue then return L("Cannot be imported") end
         if held then return held end
         if d.bGone then return Lf("Only in '%1$s'", S.aName or "?") end
         local p = aRow[d.acc]
@@ -3168,19 +3164,16 @@ do
         local _, inB = UnderBKey(module, page, function() bVals = ReadCfgs(cfgs) end)
         local slots = {}
         if inB == false or not bVals then return slots end
-        local root = ROOT_MODULES[module or ""] and L("Profile-wide settings are not taken") or nil
+        local root = ROOT_MODULES[module or ""] and L("Profile-wide settings cannot be imported") or nil
         for i = 1, #regions do
             local aRow, bRow = aVals[i], bVals[i]
             local diffs = RowDiffs(cfgs[i], aRow, bRow)
             if diffs then
-                -- a row whose undo needs its own root or reload notice
-                -- (undoDeep, undoReload) takes as a step of its own
-                local cc = rawget(regions[i], "_captureCfg")
-                local solo = type(cc) == "table" and (cc.undoDeep or cc.undoReload) and true or nil
                 local slot = { title = RowTitle(cfgs[i]), frame = regions[i], items = {} }
                 for _, d in ipairs(diffs) do
                     local acc = d.accRef
-                    local it = { part = d.part, a = d.a, b = d.b, frame = regions[i] }
+                    local it = { part = d.part, a = d.a, b = d.b, frame = regions[i],
+                        aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB }
                     local held = (not d.item) and HeldBy(regions[i], acc) or nil
                     it.held = held
                     it.reason = root or Reason(d, acc, aRow, held)
@@ -3189,7 +3182,6 @@ do
                         v.n = p.n
                         for k = 1, p.n do v[k] = DeepCopy(p[k]) end
                         it.val, it.get, it.set = v, acc.getValue, acc.setValue
-                        it.solo = solo or ((acc.undoDeep or acc.undoReload) and true) or nil
                         it.kind = KIND[acc.type] or "dropdown"
                         if it.kind == "slider" then it.fmt = acc.step
                         elseif it.kind == "dropdown" and type(acc.values) == "table" then it.fmt = acc.values end
@@ -3233,16 +3225,6 @@ do
         return n
     end
 
-    -- The undo steps a take of items makes (Apply's split).
-    local function Steps(items, module)
-        local grouped, n = 0, 0
-        for _, it in ipairs(items) do
-            if it.solo or not REFRESH[module] then n = n + 1 else grouped = grouped + 1 end
-        end
-        if grouped == 1 then return n + 1 end
-        return n + (grouped > 1 and 1 or 0)
-    end
-
     -- Why nothing on the page can be taken right now, or nil.
     local function Blocked()
         if not (S.active and StillValid()) then return L("Compare has ended") end
@@ -3257,51 +3239,98 @@ do
         if not ok then geterrorhandler()(err) end
     end
 
-    -- Writes items whose value in A still differs from B's. Several
-    -- items of a module with a full refresh: one step over the module
-    -- profile (_UndoDo) whose undo runs that refresh. Every other item (one
-    -- alone, a row flagged undoDeep or undoReload, a module without a
-    -- refresh): a step of its own, as a click on its row (_UndoWrite). The
-    -- write is reported inside its step (_NotifySettingWrite: Compare
-    -- recounts, the editing guide warns as for a click). Returns the rows
-    -- that now hold B's value.
-    local function Apply(items, frame, label)
+    -- One undo step over several setters (the undo's own record): open
+    -- keeps every item's value before, close after; undo and redo run the
+    -- setters with one side's values (last item first for the old side),
+    -- then the module's full refresh where it has one.
+    local function ImportRecord(items, module)
+        local function Read(it)
+            local p = Pack(pcall(it.get))
+            if p then for k = 1, p.n do p[k] = DeepCopy(p[k]) end end
+            return p
+        end
+        local rec = {}
+        function rec.new() return { mixed = true } end
+        function rec.open(r)
+            r.old = {}
+            for i, it in ipairs(items) do r.old[i] = Read(it) end
+        end
+        function rec.close(r)
+            r.new = {}
+            local changed = false
+            for i, it in ipairs(items) do
+                r.new[i] = Read(it)
+                if not (r.new[i] and r.old[i] and SamePacked(r.new[i], r.old[i])) then changed = true end
+            end
+            return changed
+        end
+        function rec.holds(r, side)
+            local vals = r[side]
+            if not vals then return false end
+            for i, it in ipairs(items) do
+                local cur = Pack(pcall(it.get))
+                if not (cur and vals[i] and SamePacked(cur, vals[i])) then return false end
+            end
+            return true
+        end
+        function rec.apply(r, side)
+            local vals = r[side]
+            local n = #items
+            for j = 1, n do
+                local i = side == "old" and (n - j + 1) or j
+                local v = vals and vals[i]
+                if v then
+                    local c = { n = v.n }
+                    for k = 1, v.n do c[k] = DeepCopy(v[k]) end
+                    local ok, err = pcall(items[i].set, unpack(c, 1, c.n))
+                    if not ok then geterrorhandler()(err) end
+                end
+            end
+            if EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
+        end
+        return rec
+    end
+    local NO_ROOT = function() return nil end
+
+    -- Writes items whose value in A still differs from B's. A single
+    -- setting is a step of its own, as a click on its row (_UndoWrite);
+    -- several are one step (ImportRecord), whatever module or store they
+    -- write. The write is reported inside its step (_NotifySettingWrite:
+    -- Compare recounts, the editing guide warns as for a click). Returns the
+    -- rows that now hold B's value.
+    local function Apply(items, frame, tag)
         local module = EllesmereUI:GetActiveModule()
-        local group, solo = {}, {}
+        local live = {}
         for _, it in ipairs(items) do
             local cur = Pack(pcall(it.get))
-            if not (cur and SamePacked(cur, it.val)) then
-                local own = it.solo or not REFRESH[module]
-                local list = own and solo or group
-                list[#list + 1] = it
-            end
+            if not (cur and SamePacked(cur, it.val)) then live[#live + 1] = it end
         end
-        if #group == 1 then solo[#solo + 1] = table.remove(group) end
-        if #group == 0 and #solo == 0 then return 0 end
+        if #live == 0 then return 0 end
         EllesmereUI._settingsChanged = true
         local Notify = EllesmereUI._NotifySettingWrite
-        if #group > 0 then
-            EllesmereUI._UndoDo(frame, label, nil, true, function() EllesmereUI.RunModuleRefresh(module) end, function()
-                for _, it in ipairs(group) do Run(it) end
-                Notify(frame)
-            end)
-        end
-        for _, it in ipairs(solo) do
+        if #live == 1 then
+            local it = live[1]
             EllesmereUI._UndoWrite(it.frame, it.get, it.set, it.kind, it.fmt, function()
                 Run(it)
                 Notify(it.frame)
             end)
+        else
+            -- a diff step without a root falls back to the record (_UndoBegin)
+            local u = EllesmereUI._UndoBegin(frame, nil, nil, "diff", nil, nil, NO_ROOT, ImportRecord(live, module))
+            if u then u.labelTag = tag end
+            for _, it in ipairs(live) do Run(it) end
+            Notify(frame)
+            if u then EllesmereUI._UndoEnd(u) end
         end
         -- counted from a re-read: a setter that asks first may not have written
-        local rows = {}
-        for _, list in ipairs({ group, solo }) do
-            for _, it in ipairs(list) do
-                local cur = Pack(pcall(it.get))
-                if cur and SamePacked(cur, it.val) then rows[it.frame] = true end
+        local rows, n = {}, 0
+        for _, it in ipairs(live) do
+            local cur = Pack(pcall(it.get))
+            if cur and SamePacked(cur, it.val) and not rows[it.frame] then
+                rows[it.frame] = true
+                n = n + 1
             end
         end
-        local n = 0
-        for _ in pairs(rows) do n = n + 1 end
         return n
     end
 
@@ -3318,9 +3347,9 @@ do
             n._text:SetWordWrap(false)
             banner._takeNote = n
         end
-        local text = Lf("Took values from '%1$s'", ShortName(S.bName))
-        if more == 1 then text = text .. "  " .. L("1 more row can be taken now")
-        elseif more > 1 then text = text .. "  " .. Lf("%1$d more rows can be taken now", more) end
+        local text = Lf("Imported values from '%1$s'", ShortName(S.bName))
+        if more == 1 then text = text .. "  " .. L("1 more row can be imported now")
+        elseif more > 1 then text = text .. "  " .. Lf("%1$d more rows can be imported now", more) end
         n._text:SetText(text)
         n:SetPillWidth((n._text:GetUnboundedStringWidth() or 0) + 20)
         n:ClearAllPoints()
@@ -3351,7 +3380,7 @@ do
         for _, it in ipairs(slots[1].items) do
             if not it.reason then items[#items + 1] = it end
         end
-        local n = Apply(items, region, nil)
+        local n = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
         if n > 0 then After(before, n) end
     end
 
@@ -3377,19 +3406,25 @@ do
             end
         end
         if any then
-            table.insert(out, 1, { Lf("Click to use '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
+            table.insert(out, 1, { Lf("Click to import '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
         end
         return out
     end
 
     ---------------------------------------------------------------------------
-    --  The page dialog: every difference of the page, takeable ones with a
-    --  box (ticked), the others with their reason. Confirm reads the page
-    --  again and takes the ticked rows that still differ as one step.
+    --  The page dialog: every difference of the page by section, one line
+    --  each (box, setting, A's value -> B's value); a setting that cannot be
+    --  imported is faded, without a box, its reason in a tag. Confirm reads
+    --  the page again and imports the ticked settings that still differ, as
+    --  one undo step.
     ---------------------------------------------------------------------------
     local dlg
-    local ROW_H, LIST_W = 20, 432
+    local DLG_W, ROW_H, HEAD_H, PAD = 540, 24, 22, 16
+    local LIST_W = DLG_W - 2 * PAD
+    local COL_A, COL_ARROW, COL_B = 300, 380, 400   -- x of A's value end, the arrow, B's value
+    local WARN = { 0.88, 0.63, 0.25 }
     local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
+    local plain = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 
     -- Ticked rows are found again by title, setting and occurrence.
     local function Key(s, it, seen)
@@ -3398,32 +3433,43 @@ do
         return k .. "\31" .. seen[k]
     end
 
-    -- The count on Take, and the message naming the undo steps it makes.
+    -- The section a slot sits in (the page's section header), or its title.
+    local function SectionOf(region)
+        local row = region._isOptionRow and region or region:GetParent()
+        local hdr = row and row._sectionHeader
+        local name = hdr and (hdr._sectionNameLoc or (hdr._sectionName and L(hdr._sectionName)))
+        return name
+    end
+
     local function UpdateCount()
-        local n, items = 0, {}
-        for k in pairs(dlg._ticked) do
-            n = n + 1
-            items[#items + 1] = dlg._items[k]
-        end
-        if dlg._nTake == 0 then
-            dlg._msg:SetText(L("Nothing on this page can be taken."))
+        local n = 0
+        for _ in pairs(dlg._ticked) do n = n + 1 end
+        dlg._import._lbl:SetText(Lf("Import %1$d", n))
+        dlg._import:SetAlpha(n > 0 and 1 or 0.3)
+        dlg._import:EnableMouse(n > 0)
+        dlg._allText:SetText(n > 0 and L("None") or L("All"))
+        dlg._all:SetShown(dlg._nImport > 0)
+    end
+
+    -- A value cell: its text and, for a colour, a swatch before it.
+    local function Cell(ln, key, x, right, text, r, g, b, tr, tg, tb)
+        local fs, sw = ln[key], ln[key .. "Sw"]
+        fs:ClearAllPoints()
+        sw:ClearAllPoints()
+        fs:SetText(esc(text))
+        fs:SetTextColor(tr, tg, tb, 1)
+        local w = math.min(fs:GetStringWidth() or 0, 90)
+        fs:SetWidth(w + 1)
+        local swW = r and 14 or 0
+        if right then
+            fs:SetPoint("RIGHT", ln, "LEFT", x, 0)
+            if r then sw:SetPoint("RIGHT", fs, "LEFT", -4, 0) end
         else
-            local steps = Steps(items, EllesmereUI:GetActiveModule())
-            local text = Lf("The ticked rows of this page get '%1$s''s values in '%2$s'.", S.bName or "?", S.aName or "?")
-            if steps > 20 then
-                text = text .. " " .. Lf("%1$d undo steps: only the last 20 can be undone.", steps)
-            elseif steps > 1 then
-                text = text .. " " .. Lf("%1$d undo steps.", steps)
-            else
-                text = text .. " " .. L("One undo step.")
-            end
-            dlg._msg:SetText(text)
+            if r then sw:SetPoint("LEFT", ln, "LEFT", x, 0) end
+            fs:SetPoint("LEFT", ln, "LEFT", x + swW, 0)
         end
-        dlg._take._lbl:SetText(Lf("Take %1$d", n))
-        dlg._take:SetAlpha(n > 0 and 1 or 0.3)
-        dlg._take:EnableMouse(n > 0)
-        dlg._all._lbl:SetText(n > 0 and L("None") or L("All"))
-        dlg._all:SetShown(dlg._nTake > 0)
+        if r then sw._fill:SetColorTexture(r, g, b, 1) end
+        sw:SetShown(r ~= nil)
     end
 
     local function Line(i)
@@ -3432,46 +3478,137 @@ do
         ln = CreateFrame("Button", nil, dlg._list)
         PP.Size(ln, LIST_W, ROW_H)
         local box, _, _, apply = EllesmereUI.BuildCheckboxControl(ln, ln:GetFrameLevel() + 1)
-        PP.Point(box, "LEFT", ln, "LEFT", 14, 0)
+        PP.Point(box, "LEFT", ln, "LEFT", 4, 0)
         ln._box, ln._apply = box, apply
-        local fs = EllesmereUI.MakeFont(ln, 12, nil, 1, 1, 1, 0.85)
-        fs:SetJustifyH("LEFT")
-        fs:SetWordWrap(false)
-        ln._fs = fs
+        local name = EllesmereUI.MakeFont(ln, 12, nil, 1, 1, 1, 0.9)
+        name:SetJustifyH("LEFT")
+        name:SetWordWrap(false)
+        name:SetPoint("LEFT", ln, "LEFT", 30, 0)
+        ln._name = name
+        for _, k in ipairs({ "_a", "_b" }) do
+            local fs = EllesmereUI.MakeFont(ln, 12, nil, 1, 1, 1, 1)
+            fs:SetWordWrap(false)
+            fs:SetJustifyH(k == "_a" and "RIGHT" or "LEFT")
+            ln[k] = fs
+            local sw = CreateFrame("Frame", nil, ln)
+            PP.Size(sw, 10, 10)
+            local brd = sw:CreateTexture(nil, "ARTWORK", nil, 1)
+            brd:SetAllPoints()
+            brd:SetColorTexture(0.4, 0.4, 0.4, 1)
+            local fill = sw:CreateTexture(nil, "ARTWORK", nil, 2)
+            PP.Point(fill, "TOPLEFT", sw, "TOPLEFT", 1, -1)
+            PP.Point(fill, "BOTTOMRIGHT", sw, "BOTTOMRIGHT", -1, 1)
+            sw._fill = fill
+            ln[k .. "Sw"] = sw
+        end
+        local arrow = EllesmereUI.MakeFont(ln, 12, nil, 1, 1, 1, 0.45)
+        arrow:SetPoint("LEFT", ln, "LEFT", COL_ARROW, 0)
+        arrow:SetText("->")
+        ln._arrow = arrow
+        -- the reason tag: warn-coloured text in a thin frame after the name
+        local tag = CreateFrame("Frame", nil, ln)
+        local tagText = EllesmereUI.MakeFont(tag, 10, nil, WARN[1], WARN[2], WARN[3], 1)
+        tagText:SetPoint("LEFT", tag, "LEFT", 5, 0)
+        tagText:SetWordWrap(false)
+        if EllesmereUI.PP and EllesmereUI.PP.CreateBorder then
+            EllesmereUI.PP.CreateBorder(tag, WARN[1], WARN[2], WARN[3], 0.8, 1)
+        end
+        tag._text = tagText
+        ln._tag = tag
+        local sep = ln:CreateTexture(nil, "ARTWORK")
+        sep:SetColorTexture(1, 1, 1, 0.06)
+        PP.Point(sep, "BOTTOMLEFT", ln, "BOTTOMLEFT", 0, 0)
+        PP.Size(sep, LIST_W, 1)
+        ln._sep = sep
+        local head = EllesmereUI.MakeFont(ln, 10, nil, CMP_R, CMP_G, CMP_B, 1)
+        head:SetPoint("BOTTOMLEFT", ln, "BOTTOMLEFT", 4, 3)
+        ln._head = head
         ln:SetScript("OnClick", function(self)
             if not self._key then return end
             dlg._ticked[self._key] = (not dlg._ticked[self._key]) or nil
             self._apply(dlg._ticked[self._key] and true or false, true)
             UpdateCount()
         end)
+        ln:SetScript("OnEnter", function(self)
+            if self._why and EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._why) end
+        end)
+        ln:SetScript("OnLeave", function()
+            if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+        end)
         dlg._lines[i] = ln
         return ln
     end
 
+    -- A line as a section head (text) or a setting (it); nothing else shows.
+    local function Dress(ln, y, h, text, it, key)
+        ln:ClearAllPoints()
+        PP.Point(ln, "TOPLEFT", dlg._list, "TOPLEFT", 0, -y)
+        PP.Height(ln, h)
+        ln:SetAlpha(1)
+        ln._key, ln._why = nil, nil
+        local isHead = it == nil
+        ln._head:SetShown(isHead)
+        ln._sep:SetShown(not isHead)
+        for _, f in ipairs({ ln._name, ln._a, ln._b, ln._arrow }) do f:SetShown(not isHead) end
+        ln._box:Hide()
+        ln._tag:Hide()
+        ln._aSw:Hide(); ln._bSw:Hide()
+        if isHead then
+            ln._head:SetText(string.upper(esc(text)))
+            ln:EnableMouse(false)
+            ln:Show()
+            return
+        end
+        Cell(ln, "_a", COL_A, true, it.a, it.aR, it.aG, it.aB, 1, 1, 1)
+        Cell(ln, "_b", COL_B, false, it.b, it.bR, it.bG, it.bB, CMP_R, CMP_G, CMP_B)
+        ln._name:SetText(esc(it.part))
+        local nameW = math.min(ln._name:GetStringWidth() or 0, COL_A - 30 - 100)
+        if it.reason then
+            local why = plain(it.reason)
+            ln._why = why
+            ln._tag._text:SetText(esc(why))
+            local room = COL_A - 30 - nameW - 8 - 70
+            local tw = math.max(30, math.min((ln._tag._text:GetStringWidth() or 0) + 10, room))
+            ln._tag._text:SetWidth(tw - 10)
+            PP.Size(ln._tag, tw, 16)
+            ln._tag:ClearAllPoints()
+            PP.Point(ln._tag, "LEFT", ln, "LEFT", 30 + nameW + 8, 0)
+            ln._tag:Show()
+            ln:SetAlpha(0.45)
+            ln:EnableMouse(true)
+        else
+            ln._key = key
+            ln._box:Show()
+            ln._apply(true, false)
+            ln:EnableMouse(true)
+        end
+        ln._name:SetWidth(nameW + 1)
+        ln:Show()
+    end
+
     local function BuildDialog()
         local Close
-        local dimmer, f = EllesmereUI.BuildPopupShell("EUIProfileCompareTake", {
-            w = 480, h = 440,
+        local dimmer, f = EllesmereUI.BuildPopupShell("EUIProfileCompareImport", {
+            w = DLG_W, h = 460,
             onEscape = function() Close() end,
             onDimmerDown = function() Close() end,
         })
         dimmer:Hide()
         Close = function() dimmer:Hide() end
         f._dimmer, f._close = dimmer, Close
-        local title = EllesmereUI.MakeFont(f, 16, "", 1, 1, 1)
-        title:SetPoint("TOP", f, "TOP", 0, -20)
-        title:SetWidth(440)
+        local title = EllesmereUI.MakeFont(f, 14, "", 1, 1, 1)
+        title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -14)
+        title:SetJustifyH("LEFT")
         title:SetWordWrap(false)
+        title:SetWidth(LIST_W)
         f._title = title
-        local dim = EllesmereUI.TEXT_DIM or { r = 1, g = 1, b = 1, a = 0.7 }
-        local msg = EllesmereUI.MakeFont(f, 12, nil, dim.r, dim.g, dim.b, dim.a)
-        msg:SetPoint("TOP", title, "BOTTOM", 0, -8)
-        msg:SetWidth(430)
-        msg:SetJustifyH("CENTER")
-        f._msg = msg
+        local hr = f:CreateTexture(nil, "ARTWORK")
+        hr:SetColorTexture(1, 1, 1, 0.1)
+        PP.Point(hr, "TOPLEFT", f, "TOPLEFT", 0, -40)
+        PP.Size(hr, DLG_W, 1)
         local sf = CreateFrame("ScrollFrame", nil, f)
-        PP.Point(sf, "TOPLEFT", f, "TOPLEFT", 24, -84)
-        PP.Point(sf, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 96)
+        PP.Point(sf, "TOPLEFT", f, "TOPLEFT", PAD, -46)
+        PP.Point(sf, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, 92)
         local child = CreateFrame("Frame", nil, sf)
         PP.Size(child, LIST_W, 1)
         sf:SetScrollChild(child)
@@ -3481,22 +3618,30 @@ do
             self:SetVerticalScroll(math.min(maxV, math.max(0, self:GetVerticalScroll() - delta * ROW_H * 3)))
         end)
         f._sf, f._list, f._lines = sf, child, {}
-        local note = EllesmereUI.MakeFont(f, 11, nil, dim.r, dim.g, dim.b, dim.a)
-        note:SetPoint("BOTTOM", f, "BOTTOM", 0, 58)
-        note:SetWidth(430)
-        note:SetJustifyH("CENTER")
+        local fr = f:CreateTexture(nil, "ARTWORK")
+        fr:SetColorTexture(1, 1, 1, 0.1)
+        PP.Point(fr, "BOTTOMLEFT", f, "BOTTOMLEFT", 0, 86)
+        PP.Size(fr, DLG_W, 1)
+        local dim = EllesmereUI.TEXT_DIM or { r = 1, g = 1, b = 1, a = 0.7 }
+        local msg = EllesmereUI.MakeFont(f, 11, nil, dim.r, dim.g, dim.b, dim.a)
+        msg:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 66)
+        msg:SetWidth(LIST_W)
+        msg:SetJustifyH("LEFT")
+        f._msg = msg
+        local note = EllesmereUI.MakeFont(f, 11, nil, WARN[1], WARN[2], WARN[3], 1)
+        note:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 50)
+        note:SetWidth(LIST_W)
+        note:SetJustifyH("LEFT")
         f._note = note
-        local EG = EllesmereUI.ELLESMERE_GREEN or { r = 1, g = 1, b = 1 }
-        local take = EllesmereUI.MakePopupButton(f, "BOTTOMLEFT", f, "BOTTOM", 8, 13,
-            EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1, EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1)
-        take:SetScript("OnClick", function() Take.Confirm() end)
-        f._take = take
-        local cancel = EllesmereUI.MakePopupButton(f, "BOTTOMRIGHT", f, "BOTTOM", -8, 13,
-            1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
-        cancel._lbl:SetText(L("Cancel"))
-        cancel:SetScript("OnClick", function() Close() end)
-        -- All / None: ticks every takeable row, or clears every tick.
-        local all = BannerButton(f, 70, L("All"), function()
+        -- All / None: a dim text link, ticks every importable setting or none
+        local all = CreateFrame("Button", nil, f)
+        PP.Size(all, 90, 24)
+        PP.Point(all, "BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 14)
+        local allText = EllesmereUI.MakeFont(all, 12, nil, 1, 1, 1, 0.55)
+        allText:SetPoint("LEFT", all, "LEFT", 0, 0)
+        all:SetScript("OnEnter", function() allText:SetTextColor(1, 1, 1, 0.9) end)
+        all:SetScript("OnLeave", function() allText:SetTextColor(1, 1, 1, 0.55) end)
+        all:SetScript("OnClick", function()
             local any = next(f._ticked) ~= nil
             wipe(f._ticked)
             for _, ln in ipairs(f._lines) do
@@ -3507,63 +3652,56 @@ do
             end
             UpdateCount()
         end)
-        PP.Point(all, "BOTTOMLEFT", f, "BOTTOMLEFT", 24, 56)
-        f._all = all
+        f._all, f._allText = all, allText
+        local EG = EllesmereUI.ELLESMERE_GREEN or { r = 1, g = 1, b = 1 }
+        local import = EllesmereUI.MakePopupButton(f, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, 13,
+            EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1, EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1)
+        import:SetScript("OnClick", function() Take.Confirm() end)
+        f._import = import
+        local cancel = EllesmereUI.MakePopupButton(f, "BOTTOMRIGHT", import, "BOTTOMLEFT", -10, 0,
+            1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
+        cancel._lbl:SetText(L("Cancel"))
+        cancel:SetScript("OnClick", function() Close() end)
         EllesmereUI:RegisterOnHide(function() Close() end)
         return f
     end
 
     function Take.OpenDialog()
-        local why = Blocked()
-        if why or IsExcludedPage() then return end
+        if Blocked() or IsExcludedPage() then return end
         local slots = Take.Snap(PageSlots())
         dlg = dlg or BuildDialog()
-        dlg._ticked, dlg._items, dlg._nTake = {}, {}, 0
-        local n, seen, y = 0, {}, 0
-        local function Put(ln, x, text, r, g, b, a)
-            ln:ClearAllPoints()
-            PP.Point(ln, "TOPLEFT", dlg._list, "TOPLEFT", 0, -y)
-            ln._fs:ClearAllPoints()
-            ln._fs:SetPoint("LEFT", ln, "LEFT", x, 0)
-            ln._fs:SetPoint("RIGHT", ln, "RIGHT", -4, 0)
-            ln._fs:SetText(text)
-            ln._fs:SetTextColor(r, g, b, a)
-            ln:Show()
-            y = y + ROW_H
-        end
+        dlg._ticked, dlg._nImport = {}, 0
+        local n, seen, y, lastSec = 0, {}, 0, nil
         for _, s in ipairs(slots) do
-            n = n + 1
-            local head = Line(n)
-            head._key = nil
-            head._box:Hide()
-            head:EnableMouse(false)
-            Put(head, 0, esc(s.title), 1, 1, 1, 1)
+            local sec = SectionOf(s.frame) or s.title
+            if sec ~= lastSec then
+                lastSec = sec
+                n = n + 1
+                Dress(Line(n), y, HEAD_H, sec)
+                y = y + HEAD_H
+            end
             for _, it in ipairs(s.items) do
                 n = n + 1
-                local ln = Line(n)
                 local key = Key(s, it, seen)
-                if it.reason then
-                    ln._key = nil
-                    ln._box:Hide()
-                    ln:EnableMouse(false)
-                    -- a gold tip line carries colour codes: shown plain
-                    local why = it.reason:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-                    Put(ln, 40, esc(it.part) .. ":  " .. esc(why), GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], 0.8)
-                else
-                    ln._key = key
-                    dlg._ticked[key], dlg._items[key] = true, it
-                    dlg._nTake = dlg._nTake + 1
-                    ln._box:Show()
-                    ln._apply(true, false)
-                    ln:EnableMouse(true)
-                    Put(ln, 40, esc(it.part) .. "    " .. esc(it.a) .. "  ->  " .. TEAL .. esc(it.b) .. "|r", 1, 1, 1, 0.85)
+                Dress(Line(n), y, ROW_H, nil, it, key)
+                if not it.reason then
+                    dlg._ticked[key] = true
+                    dlg._nImport = dlg._nImport + 1
                 end
+                y = y + ROW_H
             end
         end
         for i = n + 1, #dlg._lines do dlg._lines[i]:Hide(); dlg._lines[i]._key = nil end
         PP.Height(dlg._list, math.max(1, y))
         dlg._sf:SetVerticalScroll(0)
-        dlg._title:SetText(Lf("Take values from '%1$s'", S.bName or "?"))
+        local page = EllesmereUI:GetActivePage()
+        dlg._title:SetText(Lf("Import from '%1$s' into '%2$s'", S.bName or "?", S.aName or "?")
+            .. (page and ("  |cff8a8a92- " .. esc(L(page)) .. "|r") or ""))
+        if dlg._nImport == 0 then
+            dlg._msg:SetText(L("Nothing on this page can be imported."))
+        else
+            dlg._msg:SetText(L("The ticked settings are imported as one undo step."))
+        end
         local module = EllesmereUI:GetActiveModule()
         local synced = EllesmereUI.IsProfileSynced
         if module and synced and synced(module, S.aName) then
@@ -3593,7 +3731,7 @@ do
         end
         dlg._close()
         if #items == 0 then return end
-        local n = Apply(items, items[1].frame, Lf("Values from '%1$s'", S.bName or "?"))
+        local n = Apply(items, items[1].frame, Lf("Import from '%1$s'", ShortName(S.bName)))
         if n > 0 then After(before, n) end
     end
 
