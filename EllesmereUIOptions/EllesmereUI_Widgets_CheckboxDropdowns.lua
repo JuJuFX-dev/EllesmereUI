@@ -202,14 +202,14 @@ local function CheckAccessors(accs, items, getFn, prefix)
             local name = type(it.label) == "string" and it.label or tostring(k)
             if it.dual then
                 -- both lanes as one line: Show / Hide / -, tinted like the boxes
-                accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix,
+                accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix, cmpList = true,
                     values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
                     getValue = function()
                         if getFn(k, true) then return "hide" end
                         return getFn(k) and "show" or "off"
                     end }
             else
-                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix,
+                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true,
                     getValue = function() return getFn(k) and true or false end }
             end
         end
@@ -300,11 +300,12 @@ do
                 -- the switch, and its colour while it is on in A or B
                 local getT = Fn(row.getToggle) or Fn(row.get)
                 if getT then
-                    accs[#accs + 1] = { type = "toggle", text = row.label, cmpPre = title, getValue = getT }
+                    accs[#accs + 1] = { type = "toggle", text = row.label, cmpPre = title, getValue = getT,
+                        setValue = Fn(row.setToggle) or Fn(row.set) }
                 end
                 if Fn(row.getColor) then
                     accs[#accs + 1] = { type = "colorpicker", text = row.label, cmpPre = title,
-                        hasAlpha = row.hasAlpha, getValue = row.getColor, cmpGate = getT }
+                        hasAlpha = row.hasAlpha, getValue = row.getColor, setValue = Fn(row.setColor), cmpGate = getT }
                 end
             elseif t == "multiswatch" then
                 -- as a page's multiSwatch slot (DualRow BuildHalf)
@@ -312,13 +313,13 @@ do
                     if type(sc) == "table" and Fn(sc.getValue) and sc.setValue then
                         local gp = sc.gradientPicker
                         accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or row.label, cmpPre = title,
-                            hasAlpha = sc.hasAlpha, getValue = sc.getValue,
+                            hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue,
                             cmpGate = type(gp) == "table" and gp.enabled or nil }
                     end
                 end
             elseif Fn(row.get) and (row.set or cmpOnly) and t ~= "button" then
                 accs[#accs + 1] = { type = t, text = row.label, cmpPre = title, getValue = row.get,
-                    hasAlpha = row.hasAlpha, min = row.min, max = row.max, step = row.step,
+                    setValue = Fn(row.set), hasAlpha = row.hasAlpha, min = row.min, max = row.max, step = row.step,
                     values = row.values, order = row.order }
             end
             -- the popup row a difference marks (CompareCogRows)

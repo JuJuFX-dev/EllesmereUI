@@ -791,6 +791,7 @@ end
 --  at the region's reset, re-levelled at its next dress).
 -------------------------------------------------------------------------------
 local ShowCard, HideCard   -- forward (the table card, below)
+local Take = {}            -- take values from B (filled below the walk)
 local StrikeSlot           -- forward (below HideMark)
 local function EnsureMark(region)
     local m = region._euiCmpMark
@@ -821,20 +822,25 @@ local function EnsureMark(region)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
     PP.Point(bar, "BOTTOMLEFT", m, "BOTTOMLEFT", 3, 5)
     PP.Width(bar, 2)
-    -- Badge: a round count (EllesmereUI.MakeCountPill, Panel), motion-only
-    -- and click-through, as the gold override info badge
-    -- (EUI_SpecOverrides_Borders.lua); the slot's top-right corner is empty.
+    -- Badge: a round count (EllesmereUI.MakeCountPill, Panel) in the slot's
+    -- empty top-right corner; hover shows the card, a click takes B's values.
     local badge = EllesmereUI.MakeCountPill(m, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
     badge:SetPoint("TOPRIGHT", m, "TOPRIGHT", -4, -4)
     badge:SetScript("OnEnter", function()
         badge:SetFill(CMP_R, CMP_G, CMP_B, 1)
-        if m._diffs then ShowCard(badge, m._title, m._diffs) end
+        if m._diffs then ShowCard(badge, m._title, m._diffs, nil, Take.Footer(region)) end
     end)
     badge:SetScript("OnLeave", function()
         badge:SetFill(CMP_R, CMP_G, CMP_B, 0.9)
         HideCard()
     end)
-    badge:SetMouseClickEnabled(false)
+    -- A click takes B's values of the slot (Take.Badge); the card says what.
+    badge:SetScript("OnMouseUp", function(_, button)
+        if button == "LeftButton" and badge:IsMouseOver() and m._diffs then
+            HideCard()
+            Take.Badge(region)
+        end
+    end)
     m._tint, m._count = tint, badge
     region._euiCmpMark = m
     local Pool = EllesmereUI._Pool
@@ -1041,8 +1047,10 @@ local function CardSwatch(i)
 end
 
 -- header: other column names (the selector's Entry | Rows | Only in), shown
--- plain; without it the heads are the two profiles.
-ShowCard = function(owner, title, diffs, header)
+-- plain; without it the heads are the two profiles. footer: lines under the
+-- table ({ text, r, g, b }), wrapped at 260 px (cells in cardCells.foot).
+cardCells.foot = {}
+ShowCard = function(owner, title, diffs, header, footer)
     if not card then
         card = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
         card:SetFrameStrata("TOOLTIP")
@@ -1129,6 +1137,20 @@ ShowCard = function(owner, title, diffs, header)
     end
     local x = { CARD_PAD, CARD_PAD + colW[1] + CARD_GAP, CARD_PAD + colW[1] + colW[2] + 2 * CARD_GAP }
     local w = math.max(x[3] + colW[3] + CARD_PAD, (cardCells[1]:GetStringWidth() or 0) + 2 * CARD_PAD)
+    local cardFoot, nFoot = cardCells.foot, footer and #footer or 0
+    for i = 1, nFoot do
+        local fs = cardFoot[i]
+        if not fs then
+            fs = EllesmereUI.MakeFont(card, 11, nil, 1, 1, 1, 0.85)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(true)
+            cardFoot[i] = fs
+        end
+        fs:SetWidth(0)
+        fs:SetText(footer[i][1])
+        fs:SetTextColor(footer[i][2] or 1, footer[i][3] or 1, footer[i][4] or 1, 1)
+        w = math.max(w, math.min(fs:GetUnboundedStringWidth() or 0, 260) + 2 * CARD_PAD)
+    end
     local nSet, nSw, used = 0, 0, 0
     n = 0
     for r = 1, #rows do
@@ -1179,7 +1201,28 @@ ShowCard = function(owner, title, diffs, header)
         PP.Point(dot, "TOPLEFT", card, "TOPLEFT", x[k + 1], -CARD_PAD - CARD_ROW - 3)
         dot:SetShown(profHead)
     end
-    card:SetSize(w, 2 * CARD_PAD + 2 * CARD_ROW + 1 + used - 3)
+    local h = 2 * CARD_PAD + 2 * CARD_ROW + 1 + used - 3
+    if nFoot > 0 then
+        local sep = CardSep(nSet + 1)
+        nSet = nSet + 1
+        sep:ClearAllPoints()
+        PP.Point(sep, "TOPLEFT", card, "TOPLEFT", CARD_PAD, -(h - CARD_PAD + 3))
+        PP.Size(sep, w - 2 * CARD_PAD, 1)
+        sep:Show()
+        local y = h - CARD_PAD + 3 + CARD_SEP + 1
+        for i = 1, nFoot do
+            local fs = cardFoot[i]
+            fs:ClearAllPoints()
+            fs:SetPoint("TOPLEFT", card, "TOPLEFT", CARD_PAD, -y)
+            fs:SetWidth(w - 2 * CARD_PAD)
+            fs:Show()
+            y = y + (fs:GetStringHeight() or CARD_ROW) + 3
+        end
+        h = y + CARD_PAD - 3
+    end
+    for i = nFoot + 1, #cardFoot do cardFoot[i]:Hide() end
+    for i = nSet + 1, #cardSeps do cardSeps[i]:Hide() end
+    card:SetSize(w, h)
     card:ClearAllPoints()
     card:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
     card:SetClampedToScreen(true)
@@ -1584,6 +1627,25 @@ local function EnsureBanner()
     end)
     banner._peek = peek
 
+    -- Take values from B on this page (Take.OpenDialog): an icon only, the
+    -- strip has no room for a name.
+    local take = BannerButton(box, 32, "", function() Take.OpenDialog() end)
+    local ico = take:CreateTexture(nil, "OVERLAY")
+    PP.Size(ico, 16, 16)
+    ico:SetPoint("CENTER")
+    ico:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-download.png")
+    ico:SetVertexColor(1, 1, 1, 0.85)
+    PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
+    take:HookScript("OnEnter", function(self)
+        if EllesmereUI.ShowWidgetTooltip then
+            EllesmereUI.ShowWidgetTooltip(self, Lf("Take values from '%1$s'...", S.bName or "?"))
+        end
+    end)
+    take:HookScript("OnLeave", function()
+        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+    end)
+    banner._take = take
+
     local only = BannerToggle(box, L("Only differences"))
     PP.Point(only, "LEFT", pillB, "RIGHT", 18, 0)
     PP.Point(peek, "LEFT", only, "RIGHT", 16, 0)
@@ -1608,12 +1670,12 @@ local function EnsureBanner()
     function banner.FitBox()
         local shown = peek:IsShown()
         close:ClearAllPoints()
-        if shown then PP.Point(close, "LEFT", peek, "RIGHT", 8, 0)
+        if shown then PP.Point(close, "LEFT", take, "RIGHT", 8, 0)
         else PP.Point(close, "LEFT", pillB, "RIGHT", 18, 0) end
         local function W(f) return f:GetWidth() or 0 end
         local w = 14 + (bannerText:GetStringWidth() or 0) + 12 + W(pillA) + 8
             + (vs:GetStringWidth() or 0) + 8 + W(pillB) + 18 + W(close) + 9
-        if shown then w = w + W(only) + 16 + W(peek) + 8 end
+        if shown then w = w + W(only) + 16 + W(peek) + 8 + W(take) + 8 end
         box:SetWidth(math.ceil(w))
     end
 
@@ -1679,6 +1741,7 @@ local function UpdateBanner(excluded)
     UpdateShows()
     if banner._peek then banner._peek:SetShown(not excluded) end
     if banner._only then banner._only:SetShown(not excluded) end
+    if banner._take then banner._take:SetShown(not excluded) end
     if banner.FitBox then banner.FitBox() end
     local h = banner._onlyBHint
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
@@ -3031,6 +3094,440 @@ RequestWalk = function()
 end
 
 -------------------------------------------------------------------------------
+--  Take from B: B's value of a differing row written into A through the
+--  row's own setter, as one undo step (a badge click, or the page dialog of
+--  the strip's take button). B is never written. Every row is read into
+--  accessors before the first write: a setter that rebuilds the page hands
+--  its regions to other rows.
+-------------------------------------------------------------------------------
+do
+    local DeepCopy = EllesmereUI.Lite.DeepCopy
+    local KIND = { toggle = "toggle", checkbox = "toggle", slider = "slider",
+        dropdown = "dropdown", colorpicker = "color" }
+    -- Modules with a full refresh (the folders of REFRESH_FNS in
+    -- EllesmereUI_SpecOverrides.lua): several rows are one undo step whose
+    -- undo runs it. Nameplates is left out as in Apply to All (its link
+    -- writes Cooldown Manager data); any module not here takes row by row.
+    local REFRESH = {
+        EllesmereUICooldownManager = true, EllesmereUIMinimap = true, EllesmereUIResourceBars = true,
+        EllesmereUIActionBars = true, EllesmereUIUnitFrames = true, EllesmereUIRaidFrames = true,
+        EllesmereUIQuestTracker = true, EllesmereUIChat = true, EllesmereUIFriends = true,
+        EllesmereUIMythicTimer = true, EllesmereUIDamageMeters = true, EllesmereUIDataBars = true,
+        EllesmereUIQuickdraw = true, EllesmereUIAuraBuffReminders = true,
+    }
+    local GREY_RGB = { 0.7, 0.7, 0.72 }
+
+    -- A key held by an override in A: the first line of the gold tip (any
+    -- group, also another spec's or an inactive conditional's), or the live
+    -- conditional's label.
+    local function HeldBy(region)
+        local tip = region._specOvTip
+        if type(tip) == "string" and tip ~= "" then return tip:match("^[^\n]+") or tip end
+        local ca = region._specOvCondActive
+        if ca and ca:IsShown() then
+            return (ca._label and ca._label:GetText()) or L("Overridden in this profile")
+        end
+    end
+
+    -- Why one difference cannot be taken, or nil.
+    local function Reason(d, acc, aRow, held)
+        if d.item or not acc or acc.cmpOrder or acc.cmpList then return L("Lists are not taken") end
+        if not acc.setValue then return L("Cannot be taken") end
+        if held then return held end
+        if d.bGone then return Lf("Only in '%1$s'", S.aName or "?") end
+        local p = aRow[d.acc]
+        if aRow.off or not p or p[1] == nil then return Lf("Only in '%1$s'", S.bName or "?") end
+        if acc.cmpGate and not (aRow.gate and aRow.gate[d.acc]) then return L("Not shown in this profile") end
+        return nil
+    end
+
+    -- regions -> slots { title, frame, items }; item { part, a, b, reason }
+    -- and, when takeable, its accessors and a copy of B's value (no table of
+    -- B's copy reaches A).
+    function Take.Snap(regions)
+        local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
+        local cfgs = {}
+        for i = 1, #regions do cfgs[i] = EllesmereUI.CompareSlotCfg(regions[i]) end
+        local aVals, bVals = ReadCfgs(cfgs), nil
+        local _, inB = UnderBKey(module, page, function() bVals = ReadCfgs(cfgs) end)
+        local slots = {}
+        if inB == false or not bVals then return slots end
+        local root = ROOT_MODULES[module or ""] and L("Profile-wide settings are not taken") or nil
+        for i = 1, #regions do
+            local aRow, bRow = aVals[i], bVals[i]
+            local diffs = RowDiffs(cfgs[i], aRow, bRow)
+            if diffs then
+                local held = HeldBy(regions[i])
+                local slot = { title = RowTitle(cfgs[i]), frame = regions[i], items = {}, held = held }
+                for _, d in ipairs(diffs) do
+                    local acc = d.accRef
+                    local it = { part = d.part, a = d.a, b = d.b, frame = regions[i] }
+                    it.reason = root or Reason(d, acc, aRow, held)
+                    if not it.reason then
+                        local p, v = bRow[d.acc], {}
+                        v.n = p.n
+                        for k = 1, p.n do v[k] = DeepCopy(p[k]) end
+                        it.val, it.get, it.set = v, acc.getValue, acc.setValue
+                        it.kind = KIND[acc.type] or "dropdown"
+                        if it.kind == "slider" then it.fmt = acc.step
+                        elseif it.kind == "dropdown" and type(acc.values) == "table" then it.fmt = acc.values end
+                    end
+                    slot.items[#slot.items + 1] = it
+                end
+                slots[#slots + 1] = slot
+            end
+        end
+        return slots
+    end
+
+    local function PageSlots()
+        local root, out = _G.EllesmereUIFrame, {}
+        if root and root:IsShown() then CollectSlots(root, out, false) end
+        return out
+    end
+
+    local function Takeable(slots)
+        local n = 0
+        for _, s in ipairs(slots) do
+            for _, it in ipairs(s.items) do
+                if not it.reason then n = n + 1 end
+            end
+        end
+        return n
+    end
+
+    -- Why nothing on the page can be taken right now, or nil.
+    local function Blocked()
+        if not (S.active and StillValid()) then return L("Compare has ended") end
+        if S.peeking then return L("Not while peeking") end
+        if InCombatLockdown() then return L("Not in combat") end
+        if S.onlyInA then return Lf("Only in '%1$s'", S.aName or "?") end
+        return nil
+    end
+
+    local function Run(it)
+        local ok, err = pcall(it.set, unpack(it.val, 1, it.val.n))
+        if not ok then geterrorhandler()(err) end
+    end
+
+    -- Writes items whose value in A still differs from B's. One item: a
+    -- step of its own, as a click on its row (_UndoWrite). Several: one step
+    -- over the module profile (_UndoDo) whose undo runs the module refresh;
+    -- a module without one takes them as a step each. The write is reported
+    -- inside the step (_NotifySettingWrite: Compare recounts, the editing
+    -- guide warns as for a click). Returns the number written.
+    local function Apply(items, frame, label)
+        local module = EllesmereUI:GetActiveModule()
+        local live = {}
+        for _, it in ipairs(items) do
+            local cur = Pack(pcall(it.get))
+            if not (cur and SamePacked(cur, it.val)) then live[#live + 1] = it end
+        end
+        if #live == 0 then return 0 end
+        EllesmereUI._settingsChanged = true
+        local Notify = EllesmereUI._NotifySettingWrite
+        if #live == 1 or not REFRESH[module] then
+            for _, it in ipairs(live) do
+                EllesmereUI._UndoWrite(it.frame, it.get, it.set, it.kind, it.fmt, function()
+                    Run(it)
+                    Notify(it.frame)
+                end)
+            end
+        else
+            EllesmereUI._UndoDo(frame, label, nil, true, function() EllesmereUI.RunModuleRefresh(module) end, function()
+                for _, it in ipairs(live) do Run(it) end
+                Notify(frame)
+            end)
+        end
+        return #live
+    end
+
+    -- The strip's note after a take: what was taken, and the rows a taken
+    -- parent switch made takeable (before: takeable on the page before).
+    local function Notice(taken, more)
+        if not banner then return end
+        local n = banner._takeNote
+        if not n then
+            n = EllesmereUI.MakePill(banner, 24)
+            n:SetFill(CMP_R, CMP_G, CMP_B, 0.12)
+            n._text = EllesmereUI.MakeFont(n._top, 12, nil, CMP_R, CMP_G, CMP_B, 1)
+            n._text:SetPoint("LEFT", n, "LEFT", 10, 0)
+            n._text:SetWordWrap(false)
+            banner._takeNote = n
+        end
+        local text = Lf("Took %1$d from '%2$s'", taken, ShortName(S.bName))
+        if more > 0 then text = text .. "  " .. Lf("%1$d more rows can be taken now", more) end
+        n._text:SetText(text)
+        n:SetPillWidth((n._text:GetUnboundedStringWidth() or 0) + 20)
+        n:ClearAllPoints()
+        local obh = banner._onlyBHint
+        n:SetPoint("LEFT", (obh and obh:IsShown()) and obh or banner._box, "RIGHT", 10, 0)
+        n:Show()
+        n._gen = (n._gen or 0) + 1
+        local gen = n._gen
+        C_Timer.After(8, function() if n._gen == gen then n:Hide() end end)
+    end
+    Take.Notice = Notice
+
+    local function After(before, taken)
+        EllesmereUI:RefreshPage()
+        C_Timer.After(0, function()
+            if not S.active then return end
+            Notice(taken, Takeable(Take.Snap(PageSlots())) - (before - taken))
+        end)
+    end
+
+    -- A badge click: every takeable difference of the slot.
+    function Take.Badge(region)
+        if Blocked() then return end
+        local slots = Take.Snap({ region })
+        if not slots[1] or Takeable(slots) == 0 then return end
+        local before = Takeable(Take.Snap(PageSlots()))
+        local items = {}
+        for _, it in ipairs(slots[1].items) do
+            if not it.reason then items[#items + 1] = it end
+        end
+        local n = Apply(items, region, nil)
+        if n > 0 then After(before, n) end
+    end
+
+    -- The card's footer: the click's effect first, then each difference it
+    -- leaves and why.
+    function Take.Footer(region)
+        if not S.active then return nil end
+        local why = Blocked()
+        if why then return { { why, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] } } end
+        local s = Take.Snap({ region })[1]
+        if not s then return nil end
+        local out, seen, any = {}, {}, false
+        for _, it in ipairs(s.items) do
+            if it.reason then
+                -- an override holds the whole slot: its line once, without a setting
+                local named = it.reason ~= s.held and (#s.items > 1 or it.part ~= s.title)
+                local line = named and Lf("%1$s: %2$s", it.part, it.reason) or it.reason
+                if not seen[line] then
+                    seen[line] = true
+                    out[#out + 1] = { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] }
+                end
+            else
+                any = true
+            end
+        end
+        if any then
+            table.insert(out, 1, { Lf("Click to use '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
+        end
+        return out
+    end
+
+    ---------------------------------------------------------------------------
+    --  The page dialog: every difference of the page, takeable ones with a
+    --  box (ticked), the others with their reason. Confirm reads the page
+    --  again and takes the ticked rows that still differ as one step.
+    ---------------------------------------------------------------------------
+    local dlg
+    local ROW_H, LIST_W = 20, 432
+    local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
+
+    -- Ticked rows are found again by title, setting and occurrence.
+    local function Key(s, it, seen)
+        local k = s.title .. "\31" .. it.part
+        seen[k] = (seen[k] or 0) + 1
+        return k .. "\31" .. seen[k]
+    end
+
+    local function UpdateCount()
+        local n = 0
+        for _ in pairs(dlg._ticked) do n = n + 1 end
+        dlg._take._lbl:SetText(Lf("Take %1$d", n))
+        dlg._take:SetAlpha(n > 0 and 1 or 0.3)
+        dlg._take:EnableMouse(n > 0)
+        dlg._all._lbl:SetText(n > 0 and L("None") or L("All"))
+        dlg._all:SetShown(dlg._nTake > 0)
+    end
+
+    local function Line(i)
+        local ln = dlg._lines[i]
+        if ln then return ln end
+        ln = CreateFrame("Button", nil, dlg._list)
+        PP.Size(ln, LIST_W, ROW_H)
+        local box, _, _, apply = EllesmereUI.BuildCheckboxControl(ln, ln:GetFrameLevel() + 1)
+        PP.Point(box, "LEFT", ln, "LEFT", 14, 0)
+        ln._box, ln._apply = box, apply
+        local fs = EllesmereUI.MakeFont(ln, 12, nil, 1, 1, 1, 0.85)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        ln._fs = fs
+        ln:SetScript("OnClick", function(self)
+            if not self._key then return end
+            dlg._ticked[self._key] = (not dlg._ticked[self._key]) or nil
+            self._apply(dlg._ticked[self._key] and true or false, true)
+            UpdateCount()
+        end)
+        dlg._lines[i] = ln
+        return ln
+    end
+
+    local function BuildDialog()
+        local Close
+        local dimmer, f = EllesmereUI.BuildPopupShell("EUIProfileCompareTake", {
+            w = 480, h = 440,
+            onEscape = function() Close() end,
+            onDimmerDown = function() Close() end,
+        })
+        dimmer:Hide()
+        Close = function() dimmer:Hide() end
+        f._dimmer, f._close = dimmer, Close
+        local title = EllesmereUI.MakeFont(f, 16, "", 1, 1, 1)
+        title:SetPoint("TOP", f, "TOP", 0, -20)
+        title:SetWidth(440)
+        title:SetWordWrap(false)
+        f._title = title
+        local dim = EllesmereUI.TEXT_DIM or { r = 1, g = 1, b = 1, a = 0.7 }
+        local msg = EllesmereUI.MakeFont(f, 12, nil, dim.r, dim.g, dim.b, dim.a)
+        msg:SetPoint("TOP", title, "BOTTOM", 0, -8)
+        msg:SetWidth(430)
+        msg:SetJustifyH("CENTER")
+        f._msg = msg
+        local sf = CreateFrame("ScrollFrame", nil, f)
+        PP.Point(sf, "TOPLEFT", f, "TOPLEFT", 24, -84)
+        PP.Point(sf, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -24, 96)
+        local child = CreateFrame("Frame", nil, sf)
+        PP.Size(child, LIST_W, 1)
+        sf:SetScrollChild(child)
+        sf:EnableMouseWheel(true)
+        sf:SetScript("OnMouseWheel", function(self, delta)
+            local maxV = math.max(0, child:GetHeight() - self:GetHeight())
+            self:SetVerticalScroll(math.min(maxV, math.max(0, self:GetVerticalScroll() - delta * ROW_H * 3)))
+        end)
+        f._sf, f._list, f._lines = sf, child, {}
+        local note = EllesmereUI.MakeFont(f, 11, nil, dim.r, dim.g, dim.b, dim.a)
+        note:SetPoint("BOTTOM", f, "BOTTOM", 0, 58)
+        note:SetWidth(430)
+        note:SetJustifyH("CENTER")
+        f._note = note
+        local EG = EllesmereUI.ELLESMERE_GREEN or { r = 1, g = 1, b = 1 }
+        local take = EllesmereUI.MakePopupButton(f, "BOTTOMLEFT", f, "BOTTOM", 8, 13,
+            EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1, EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1)
+        take:SetScript("OnClick", function() Take.Confirm() end)
+        f._take = take
+        local cancel = EllesmereUI.MakePopupButton(f, "BOTTOMRIGHT", f, "BOTTOM", -8, 13,
+            1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
+        cancel._lbl:SetText(L("Cancel"))
+        cancel:SetScript("OnClick", function() Close() end)
+        -- All / None: ticks every takeable row, or clears every tick.
+        local all = BannerButton(f, 70, L("All"), function()
+            local any = next(f._ticked) ~= nil
+            wipe(f._ticked)
+            for _, ln in ipairs(f._lines) do
+                if ln:IsShown() and ln._key then
+                    if not any then f._ticked[ln._key] = true end
+                    ln._apply(not any, false)
+                end
+            end
+            UpdateCount()
+        end)
+        PP.Point(all, "BOTTOMLEFT", f, "BOTTOMLEFT", 24, 56)
+        f._all = all
+        EllesmereUI:RegisterOnHide(function() Close() end)
+        return f
+    end
+
+    function Take.OpenDialog()
+        local why = Blocked()
+        if why or IsExcludedPage() then return end
+        local slots = Take.Snap(PageSlots())
+        dlg = dlg or BuildDialog()
+        dlg._ticked, dlg._nTake = {}, 0
+        local n, seen, y = 0, {}, 0
+        local function Put(ln, x, text, r, g, b, a)
+            ln:ClearAllPoints()
+            PP.Point(ln, "TOPLEFT", dlg._list, "TOPLEFT", 0, -y)
+            ln._fs:ClearAllPoints()
+            ln._fs:SetPoint("LEFT", ln, "LEFT", x, 0)
+            ln._fs:SetPoint("RIGHT", ln, "RIGHT", -4, 0)
+            ln._fs:SetText(text)
+            ln._fs:SetTextColor(r, g, b, a)
+            ln:Show()
+            y = y + ROW_H
+        end
+        for _, s in ipairs(slots) do
+            n = n + 1
+            local head = Line(n)
+            head._key = nil
+            head._box:Hide()
+            head:EnableMouse(false)
+            Put(head, 0, esc(s.title), 1, 1, 1, 1)
+            for _, it in ipairs(s.items) do
+                n = n + 1
+                local ln = Line(n)
+                local key = Key(s, it, seen)
+                if it.reason then
+                    ln._key = nil
+                    ln._box:Hide()
+                    ln:EnableMouse(false)
+                    Put(ln, 40, esc(it.part) .. ":  " .. esc(it.reason), GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], 0.8)
+                else
+                    ln._key = key
+                    dlg._ticked[key] = true
+                    dlg._nTake = dlg._nTake + 1
+                    ln._box:Show()
+                    ln._apply(true, false)
+                    ln:EnableMouse(true)
+                    Put(ln, 40, esc(it.part) .. "    " .. esc(it.a) .. "  ->  " .. TEAL .. esc(it.b) .. "|r", 1, 1, 1, 0.85)
+                end
+            end
+        end
+        for i = n + 1, #dlg._lines do dlg._lines[i]:Hide(); dlg._lines[i]._key = nil end
+        PP.Height(dlg._list, math.max(1, y))
+        dlg._sf:SetVerticalScroll(0)
+        dlg._title:SetText(Lf("Take values from '%1$s'", S.bName or "?"))
+        if #slots == 0 then
+            dlg._msg:SetText(L("Nothing on this page differs."))
+        else
+            dlg._msg:SetText(Lf("The ticked rows of this page get '%1$s''s values in '%2$s', as one undo step.",
+                S.bName or "?", S.aName or "?"))
+        end
+        local module = EllesmereUI:GetActiveModule()
+        local sm = EllesmereUIDB and EllesmereUIDB.syncedModules
+        local t = sm and module and sm[module]
+        if type(t) == "table" and t[S.aName] then
+            dlg._note:SetText(Lf("'%1$s' is synced for this module: the synced profiles get these values at the next logout or profile switch.", S.aName))
+        else
+            dlg._note:SetText("")
+        end
+        UpdateCount()
+        dlg._dimmer:Show()
+    end
+
+    function Take.Confirm()
+        if not dlg then return end
+        if InCombatLockdown() then
+            dlg._msg:SetText(L("Not in combat. Nothing was changed."))
+            return
+        end
+        if Blocked() then dlg._close(); return end
+        local slots = Take.Snap(PageSlots())
+        local before = Takeable(slots)
+        local items, seen = {}, {}
+        for _, s in ipairs(slots) do
+            for _, it in ipairs(s.items) do
+                local key = Key(s, it, seen)
+                if not it.reason and dlg._ticked[key] then items[#items + 1] = it end
+            end
+        end
+        dlg._close()
+        if #items == 0 then return end
+        local n = Apply(items, items[1].frame, Lf("Values from '%1$s'", S.bName or "?"))
+        if n > 0 then After(before, n) end
+    end
+
+    function Take.Close()
+        if dlg then dlg._close() end
+        if banner and banner._takeNote then banner._takeNote:Hide() end
+    end
+end
+
+-------------------------------------------------------------------------------
 --  Peek: the page is built again under B (RefreshPage(true) in one swap, its
 --  widgets read once more under B), so rows only B has show too; the real
 --  profiles are back while the build keeps showing B, its rows marked against
@@ -4123,6 +4620,7 @@ End = function(keep)
     local wasPeeking = S.peeking
     local peekBuilt = S.peekBuild
     S.peeking, S.onlyInA, S.peekBuild, S.peekGone = false, false, nil, nil
+    Take.Close()
     Spells.ClearMarks()
     if EllesmereUI.SetStrike then ClearStrikes() end
     S.active = false
