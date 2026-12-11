@@ -281,6 +281,8 @@ function GO.DropdownSpec(desc, text, tooltip)
         disabledTooltip = lockTip,
         rawTooltip = lockRaw,
         getValue = getStyle,
+        -- Compare Profiles: a style that asks first is imported on its own
+        cmpAsks = desc.confirm ~= nil or nil,
         setValue = function(v)
             local function commit()
                 PickStyle(desc, v, getStyle())
