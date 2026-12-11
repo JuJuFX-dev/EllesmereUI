@@ -3123,12 +3123,22 @@ do
     }
     local GREY_RGB = { 0.7, 0.7, 0.72 }
 
-    -- A key held by an override in A: the first line of the gold tip (any
-    -- group, also another spec's or an inactive conditional's), or the live
-    -- conditional's label.
-    local function HeldBy(region)
-        local tip = region._specOvTip
+    -- A setting held by an override in A: the first line of the gold tip
+    -- (any group, also another spec's or an inactive conditional's), traced
+    -- for the one accessor (SpecOverrides_AccessorHeldTip); without that
+    -- function the slot's own gold tip or live conditional overlay.
+    local function FirstLine(tip)
         if type(tip) == "string" and tip ~= "" then return tip:match("^[^\n]+") or tip end
+    end
+    local function HeldBy(region, acc)
+        local per = EllesmereUI.SpecOverrides_AccessorHeldTip
+        if per then
+            if not acc then return nil end
+            local ok, tip = pcall(per, acc)
+            return ok and FirstLine(tip) or nil
+        end
+        local tip = FirstLine(region._specOvTip)
+        if tip then return tip end
         local ca = region._specOvCondActive
         if ca and ca:IsShown() then
             return (ca._label and ca._label:GetText()) or L("Overridden in this profile")
@@ -3163,15 +3173,16 @@ do
             local aRow, bRow = aVals[i], bVals[i]
             local diffs = RowDiffs(cfgs[i], aRow, bRow)
             if diffs then
-                local held = HeldBy(regions[i])
                 -- a row whose undo needs its own root or reload notice
                 -- (undoDeep, undoReload) takes as a step of its own
                 local cc = rawget(regions[i], "_captureCfg")
                 local solo = type(cc) == "table" and (cc.undoDeep or cc.undoReload) and true or nil
-                local slot = { title = RowTitle(cfgs[i]), frame = regions[i], items = {}, held = held }
+                local slot = { title = RowTitle(cfgs[i]), frame = regions[i], items = {} }
                 for _, d in ipairs(diffs) do
                     local acc = d.accRef
                     local it = { part = d.part, a = d.a, b = d.b, frame = regions[i] }
+                    local held = (not d.item) and HeldBy(regions[i], acc) or nil
+                    it.held = held
                     it.reason = root or Reason(d, acc, aRow, held)
                     if not it.reason then
                         local p, v = bRow[d.acc], {}
@@ -3184,6 +3195,20 @@ do
                         elseif it.kind == "dropdown" and type(acc.values) == "table" then it.fmt = acc.values end
                     end
                     slot.items[#slot.items + 1] = it
+                end
+                -- A gold slot where no setting traced as held (a trace that
+                -- could not run): every setting stays blocked.
+                local gold = EllesmereUI.SpecOverrides_AccessorHeldTip and FirstLine(regions[i]._specOvTip)
+                if gold then
+                    local found = false
+                    for _, it in ipairs(slot.items) do
+                        if it.held then found = true; break end
+                    end
+                    if not found then
+                        for _, it in ipairs(slot.items) do
+                            if not it.reason then it.reason, it.val = gold, nil end
+                        end
+                    end
                 end
                 slots[#slots + 1] = slot
             end
@@ -3341,8 +3366,7 @@ do
         local out, seen, any = {}, {}, false
         for _, it in ipairs(s.items) do
             if it.reason then
-                -- an override holds the whole slot: its line once, without a setting
-                local named = it.reason ~= s.held and (#s.items > 1 or it.part ~= s.title)
+                local named = #s.items > 1 or it.part ~= s.title
                 local line = named and Lf("%1$s: %2$s", it.part, it.reason) or it.reason
                 if not seen[line] then
                     seen[line] = true
