@@ -2403,6 +2403,13 @@ local function BuildDisplayLayout(parent, y, ctx)
     for pos, pr in pairs(posToRegion) do
         EllesmereUI.CompareCogChecklists(pr[1][pr[2]], { rows = { { type = "reordercheck", items = coreItems,
             get = function(k) return CoreHas(pos, k) end,
+            -- an import from the other profile writes as the slot dropdown's box does
+            set = function(k, v)
+                CoreSet(pos, k, v)
+                if k == "rare" or k == "quest" or k == "questtext" then ns.RefreshQuestObjective() end
+                RefreshAllSlots()
+                optState.RefreshCoreEyes()
+            end,
             cmpOrder = function() return CoreOrderKeys(pos) end } } })
     end
 
