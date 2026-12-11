@@ -3158,6 +3158,7 @@ do
             return nil
         end
         if not acc then return L("Cannot be imported") end
+        if acc.cmpNoImport then return L("Ids differ per profile: set it by hand") end
         if acc.cmpOrder and not acc.setValue then return L("Order cannot be imported yet") end
         if acc.cmpList and not acc.setValue then return L("This list cannot be imported yet") end
         if not acc.setValue then return L("Cannot be imported") end
@@ -3177,10 +3178,22 @@ do
         local cfgs = {}
         for i = 1, #regions do cfgs[i] = EllesmereUI.CompareSlotCfg(regions[i]) end
         local aVals, bVals = ReadCfgs(cfgs), nil
-        local _, inB = UnderBKey(module, page, function() bVals = ReadCfgs(cfgs) end)
+        -- Selector keys are ids counted per profile (BM indicators, PAB
+        -- bars): the same key may name another entry in B. Its label under
+        -- A and under B must match, else nothing on the page is imported.
+        local PV = EllesmereUI.PageVariants
+        local v = PV and module and page and PV(module, page)
+        local key = v and v.currentKey
+        local labA, labB = key ~= nil and v.label and v.label(key) or nil, nil
+        local _, inB = UnderBKey(module, page, function()
+            bVals = ReadCfgs(cfgs)
+            local vb = labA and PV(module, page)
+            labB = vb and vb.label and vb.label(key) or nil
+        end)
         local slots = {}
         if inB == false or not bVals then return slots end
         local root = ROOT_MODULES[module or ""] and L("Profile-wide settings cannot be imported") or nil
+        if not root and labA and labA ~= labB then root = Lf("Another entry in '%1$s'", S.bName or "?") end
         for i = 1, #regions do
             local aRow, bRow = aVals[i], bVals[i]
             local diffs = RowDiffs(cfgs[i], aRow, bRow)
@@ -3223,7 +3236,11 @@ do
                         local deep = acc.undoDeep or (type(cc) == "table" and cc.undoDeep)
                         it.deepFn = type(deep) == "function" and deep or nil
                         it.after = acc.undoAfter or (type(cc) == "table" and cc.undoAfter) or nil
+                        it.reload = acc.undoReload or (type(cc) == "table" and cc.undoReload) or nil
                         it.asks = acc.cmpAsks and true or nil
+                        -- a row the undo never records (SlotOf's noUndo rule)
+                        local own = type(cc) == "table" and (cc.accessors and cc.accessors[1] or cc)
+                        it.noUndo = (acc.noUndo or (own and own.noUndo) or rawget(regions[i], "_noUndo")) and true or nil
                         it.kind = KIND[acc.type] or "dropdown"
                         if it.kind == "slider" then it.fmt = acc.step
                         elseif it.kind == "dropdown" and type(acc.values) == "table" then it.fmt = acc.values end
@@ -3231,12 +3248,13 @@ do
                     slot.items[#slot.items + 1] = it
                 end
                 -- A gold slot where no setting traced as held (a trace that
-                -- could not run): every setting stays blocked.
+                -- could not run): every setting stays blocked. The held one
+                -- may be equal in both profiles, so every accessor is asked.
                 local gold = EllesmereUI.SpecOverrides_AccessorHeldTip and FirstLine(regions[i]._specOvTip)
                 if gold then
                     local found = false
-                    for _, it in ipairs(slot.items) do
-                        if it.held then found = true; break end
+                    for _, a in ipairs(cfgs[i].accessors or { cfgs[i] }) do
+                        if HeldBy(regions[i], a) then found = true; break end
                     end
                     if not found then
                         for _, it in ipairs(slot.items) do
@@ -3256,32 +3274,52 @@ do
         return out
     end
 
-    -- A row that asks before it writes (cmpAsks: a confirmation popup)
-    -- cannot share an undo step: with other settings to import it waits.
+    -- A row that asks before it writes (cmpAsks: a confirmation popup) or
+    -- that undo never records (noUndo) cannot share an undo step: with
+    -- other settings to import it waits.
+    -- The settings of one noUndo row go together (no step either way).
     local function MarkAsks(slots)
-        local n = 0
+        local n, rowOf, oneRow = 0, nil, true
         for _, s in ipairs(slots) do
             for _, it in ipairs(s.items) do
-                if not it.reason then n = n + 1 end
+                if not it.reason then
+                    n = n + 1
+                    if not it.noUndo or (rowOf and rowOf ~= s) then oneRow = false end
+                    rowOf = s
+                end
             end
         end
         if n < 2 then return slots end
         for _, s in ipairs(slots) do
             for _, it in ipairs(s.items) do
-                if it.asks and not it.reason then it.reason = L("Asks first: import it on its own") end
+                if it.asks and not it.reason then
+                    it.reason, it.waits = L("Asks first: import it on its own"), true
+                elseif it.noUndo and not oneRow and not it.reason then
+                    it.reason, it.waits = L("Cannot be undone: import it on its own"), true
+                end
             end
         end
         return slots
     end
 
-    -- The importable rows by title and occurrence (the notice counts the
-    -- ones an import made importable).
+    -- The section a slot sits in (the page's section header), or its title.
+    local function SectionOf(region)
+        local row = region._isOptionRow and region or region:GetParent()
+        local hdr = row and row._sectionHeader
+        local name = hdr and (hdr._sectionNameLoc or (hdr._sectionName and L(hdr._sectionName)))
+        return name
+    end
+
+    -- The importable rows by section, title and occurrence there (the notice
+    -- counts the ones an import made importable; a row that only waits for
+    -- an import of its own counts as importable).
     local function TakeableKeys(slots)
         local keys, seen = {}, {}
         for _, s in ipairs(slots) do
-            seen[s.title] = (seen[s.title] or 0) + 1
+            local k = (SectionOf(s.frame) or "") .. "\31" .. s.title
+            seen[k] = (seen[k] or 0) + 1
             for _, it in ipairs(s.items) do
-                if not it.reason then keys[s.title .. "\31" .. seen[s.title]] = true; break end
+                if not it.reason or it.waits then keys[k .. "\31" .. seen[k]] = true; break end
             end
         end
         return keys
@@ -3395,6 +3433,17 @@ do
             end
         end
         if not root[1] then return nil end
+        -- CDM: Tracking Bars and per-spell settings live in A's spell store
+        -- (BuildSpellCopy's path), not every row of it names undoDeep
+        if module == "EllesmereUICooldownManager" then
+            local sa = EllesmereUIDB and EllesmereUIDB.spellAssignments
+            local bucket = type(sa) == "table" and type(sa.profiles) == "table" and sa.profiles[S.aName]
+            local sp = type(bucket) == "table" and bucket.specProfiles
+            if type(sp) == "table" and not seen[sp] then
+                seen[sp] = true
+                root[#root + 1] = sp
+            end
+        end
         for _, it in ipairs(live) do
             if it.deepFn then
                 local ok, t = pcall(it.deepFn)
@@ -3443,8 +3492,19 @@ do
                     afters[#afters + 1] = it.after
                 end
             end
+            -- A module without a full refresh (Bags, QoL, ...) repaints
+            -- through each setter, run once with the value undo put back
+            -- (not a row that asks for a reload).
             local function after()
-                if EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
+                if not (EllesmereUI.RunModuleRefresh and EllesmereUI.RunModuleRefresh(module)) then
+                    for _, it in ipairs(live) do
+                        local p = not (it.item or it.reload) and Pack(pcall(it.get))
+                        if p then
+                            local ok, err = pcall(it.set, unpack(p, 1, p.n))
+                            if not ok then geterrorhandler()(err) end
+                        end
+                    end
+                end
                 for _, f in ipairs(afters) do pcall(f) end
             end
             local u = EllesmereUI._UndoBegin(frame, nil, after, "diff", nil, nil,
@@ -3459,6 +3519,7 @@ do
             end
             -- a new element shows only after its module and page are rebuilt
             if elements and EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
+            -- without a step (a noUndo row) this notice is the barrier
             Notify(frame)
             if u then EllesmereUI._UndoEnd(u) end
         end
@@ -3501,12 +3562,14 @@ do
     end
     Take.Notice = Notice
 
-    local function After(before, taken, rebuild)
+    -- quiet: the import only opened a row's own question (cmpAsks), whose
+    -- answer writes later; no "nothing" note meanwhile.
+    local function After(before, taken, rebuild, quiet)
         EllesmereUI:RefreshPage(rebuild and true or nil)
         C_Timer.After(0, function()
-            if not S.active then return end
+            if not S.active or quiet then return end
             local more = 0
-            for k in pairs(TakeableKeys(MarkAsks(Take.Snap(PageSlots())))) do
+            for k in pairs(TakeableKeys(Take.Snap(PageSlots()))) do
                 if not before[k] then more = more + 1 end
             end
             Notice(taken, more)
@@ -3518,13 +3581,13 @@ do
         if Blocked() then return end
         local slots = MarkAsks(Take.Snap({ region }))
         if not slots[1] or Takeable(slots) == 0 then return end
-        local before = TakeableKeys(MarkAsks(Take.Snap(PageSlots())))
+        local before = TakeableKeys(Take.Snap(PageSlots()))
         local items = {}
         for _, it in ipairs(slots[1].items) do
             if not it.reason then items[#items + 1] = it end
         end
         local n, rebuild, wrote = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
-        if wrote then After(before, n, rebuild) end
+        if wrote then After(before, n, rebuild, n == 0 and #items == 1 and items[1].asks) end
     end
 
     -- The card's footer: the click's effect first, then each difference it
@@ -3574,14 +3637,6 @@ do
         local k = s.title .. "\31" .. it.part
         seen[k] = (seen[k] or 0) + 1
         return k .. "\31" .. seen[k]
-    end
-
-    -- The section a slot sits in (the page's section header), or its title.
-    local function SectionOf(region)
-        local row = region._isOptionRow and region or region:GetParent()
-        local hdr = row and row._sectionHeader
-        local name = hdr and (hdr._sectionNameLoc or (hdr._sectionName and L(hdr._sectionName)))
-        return name
     end
 
     local function UpdateCount()
@@ -3673,7 +3728,7 @@ do
             UpdateCount()
         end)
         ln:SetScript("OnEnter", function(self)
-            if self._why and EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._why) end
+            if self._tip and EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
         end)
         ln:SetScript("OnLeave", function()
             if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
@@ -3688,7 +3743,7 @@ do
         PP.Point(ln, "TOPLEFT", dlg._list, "TOPLEFT", 0, -y)
         PP.Height(ln, h)
         ln:SetAlpha(1)
-        ln._key, ln._why = nil, nil
+        ln._key, ln._why, ln._tip = nil, nil, nil
         local isHead = it == nil
         ln._head:SetShown(isHead)
         ln._sep:SetShown(not isHead)
@@ -3705,12 +3760,16 @@ do
         ValueCell(ln, "_a", COL_A, true, it.a, it.aR, it.aG, it.aB, 1, 1, 1)
         ValueCell(ln, "_b", COL_B, false, it.b, it.bR, it.bG, it.bB, CMP_R, CMP_G, CMP_B)
         ln._name:SetText(esc(it.part))
+        -- the full name in the tooltip (a long one is cut on the line)
+        ln._tip = plain(it.part)
         local nameW = math.min(ln._name:GetStringWidth() or 0, COL_A - 30 - 100)
         if it.reason then
             local why = plain(it.reason)
             ln._why = why
+            ln._tip = ln._tip .. "\n" .. why
             ln._tag._text:SetText(esc(why))
-            local room = COL_A - 30 - nameW - 8 - 70
+            -- room left of A's value: 90 text + 14 swatch + 4 gap
+            local room = COL_A - 30 - nameW - 8 - 108
             local tw = math.max(30, math.min((ln._tag._text:GetStringWidth() or 0) + 10, room))
             ln._tag._text:SetWidth(tw - 10)
             PP.Size(ln._tag, tw, 16)
@@ -3745,12 +3804,18 @@ do
         title:SetWordWrap(false)
         title:SetWidth(LIST_W)
         f._title = title
+        local sub = EllesmereUI.MakeFont(f, 11, nil, 0.54, 0.54, 0.57, 1)
+        sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+        sub:SetJustifyH("LEFT")
+        sub:SetWordWrap(false)
+        sub:SetWidth(LIST_W)
+        f._sub = sub
         local hr = f:CreateTexture(nil, "ARTWORK")
         hr:SetColorTexture(1, 1, 1, 0.1)
-        PP.Point(hr, "TOPLEFT", f, "TOPLEFT", 0, -40)
+        PP.Point(hr, "TOPLEFT", f, "TOPLEFT", 0, -52)
         PP.Size(hr, DLG_W, 1)
         local sf = CreateFrame("ScrollFrame", nil, f)
-        PP.Point(sf, "TOPLEFT", f, "TOPLEFT", PAD, -46)
+        PP.Point(sf, "TOPLEFT", f, "TOPLEFT", PAD, -58)
         PP.Point(sf, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, 92)
         local child = CreateFrame("Frame", nil, sf)
         PP.Size(child, LIST_W, 1)
@@ -3836,8 +3901,8 @@ do
         dlg._sf:SetVerticalScroll(0)
         if dlg._thumb then dlg._thumb() end
         local page = EllesmereUI:GetActivePage()
-        dlg._title:SetText(Lf("Import from '%1$s' into '%2$s'", S.bName or "?", S.aName or "?")
-            .. (page and ("  |cff8a8a92- " .. esc(L(page)) .. "|r") or ""))
+        dlg._title:SetText(esc(Lf("Import from '%1$s' into '%2$s'", S.bName or "?", S.aName or "?")))
+        dlg._sub:SetText(page and esc(L(page)) or "")
         if dlg._nImport == 0 then
             dlg._msg:SetText(L("Nothing on this page can be imported."))
         else
@@ -3875,7 +3940,7 @@ do
         local page = EllesmereUI:GetActivePage()
         local n, rebuild, wrote = Apply(items, items[1].frame, page and L(page) or nil,
             Lf("Import from '%1$s'", ShortName(S.bName)))
-        if wrote then After(before, n, rebuild) end
+        if wrote then After(before, n, rebuild, n == 0 and #items == 1 and items[1].asks) end
     end
 
     Take.Why = Blocked

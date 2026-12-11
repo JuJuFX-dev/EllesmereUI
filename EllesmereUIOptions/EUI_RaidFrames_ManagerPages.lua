@@ -3795,12 +3795,13 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             return ind.filters and ind.filters[k] and true or false
         end
         -- Compare Profiles: both lanes of every filter in the saved library
-        -- (read as saved: BM2_Filters writes)
+        -- (read as saved: BM2_Filters writes). Filter ids count per profile,
+        -- so an import could tick another filter: read only (noImport).
         if EllesmereUI.CompareCheckItems then
             local p = ns.db and ns.db.profile
             local lib = p and type(p.bm2) == "table" and type(p.bm2.filters) == "table" and p.bm2.filters.list or {}
             local items = {}
-            for i = 1, #lib do items[#items + 1] = { key = lib[i].id, label = lib[i].name, dual = true } end
+            for i = 1, #lib do items[#items + 1] = { key = lib[i].id, label = lib[i].name, dual = true, noImport = true } end
             EllesmereUI.CompareCheckItems(rgn, "Filters", items, FilterGet)
         end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
