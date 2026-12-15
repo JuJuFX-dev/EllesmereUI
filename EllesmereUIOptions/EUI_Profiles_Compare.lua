@@ -314,6 +314,8 @@ local function ResolveBGid()
     if type(groups) ~= "table" or #groups == 0 or not EllesmereUI.Conditions_ActiveGroup then
         return nil
     end
+    -- inside a swap UnderB refuses: the known answer, not "no group"
+    if S.swapped then return S.bGid end
     local gid
     UnderB(function()
         local g = EllesmereUI.Conditions_ActiveGroup(groups)
@@ -618,6 +620,8 @@ local function UnderBKey(folder, page, fn)
         fn()
     end)
     if v.restore then pcall(v.restore) else pcall(v.setter, key) end
+    -- refused (a swap runs) or failed: no answer, never "only in A"
+    if not ok then inB = nil end
     return ok, inB, key
 end
 
@@ -718,7 +722,10 @@ local function ChipText(acc, p, full)
     -- coordinate units (PixelizeSliderCfg converts only the control).
     if t == "slider" and acc.pixel and type(v) == "number" then
         local gamePP = EllesmereUI.PP
-        if gamePP and gamePP.ToPixels then v = gamePP.ToPixels(v) end
+        if gamePP and gamePP.ToPixels then
+            local okP, px = pcall(gamePP.ToPixels, v)
+            if okP and type(px) == "number" then v = px end
+        end
     end
     if t == "dropdown" and acc.values ~= nil and v ~= nil then
         local values, order = acc.values, acc.order
@@ -935,8 +942,18 @@ do
             end
         end
         db.profile = root
+        -- Nameplates' alias and the kept tables follow, as in UnderB
+        local mns = folder == "EllesmereUINameplates" and EllesmereUI._ModuleNS
+            and EllesmereUI._ModuleNS.EllesmereUINameplates
+        local nI = type(mns) == "table" and rawget(mns, "_npInternals")
+        local npSet = type(nI) == "table" and rawget(nI, "SetProfile") or nil
+        local rebind = EllesmereUI.RunCompareRebinds
+        if npSet then pcall(npSet, root) end
+        if rebind then rebind() end
         local p = ReadAccessor(acc)
         db.profile = saved
+        if npSet then pcall(npSet, saved) end
+        if rebind then rebind() end
         return p
     end
 
@@ -1075,6 +1092,11 @@ local function LockSlot(region, on)
         blk:SetAllPoints()
         blk:EnableMouse(true)
         region._euiCmpBlock = blk
+        -- on a pooled region it rides like the marker (kept across resets)
+        local Pool = EllesmereUI._Pool
+        if Pool and Pool.Gen and Pool.Gen(region) then
+            Pool.Attach(region, blk, "_euiCmpBlock", function(h) h:Hide() end)
+        end
     end
     if blk then
         blk:SetFrameLevel(region:GetFrameLevel() + 20)
@@ -2037,7 +2059,8 @@ do
         return gens
     end
     local function Gate(row, fn, both)
-        for _, rgn in ipairs({ row, rawget(row, "_leftRegion"), rawget(row, "_rightRegion") }) do
+        for _, rgn in ipairs({ row, rawget(row, "_leftRegion") or false, rawget(row, "_midRegion") or false,
+            rawget(row, "_rightRegion") or false }) do
             if type(rgn) == "table" then
                 rawset(rgn, "_cmpShown", fn)
                 rawset(rgn, "_cmpBoth", both and true or nil)
@@ -2199,8 +2222,8 @@ local function RowDiffs(cfg, aRow, bRow)
                 acc = j, aList = aList, bList = bList,
                 accRef = acc,   -- a cog popup marks its row (CompareCogRows)
                 -- a value's own colour (cmpTint(v, isB) -> r, g, b: Show / Hide lanes)
-                aTint = acc.cmpTint and { acc.cmpTint(av, false) } or nil,
-                bTint = acc.cmpTint and { acc.cmpTint(bv, true) } or nil,
+                aTint = acc.cmpTint and Pack(pcall(acc.cmpTint, av, false)) or nil,
+                bTint = acc.cmpTint and Pack(pcall(acc.cmpTint, bv, true)) or nil,
             }
         end
     end
@@ -2575,7 +2598,7 @@ local function MarkTint(f, field, on)
         bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
         bar:SetPoint("TOPLEFT", tint, "TOPLEFT", 0, 0)
         bar:SetPoint("BOTTOMLEFT", tint, "BOTTOMLEFT", 0, 0)
-        bar:SetWidth(2)
+        PP.Width(bar, 2)
         f[field] = tint
         local Pool = EllesmereUI._Pool
         if Pool and Pool.Gen and Pool.Gen(f) then
@@ -2969,7 +2992,8 @@ do
         local id
         if isBuff then id = slot._previewSpellID end
         if not id then
-            local prof = Spec(ns.GetActiveSpecProfiles())
+            local okS, sp = pcall(ns.GetActiveSpecProfiles)
+            local prof = okS and Spec(sp) or nil
             local bs = prof and prof.barSpells and prof.barSpells[barKey]
             id = bs and bs.assignedSpells and bs.assignedSpells[slot._slotIdx]
             if (not id or id == 0) and slot._previewSpellID then id = slot._previewSpellID end
@@ -3227,6 +3251,7 @@ local function Walk()
                 ApplyOverrides(folder)
                 Ov.PeekCopy(folder)
                 rebuilt = true
+                S.copyGen = (S.copyGen or 0) + 1
             end
             if S.copies[folder] then ComputeRaw(folder) end
             if ROOT_MODULES[folder] then ComputeRootRaw() end
@@ -4781,7 +4806,7 @@ do   -- Ghosts (declared with the forwards of the strip)
         ln:SetThickness(3)
         ln:SetSnapToPixelGrid(false)
         ln:SetTexelSnappingBias(0)
-        ln:SetTexture("Interface\AddOns\EllesmereUI\media\textures\soft-line")
+        ln:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\textures\\soft-line")
         ln:SetVertexColor(CMP_R, CMP_G, CMP_B, 0.8)
         ln:SetStartPoint("CENTER", m, 0, 0)
         ln:SetEndPoint("CENTER", g, 0, 0)
@@ -5171,11 +5196,36 @@ do   -- Ghosts (declared with the forwards of the strip)
     -- registered element shown in A (not hidden there) that B moves, links,
     -- attaches, leaves at default or lacks. B is read for this (Build) and
     -- the session's own table is put back.
+    -- What B's side (Build) depends on besides B itself: the session, the
+    -- copies, the elements and what A hides.
+    function Ghosts.Sig(elems)
+        local n, ab, hid = 0, 0, {}
+        for key, elem in pairs(elems) do
+            n = n + 1
+            if type(key) == "string" and key:sub(1, 4) ~= "CDM_" and elem.isHidden then
+                local ok, h = pcall(elem.isHidden, key)
+                if ok and h then hid[#hid + 1] = key end
+            end
+        end
+        for _ in pairs(EllesmereUI._abBarKeys or {}) do ab = ab + 1 end
+        table.sort(hid)
+        return table.concat({ tostring(S.token), tostring(S.bGid), tostring(EllesmereUI._specID),
+            tostring(S.copies), S.copyGen or 0,
+            n, ab, table.concat(hid, ",") }, ";")
+    end
+
     function Ghosts.Count()
         local elems = EllesmereUI._unlockRegisteredElements
         if not (S.active and elems) then return nil end
         local keep = bT
-        Build()
+        -- Unlock Mode closed: B's side is kept until its signature changes
+        local sig = not keep and not Ghosts.UnlockOpen() and Ghosts.Sig(elems)
+        if sig and Ghosts.countSig == sig and Ghosts.countB then
+            bT = Ghosts.countB
+        else
+            Build()
+            Ghosts.countB, Ghosts.countSig = sig and bT or nil, sig or nil
+        end
         local rows = {}
         if bT then
             local cdmA = LiveProfileOf("EllesmereUICooldownManager")
@@ -5226,7 +5276,7 @@ do   -- Ghosts (declared with the forwards of the strip)
     end
 
     function Ghosts.Hide()
-        bT = nil
+        bT, Ghosts.countB, Ghosts.countSig = nil, nil, nil
         RestoreAlpha()
         view.mode, view.only = "both", false
         if bar then bar:Hide() end
