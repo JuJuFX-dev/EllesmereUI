@@ -1224,10 +1224,11 @@ end
 local function BuildTileDetail(frame, fontPath, t)
     local W = EllesmereUI.Widgets
     if not W then return 0 end
-    -- Compare Profiles: the same tile (by id) in the profile that shows.
-    local tileId = t.id
+    -- Compare Profiles: the same tile (by id) in the profile that shows
+    -- (in the bucket this build shows: a pass job moves the selection meanwhile)
+    local tileId, bucket = t.id, dmSpecSel
     local function TileNow()
-        local list = ns.DM_BucketTiles and ns.DM_BucketTiles(dmSpecSel)
+        local list = ns.DM_BucketTiles and ns.DM_BucketTiles(bucket)
         for i = 1, #(list or {}) do
             if list[i].id == tileId then return list[i] end
         end

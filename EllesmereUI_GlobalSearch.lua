@@ -1323,6 +1323,7 @@ local function PrebuildOnce(config, folder, page, selectorSetter, selectorKey)
     EllesmereUI._buildingPage = nil
     EllesmereUI._buildingSelector = nil
     EllesmereUI._prebuilding = nil
+    return ok, err
 end
 
 -- One job = ONE hidden page build. Selector variants are expanded into
@@ -1350,12 +1351,17 @@ local function PrebuildJob(job)
         _rowSink, _rowList = job.sink, job.rows   -- nil for the index pass
         -- pcall: a throwing selector setter must not leave the header methods
         -- stubbed, the row sink set or the pass stopped; its rows are not read
-        local built, berr = pcall(PrebuildOnce, config, job.folder, job.page, job.selectorSetter, job.selectorKey)
+        local built, ran, rerr = pcall(PrebuildOnce, config, job.folder, job.page, job.selectorSetter, job.selectorKey)
         _rowSink, _rowList = nil, nil
         for _, name in ipairs(_CONTENT_HEADER_METHODS) do
             EllesmereUI[name] = savedMethods[name]
         end
-        if not built then geterrorhandler()(berr) end
+        if not built then geterrorhandler()(ran) end
+        -- A Compare job whose builder threw counts only the rows built before
+        -- the error: report it (the index pass keeps its dev-mode print)
+        if built and not ran and job.sink then
+            geterrorhandler()(tostring(job.folder) .. "::" .. tostring(job.page) .. ": " .. tostring(rerr))
+        end
         -- Before the selector restore below: getters read the selection when called.
         if built and job.onBuilt then
             local ok, err = pcall(job.onBuilt)

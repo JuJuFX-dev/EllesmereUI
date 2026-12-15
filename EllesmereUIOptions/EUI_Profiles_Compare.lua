@@ -656,9 +656,11 @@ do
     function EllesmereUI.CompareInA(fn, ...)
         if not (S.peekBuilding and S.swapped) then return nil end
         Point(true)
-        local r = Pack(pcall(fn, ...))
+        local ok, r = (function(k, ...) return k, { n = select("#", ...), ... } end)(pcall(fn, ...))
         Point(false)
-        if r then return unpack(r, 1, r.n) end
+        -- reported, not swallowed: the caller does not run fn a second time
+        if not ok then geterrorhandler()(r[1]); return nil end
+        return unpack(r, 1, r.n)
     end
 end
 
