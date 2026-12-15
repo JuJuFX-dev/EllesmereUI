@@ -3131,6 +3131,9 @@ do
         if type(tip) == "string" and tip ~= "" then return tip:match("^[^\n]+") or tip end
     end
     local function HeldBy(region, acc)
+        -- Default Editing Mode writes the base values under the overrides,
+        -- as a click by hand does there: nothing is held
+        if S.view then return nil end
         local per = EllesmereUI.SpecOverrides_AccessorHeldTip
         if per then
             if not acc then return nil end
@@ -3259,7 +3262,7 @@ do
                 -- A gold slot where no setting traced as held (a trace that
                 -- could not run): every setting stays blocked. The held one
                 -- may be equal in both profiles, so every accessor is asked.
-                local gold = EllesmereUI.SpecOverrides_AccessorHeldTip and FirstLine(regions[i]._specOvTip)
+                local gold = not S.view and EllesmereUI.SpecOverrides_AccessorHeldTip and FirstLine(regions[i]._specOvTip)
                 if gold then
                     local found = false
                     for _, a in ipairs(cfgs[i].accessors or { cfgs[i] }) do
