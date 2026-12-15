@@ -675,27 +675,37 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         SWrite("healPredColor", { r=r, g=g, b=b })
         ReloadAndUpdate()
     end
+    local healPredItems = { { key = "players", label = "Players" }, { key = "pets", label = "Pets" } }
+    local function HealPredOn(k)
+        if k == "pets" then return HealPredPets() end
+        return SVal("healPrediction", false) == true
+    end
+    local function HealPredWrite(k, v)
+        if k == "pets" then
+            SSet("healPredictionPets", v)
+        else
+            -- Pets still following Players keep what they show now.
+            if EllesmereUI.IS_FOREVER == true and SGet("healPredictionPets") == nil then
+                SWrite("healPredictionPets", HealPredPets())
+            end
+            SSet("healPrediction", v)
+        end
+    end
+    -- Compare Profiles reads the boxes and the swatch, frameless pass included.
+    EllesmereUI.CompareCheckItems(healPredRow._leftRegion, "Heal Prediction", healPredItems, HealPredOn, nil, HealPredWrite)
+    local hpCmp = rawget(healPredRow._leftRegion, "_cmpCfg")
+    if hpCmp then
+        hpCmp.accessors[#hpCmp.accessors + 1] = { type = "colorpicker", text = "Heal Prediction Color",
+            getValue = healPredColorGet, setValue = healPredColorSet }
+    end
     EllesmereUI.PrebuildSwatchCapture(healPredRow._leftRegion, healPredColorGet, healPredColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = healPredRow._leftRegion
         if rgn._control then rgn._control:Hide() end
         local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
-            rgn, 170, rgn:GetFrameLevel() + 2,
-            { { key = "players", label = "Players" }, { key = "pets", label = "Pets" } },
-            function(k)
-                if k == "pets" then return HealPredPets() end
-                return SVal("healPrediction", false) == true
-            end,
+            rgn, 170, rgn:GetFrameLevel() + 2, healPredItems, HealPredOn,
             function(k, v)
-                if k == "pets" then
-                    SSet("healPredictionPets", v)
-                else
-                    -- Pets still following Players keep what they show now.
-                    if EllesmereUI.IS_FOREVER == true and SGet("healPredictionPets") == nil then
-                        SWrite("healPredictionPets", HealPredPets())
-                    end
-                    SSet("healPrediction", v)
-                end
+                HealPredWrite(k, v)
                 EllesmereUI:RefreshPage()
             end, nil, nil, nil, nil, nil, { undo = true, notifyWrites = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)

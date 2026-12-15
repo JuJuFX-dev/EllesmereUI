@@ -1363,8 +1363,43 @@ initFrame:SetScript("OnEvent", function(self)
     -- A tracked entry's slot (a custom spell or a custom consumable): its icon
     -- before the label, and a class dropdown (Remove at the top) on the right.
     -- classKey: the Forever store's map of unticked classes per entry key.
-    local function DressTrackedSlot(rgn, key, texture, classKey, onRemove)
+    -- text: the slot's label, Compare Profiles' name for its class boxes.
+    local function DressTrackedSlot(rgn, key, texture, classKey, onRemove, text)
         local PPx = EllesmereUI.PanelPP
+        local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
+            onClick = function() onRemove(key) end } }
+        local classes = EllesmereUI.ForeverClasses()
+        for i = 1, #classes do
+            local token = classes[i]
+            local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
+            local name = EllesmereUI.ForeverClassName(token)
+            items[#items + 1] = { key = token, label = c and c.colorStr and ("|c" .. c.colorStr .. name .. "|r") or name }
+        end
+        local function On(token)
+            local fo = FDB()
+            local map = fo and fo[classKey]
+            local off = map and map[key]
+            return not (off and off[token] == false)
+        end
+        local function Put(token, v)
+            local fo = FDB(); if not fo then return end
+            local map = fo[classKey]
+            if not map then map = {}; fo[classKey] = map end
+            local off = map[key]
+            if v then
+                if off then
+                    off[token] = nil
+                    if not next(off) then map[key] = nil end
+                end
+            else
+                if not off then off = {}; map[key] = off end
+                off[token] = false
+            end
+            RefreshAll()
+        end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(rgn, text, items, On, nil, Put)
+        if EllesmereUI._prebuilding then return end
         local lbl = rgn._label
         if lbl then
             local ico = rgn:CreateTexture(nil, "ARTWORK")
@@ -1375,38 +1410,8 @@ initFrame:SetScript("OnEvent", function(self)
             lbl:ClearAllPoints()
             PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
         end
-        local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
-            onClick = function() onRemove(key) end } }
-        local classes = EllesmereUI.ForeverClasses()
-        for i = 1, #classes do
-            local token = classes[i]
-            local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
-            local name = EllesmereUI.ForeverClassName(token)
-            items[#items + 1] = { key = token, label = c and c.colorStr and ("|c" .. c.colorStr .. name .. "|r") or name }
-        end
         local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, items,
-            function(token)
-                local fo = FDB()
-                local map = fo and fo[classKey]
-                local off = map and map[key]
-                return not (off and off[token] == false)
-            end,
-            function(token, v)
-                local fo = FDB(); if not fo then return end
-                local map = fo[classKey]
-                if not map then map = {}; fo[classKey] = map end
-                local off = map[key]
-                if v then
-                    if off then
-                        off[token] = nil
-                        if not next(off) then map[key] = nil end
-                    end
-                else
-                    if not off then off = {}; map[key] = off end
-                    off[token] = false
-                end
-                RefreshAll()
-            end, nil, nil, nil, nil, nil,
+            On, Put, nil, nil, nil, nil, nil,
             -- Remove takes the entry out of the list: a step over the whole
             -- Forever store, like a class click.
             { undoDeep = function() return FDB() end, undoAfter = function() RefreshAll() end })
@@ -1456,9 +1461,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- cog + class dropdown (Remove at the top) on the right.
         local function DressSlot(rgn, id)
             if not id then return end
-            if not EllesmereUI._prebuilding then
-                DressTrackedSlot(rgn, id, Tex(id), "customClasses", Remove)
-            end
+            DressTrackedSlot(rgn, id, Tex(id), "customClasses", Remove, Slot(id).text)
             local condRows = {}
             CustomConditionCogRows(condRows,
                 function()
@@ -1578,9 +1581,9 @@ initFrame:SetScript("OnEvent", function(self)
         local function DressSlot(rgn, entry)
             local itemID = entry and entry.itemID
             if not itemID then return end
+            DressTrackedSlot(rgn, itemID, C_Item.GetItemIconByID(itemID) or 134400,
+                "customConsumableClasses", Remove, Slot(entry).text)
             if not EllesmereUI._prebuilding then
-                DressTrackedSlot(rgn, itemID, C_Item.GetItemIconByID(itemID) or 134400,
-                    "customConsumableClasses", Remove)
                 -- Not cached at build: name the slot once the item loads, unless
                 -- the label shows something else by then (a later page build).
                 local lbl = rgn._label

@@ -3235,7 +3235,7 @@ function CmpBar.Build(parent, yOffset)
     end
     y = BuildCoreFields(parent, fontPath, y, cfg, apply, isBuff)
     y = BuildDisplayFields(parent, fontPath, y, cfg, apply, isBuff)
-    if isDefault then y = BuildVisibilityFields(parent, fontPath, y, cfg) end
+    y = BuildVisibilityFields(parent, fontPath, y, cfg)
     if not isBuff then
         y = BuildDispelColorFields(parent, fontPath, y, cfg, apply)
         y = BuildFxEffects(parent, y, cfg, apply)

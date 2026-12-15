@@ -970,9 +970,11 @@ initFrame:SetScript("OnEvent", function(self)
                 return BuildAnimationsPage(pageName, parent, yOffset)
             end
         end,
-        -- Compare Profiles only (allInstances): one variant per bar of the
-        -- selector. The search index never builds Bar Display hidden.
+        -- Bar Display: Compare Profiles only (allInstances), one variant per
+        -- bar of the selector; the search index never builds it hidden.
+        -- WoW Forever: Menu, Bags & Rep Bars, one variant per section.
         getPrebuildVariants = function(pageName, allInstances)
+            if pageName == PAGE_MENUBAGSREP then return ns.ABO_MBRPrebuildVariants() end
             if pageName ~= PAGE_DISPLAY or not allInstances then return nil end
             return { setter = EllesmereUI._setActionBarKey, keys = barOrder, currentKey = SelectedKey(),
                 label = function(k) return EllesmereUI.L(barLabels[k] or k) end }
@@ -993,9 +995,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- WoW Forever: Menu, Bags & Rep Bars shows one section at a time.
         selectSection = function(pageName, sectionName)
             if pageName == PAGE_MENUBAGSREP then return ns.ABO_MBRSelectSection(sectionName) end
-        end,
-        getPrebuildVariants = function(pageName)
-            if pageName == PAGE_MENUBAGSREP then return ns.ABO_MBRPrebuildVariants() end
         end,
         onPageCacheRestore = function(pageName)
             if pageName == PAGE_DISPLAY then
