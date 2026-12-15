@@ -591,7 +591,7 @@ EllesmereUI._compareUnlockElements.PlayerAuraBarsCustom = function()
             if ok and grid then
                 local x, y = BarAnchorOffset(nil, bar, grid, pos)
                 out[#out + 1] = { key = (isBuff and "PAB_CustomBuff_" or "PAB_CustomDebuff_") .. id,
-                    label = "PAB: " .. (bar.name or (isBuff and "Buff Bar" or "Debuff Bar")),
+                    label = EllesmereUI.Lf("PAB: %1$s", bar.name or EllesmereUI.L(isBuff and "Buff Bar" or "Debuff Bar")),
                     w = grid.width, h = grid.height,
                     point = pos.point, relPoint = pos.relPoint or pos.point, x = x or 0, y = y or 0 }
             end

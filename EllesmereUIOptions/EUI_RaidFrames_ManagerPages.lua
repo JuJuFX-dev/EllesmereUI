@@ -709,7 +709,7 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
                 local o, out = ownerFn(), {}
                 local l = o and o.fxList or {}
                 for i = n + 1, #l do
-                    out[#out + 1] = { key = i, text = "Icon Effects " .. i, value = l[i] }
+                    out[#out + 1] = { key = i, text = EllesmereUI.Lf("Icon Effects %1$d", i), value = l[i] }
                 end
                 return out
             end, function(i, e)
