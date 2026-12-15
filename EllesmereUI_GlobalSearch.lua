@@ -1348,13 +1348,16 @@ local function PrebuildJob(job)
             EllesmereUI[name] = function() end
         end
         _rowSink, _rowList = job.sink, job.rows   -- nil for the index pass
-        PrebuildOnce(config, job.folder, job.page, job.selectorSetter, job.selectorKey)
+        -- pcall: a throwing selector setter must not leave the header methods
+        -- stubbed, the row sink set or the pass stopped; its rows are not read
+        local built, berr = pcall(PrebuildOnce, config, job.folder, job.page, job.selectorSetter, job.selectorKey)
         _rowSink, _rowList = nil, nil
         for _, name in ipairs(_CONTENT_HEADER_METHODS) do
             EllesmereUI[name] = savedMethods[name]
         end
+        if not built then geterrorhandler()(berr) end
         -- Before the selector restore below: getters read the selection when called.
-        if job.onBuilt then
+        if built and job.onBuilt then
             local ok, err = pcall(job.onBuilt)
             if not ok then geterrorhandler()(err) end
         end

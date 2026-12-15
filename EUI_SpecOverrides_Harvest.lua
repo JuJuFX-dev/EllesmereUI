@@ -974,7 +974,7 @@ end
 --- fkeys the spec store does not track. Without root the result is unchanged.
 function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid, defaultView)
     if not folder then return nil end
-    local specID = CurrentSpecID()
+    local specID = root and I.RootSpecID(root) or CurrentSpecID()
     local out, specSrc, condSrc
     local store, owning, holds = GetStore(), EntryOwning, SpecHolds
     if root then
@@ -1073,6 +1073,16 @@ do
         return nil
     end
 
+    -- The current spec as another profile's own groups resolve it (WoW
+    -- Forever: the spec the class acts as there); every root read uses it.
+    function I.RootSpecID(root)
+        local sid = CurrentSpecID()
+        if sid and EllesmereUI.IS_FOREVER and EllesmereUI.SpecFor then
+            sid = EllesmereUI.SpecFor(EllesmereUI._specID, InGroups, root.specOverrideGroups or {}) or sid
+        end
+        return sid
+    end
+
     --- READ-ONLY: one profile's spec override layer for the current spec.
     --- folder nil = all. root nil = the active profile and its applied
     --- conditional, else another profile's root and gid its conditional
@@ -1085,11 +1095,7 @@ do
         local groups, store, cstore, cname, sid
         if root then
             groups, store, cstore = root.specOverrideGroups or {}, root.specOverrides, root.condOverrides
-            sid = CurrentSpecID()
-            -- WoW Forever: the spec the class acts as in this profile's groups
-            if sid and EllesmereUI.IS_FOREVER and EllesmereUI.SpecFor then
-                sid = EllesmereUI.SpecFor(EllesmereUI._specID, InGroups, groups) or sid
-            end
+            sid = I.RootSpecID(root)
             cname = function(id)
                 for _, cg in ipairs(root.condOverrideGroups or {}) do
                     if cg.id == id then return cg.name or cg.label end
@@ -1200,24 +1206,25 @@ do
                     group = g.id, values = { default = {} } }
                 store[#store + 1] = e
             end
-            -- the shared default as a capture records it (a conditional's own default first)
-            local C = EllesmereUI._CondOv
-            local function Seed(k)
-                local v = ReadLive(k)
-                local ce = C and C.EntryOwning and C.EntryOwning(k)
-                if ce then v = ce.values.default[k]; if v == NIL_SENT then v = nil end end
-                if type(v) == "table" then v = nil end
-                e.values.default[k] = (v == nil) and NIL_SENT or v
-            end
-            if e.values.default[fkey] == nil then Seed(fkey) end
-            local partner = PxCo.Partner(fkey)
-            local other = partner and EntryOwning(partner)
-            if partner and e.values.default[partner] == nil and not (other and other ~= e) then Seed(partner) end
         end
-        -- meta.partnerRaw: the exact-size companion's value (PxCo), written alongside
-        local keys, kvs = { fkey }, { raw }
+        -- the shared default as a capture records it (a conditional's own default
+        -- first); the exact-size companion (PxCo) comes along, as a capture brings it
+        local C = EllesmereUI._CondOv
+        local function Seed(k)
+            local v = ReadLive(k)
+            local ce = C and C.EntryOwning and C.EntryOwning(k)
+            if ce then v = ce.values.default[k]; if v == NIL_SENT then v = nil end end
+            if type(v) == "table" then v = nil end
+            e.values.default[k] = (v == nil) and NIL_SENT or v
+        end
+        if e.values.default[fkey] == nil then Seed(fkey) end
         local partner = PxCo.Partner(fkey)
-        if partner and e.values.default[partner] ~= nil and (EntryOwning(partner) or e) == e then
+        local free = partner and (EntryOwning(partner) or e) == e
+        if free and e.values.default[partner] == nil then Seed(partner) end
+        -- meta.pair: the line carries the companion, its value meta.partnerRaw;
+        -- without it the companion's spec values stay as they are
+        local keys, kvs = { fkey }, { raw }
+        if free and meta.pair then
             keys[2], kvs[2] = partner, meta.partnerRaw
         end
         for _, s in ipairs(g.specs or {}) do
@@ -1286,7 +1293,7 @@ function EllesmereUI.SpecOverrides_EffectiveUnlockLayer(root, gid)
     local s
     if root then s = root.specUnlockOverrides else s = GetUnlockStore() end
     if not s then return nil end
-    local specID = CurrentSpecID()
+    local specID = root and I.RootSpecID(root) or CurrentSpecID()
     if not specID then return nil end
     local want = OwnerGid(specID, s, root and (root.specOverrideGroups or {}))
     if want and s.layouts and s.layouts[want] then

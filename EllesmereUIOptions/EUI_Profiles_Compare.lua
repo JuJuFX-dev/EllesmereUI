@@ -3497,7 +3497,7 @@ do
                             it.val = { n = px and 2 or 1, it.raw, px and S.ovB and S.ovB[px] or nil }
                             it.get = function() return OvNow(fk), px and OvNow(px) or nil end
                             it.set = function(v, pv)
-                                meta.partnerRaw = pv
+                                meta.pair, meta.partnerRaw = px ~= nil, pv
                                 EllesmereUI.SpecOverrides_ImportOverride(fk, v, meta)
                             end
                             if px and raw == nil then it.raw = S.ovB and S.ovB[px] end
