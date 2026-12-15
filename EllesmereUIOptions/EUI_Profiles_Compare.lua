@@ -3359,6 +3359,34 @@ do
         end
     end
 
+    -- Override lines: A's stored value of a key for the current spec, and
+    -- why B's cannot go into A's group, or nil.
+    local function OvNow(fk)
+        local Layer = EllesmereUI.SpecOverrides_OverrideLayer
+        local ok, l = false, nil
+        if Layer then ok, l = pcall(Layer, fk:match("^([^" .. FS .. "]+)")) end
+        if ok and type(l) == "table" then return l[fk] end
+        return nil
+    end
+    local function SectionKey(region)
+        local row = region._isOptionRow and region or region:GetParent()
+        local hdr = row and row._sectionHeader
+        return hdr and hdr._sectionName or nil
+    end
+    local function OvReason(d, module, region)
+        if #d.fks > 1 then return L("Several keys: set it by hand") end
+        local Why = EllesmereUI.SpecOverrides_ImportOverrideBlocked
+        if not (Why and EllesmereUI.SpecOverrides_ImportOverride and LiveProfileOf(module or "")) then
+            return L("Cannot be imported")
+        end
+        local ok, code, text = pcall(Why, d.fks[1], SectionKey(region))
+        if not ok then return L("Cannot be imported") end
+        if code == "nogroup" then return Lf("No override group for this spec in '%1$s'", S.aName or "?") end
+        if code == "cond" then return L("Conditional: set it in the group") end
+        if code then return text or L("Cannot be imported") end
+        return nil
+    end
+
     -- Why one difference cannot be taken, or nil.
     -- src: the slot's elements (EllesmereUI.CompareItems), or nil.
     local function Reason(d, acc, aRow, held, src)
@@ -3427,12 +3455,24 @@ do
                     local src = cfgs[i].cmpItemsSrc
                     if d.ovr then
                         it.ovr, it.basePart, it.fks = true, d.basePart, d.fks
-                        it.reason = root or L("Cannot be imported")
+                        it.reason = root or OvReason(d, module, regions[i])
                     else
                         it.reason = root or Reason(d, acc, aRow, held, src)
                     end
                     if d.ovr then
-                        -- an override line writes the override store only
+                        -- the override store only: B's stored value for the
+                        -- current spec's group (nil removes A's)
+                        if not it.reason then
+                            local fk = d.fks[1]
+                            local raw = S.ovB and S.ovB[fk]
+                            local cc = rawget(regions[i], "_captureCfg") or cfgs[i]
+                            local meta = { slotLabel = tostring(cc.text or "?"), module = module, page = page,
+                                section = SectionKey(regions[i]) }
+                            it.raw, it.kind = DeepCopy(raw), "dropdown"
+                            it.val = { n = 1, it.raw }
+                            it.get = function() return OvNow(fk) end
+                            it.set = function(v) EllesmereUI.SpecOverrides_ImportOverride(fk, v, meta) end
+                        end
                     elseif not it.reason and d.item then
                         -- an element: read back by its key, written by the slot's put
                         local list, key = cfgs[i].cmpItems, d.key
@@ -3588,6 +3628,7 @@ do
     local function Holds(it)
         local cur = Pack(pcall(it.get))
         if not cur then return false end
+        if it.ovr then return SameDeep(cur[1], it.val[1]) end
         if it.acc then return not AccDiffers(it.acc, cur, it.val) end
         return SamePacked(cur, it.val) and cur[1] ~= nil
     end
@@ -3699,17 +3740,19 @@ do
     -- and whether anything was written at all.
     local function Apply(items, frame, tag, label)
         local module = EllesmereUI:GetActiveModule()
-        local live, elements = {}, false
+        local live, elements, ovr = {}, false, {}
         for _, it in ipairs(items) do
             if not Holds(it) then
-                live[#live + 1] = it
+                -- override lines after the setters (a new entry's default is the new base)
+                if it.ovr then ovr[#ovr + 1] = it else live[#live + 1] = it end
                 if it.item then elements = true end
             end
         end
+        for _, it in ipairs(ovr) do live[#live + 1] = it end
         if #live == 0 then return 0 end
         EllesmereUI._settingsChanged = true
         local Notify = EllesmereUI._NotifySettingWrite
-        local one = #live == 1 and not elements and type(live[1].val[1]) ~= "table"
+        local one = #live == 1 and not elements and #ovr == 0 and type(live[1].val[1]) ~= "table"
         if one then
             local it = live[1]
             EllesmereUI._UndoWrite(it.frame, it.get, it.set, it.kind, it.fmt, function()
@@ -3718,6 +3761,12 @@ do
             end)
         else
             local root = ImportRoot(live, module)
+            -- the override store joins the step (made first, so undo finds it)
+            local prof = #ovr > 0 and root and EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+            if prof then
+                prof.specOverrides = prof.specOverrides or {}
+                root[#root + 1] = prof.specOverrides
+            end
             local afters, seenAfter = {}, {}
             for _, it in ipairs(live) do
                 if type(it.after) == "function" and not seenAfter[it.after] then
@@ -3731,7 +3780,7 @@ do
             local function after()
                 if not (EllesmereUI.RunModuleRefresh and EllesmereUI.RunModuleRefresh(module)) then
                     for _, it in ipairs(live) do
-                        local p = not (it.item or it.reload) and Pack(pcall(it.get))
+                        local p = not (it.item or it.reload or it.ovr) and Pack(pcall(it.get))
                         if p then
                             local ok, err = pcall(it.set, unpack(p, 1, p.n))
                             if not ok then geterrorhandler()(err) end
@@ -3739,6 +3788,7 @@ do
                     end
                 end
                 for _, f in ipairs(afters) do pcall(f) end
+                if #ovr > 0 and EllesmereUI.SpecOverrides_StoreChanged then pcall(EllesmereUI.SpecOverrides_StoreChanged) end
             end
             local u = EllesmereUI._UndoBegin(frame, nil, after, "diff", nil, nil,
                 root and function() return root end or NO_ROOT, ImportRecord(live, module))
@@ -3749,6 +3799,11 @@ do
             for _, it in ipairs(live) do Run(it) end
             for _, it in ipairs(live) do
                 if not Holds(it) then Run(it) end
+            end
+            -- A's first override entry: the panel shows the base from now on,
+            -- so a hand edit after the import lands in the base, not in the spec
+            if #ovr > 0 and not ViewActive() and EllesmereUI.SpecOverrides_ResumeDefaultView then
+                pcall(EllesmereUI.SpecOverrides_ResumeDefaultView)
             end
             -- a new element shows only after its module and page are rebuilt
             if elements and EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
@@ -3836,6 +3891,15 @@ do
         local strip = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
         local msg = #items == 1 and Lf("Set '%1$s' to the value from '%2$s'?", strip(items[1].part), S.bName or "?")
             or Lf("Set %1$d settings of '%2$s' to the values from '%3$s'?", #items, strip(slot.title), S.bName or "?")
+        local G, it1 = S.ovName or "?", items[1]
+        if #items == 1 and it1.ovr then
+            msg = it1.raw == nil and Lf("Remove the override '%1$s' from '%2$s'?", G, strip(it1.basePart))
+                or Lf("Set '%1$s' to %2$s in override '%3$s'?", strip(it1.basePart), strip(it1.b), G)
+        else
+            for _, it in ipairs(items) do
+                if it.ovr then msg = msg .. "\n" .. Lf("Into override '%1$s'", G); break end
+            end
+        end
         for _, it in ipairs(items) do
             if it.noUndo then msg = msg .. "\n" .. L("This cannot be undone."); break end
         end

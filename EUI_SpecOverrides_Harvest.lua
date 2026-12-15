@@ -1060,7 +1060,8 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid, defaul
 end
 
 -------------------------------------------------------------------------------
---  Compare Profiles: the current spec's override layer of a profile.
+--  Compare Profiles: the current spec's override layer of a profile, and one
+--  value imported into the active profile's layer.
 -------------------------------------------------------------------------------
 do
     local function InGroups(sid, groups)
@@ -1132,6 +1133,109 @@ do
             end
         end
         return spec, g and (g.name or g.label) or nil, cond, sid
+    end
+
+    --- Why a value cannot go into the current spec's override group of the
+    --- active profile, or nil: a code ("nospec", "nogroup", "blocked",
+    --- "conflict", "cond") and, where it has one, the reason text. section:
+    --- the setting's section name (excluded contexts).
+    function EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, section)
+        local sid = _activeSpec or CurrentSpecID()
+        if not sid then return "nospec", L("No spec known yet") end
+        local g = EllesmereUI.SpecOverrides_OwningGroupFor(sid)
+        if not g then return "nogroup" end
+        local folder, path = SplitFKey(fkey or "")
+        local num = false
+        for seg in (path or ""):gmatch("[^" .. PS .. "]+") do
+            if tonumber(seg) then num = true; break end
+        end
+        if not folder or BlacklistedFKey(fkey) or MatchOwnedFKey(fkey) or I.LayerOwnedFKey(fkey)
+           or not FKeyLoaded(fkey) or (num and not I.NumAllowedFKey(fkey))
+           or (I.IsExcludedContext and I.IsExcludedContext(section)) then
+            return "blocked", L("This setting can't be overridden.")
+        end
+        local e = EntryOwning(fkey)
+        local conflict = e and ConflictSpec(e, g)
+        if conflict then
+            return "conflict", string.format(L("This setting already has an override for %s"), I.SpecName(conflict))
+        end
+        -- the applied conditional's value is live: a new default would bank it
+        local C = EllesmereUI._CondOv
+        local gid = C and C.EntryOwning and EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid()
+        local ce = gid and C.EntryOwning(fkey)
+        local cm = ce and ce.values and ce.values[gid]
+        if cm and cm[fkey] ~= nil and not SpecHolds(fkey, sid) then return "cond" end
+        return nil
+    end
+
+    --- Writes raw (store-encoded; nil = remove) as the value of every spec of
+    --- the current spec's group for fkey. The entry owning fkey, else the
+    --- slot's entry as a capture finds it (meta: slotLabel, module, page,
+    --- section), else a new one, its default seeded as a capture seeds it.
+    --- Writes into the existing tables (undo replays by identity); the live
+    --- value is not touched. Returns true when written.
+    function EllesmereUI.SpecOverrides_ImportOverride(fkey, raw, meta)
+        meta = meta or {}
+        if EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, meta.section) then return false end
+        local g = EllesmereUI.SpecOverrides_OwningGroupFor(_activeSpec or CurrentSpecID())
+        local store = GetStore(true)
+        if not (g and store) then return false end
+        local e = EntryOwning(fkey)
+        if not e then
+            if raw == nil then return false end
+            local label, module, page, section = tostring(meta.slotLabel or "?"), meta.module, meta.page, meta.section
+            local element = I.CurrentContext and I.CurrentContext() or nil
+            for _, x in ipairs(store) do
+                if x.slotLabel == label and x.module == module and (x.element or "") == (element or "")
+                   and (x.page or "") == (page or "") and (x.section or "") == (section or "") then
+                    e = x
+                    break
+                end
+            end
+            if not e then
+                e = { label = label, slotLabel = label,
+                    crumb = I.BuildEntryCrumb and I.BuildEntryCrumb(module, element, page, section) or nil,
+                    module = module, page = page, element = element, section = section,
+                    group = g.id, values = { default = {} } }
+                store[#store + 1] = e
+            end
+            -- the shared default as a capture records it (a conditional's own default first)
+            local C = EllesmereUI._CondOv
+            local function Seed(k)
+                local v = ReadLive(k)
+                local ce = C and C.EntryOwning and C.EntryOwning(k)
+                if ce then v = ce.values.default[k]; if v == NIL_SENT then v = nil end end
+                if type(v) == "table" then v = nil end
+                e.values.default[k] = (v == nil) and NIL_SENT or v
+            end
+            if e.values.default[fkey] == nil then Seed(fkey) end
+            local partner = PxCo.Partner(fkey)
+            local other = partner and EntryOwning(partner)
+            if partner and e.values.default[partner] == nil and not (other and other ~= e) then Seed(partner) end
+        end
+        for _, s in ipairs(g.specs or {}) do
+            local m = e.values[s]
+            if raw == nil then
+                if type(m) == "table" then
+                    m[fkey] = nil
+                    if next(m) == nil then e.values[s] = nil end
+                end
+            else
+                if type(m) ~= "table" then m = {}; e.values[s] = m end
+                m[fkey] = (type(raw) == "table") and DeepCopy(raw) or raw
+            end
+        end
+        RebuildFKeyIndex()
+        RequestGoldWalk()
+        return true
+    end
+
+    --- After undo or redo put the stores back: both fkey indexes and the gold walk.
+    function EllesmereUI.SpecOverrides_StoreChanged()
+        RebuildFKeyIndex()
+        local C = EllesmereUI._CondOv
+        if C and C.RebuildIndex then C.RebuildIndex() end
+        RequestGoldWalk()
     end
 
 end
