@@ -68,6 +68,13 @@ local S = {
     dirty = {},          -- folder -> true: raw diff to recompute
     bGid = nil,          -- B's conditional group that would apply now
     view = false,        -- A was in Default Editing Mode at the start: B is read the same way
+    ovOn = false,        -- A has an override group with the current spec (at the start)
+    ovShow = false,      -- view or ovOn: B's column is its base, override lines show
+    ovA = nil, ovB = nil, -- the current spec's override layers (fkey -> stored value)
+    ovName = nil,        -- the group the override lines name (A's, else B's)
+    ovCand = {},         -- folder -> { [fkey] = true }: held differently in A and B
+    ovCond = {},         -- folder -> { [fkey] = name }: B's column shows its conditional
+    ovSig = {},          -- folder -> signature of ovCand (a change counts again)
     root = nil,          -- B's profile-root data swapped in by UnderB (BuildRootCopies)
     peeking = false,
     onlyInA = false,     -- the selected entry of the shown page exists in A only
@@ -283,7 +290,7 @@ local function ApplyOverrides(folder)
     local Peek = EllesmereUI.SpecOverrides_PeekEffectiveValues
     local copy = S.copies[folder]
     if not (Peek and copy and S.bRoot) then return end
-    local ok, map = pcall(Peek, folder, S.bRoot, S.bGid, S.view)
+    local ok, map = pcall(Peek, folder, S.bRoot, S.bGid, S.view or S.ovOn)
     if not ok or type(map) ~= "table" then return end
     local NIL = EllesmereUI.SPECOV_NIL
     local prefix = folder .. FS
@@ -781,6 +788,154 @@ local function GatedOff(acc, j, aRow, bRow)
 end
 
 -------------------------------------------------------------------------------
+--  Override lines: a setting whose key the current spec's override group
+--  holds differently in A and B is one more difference of its row. Only
+--  where B's column is its base (S.ovShow, as A's Default Editing Mode).
+--  Both layers are read again on every walk; a folder whose candidates
+--  change counts its pages again. Getters are traced only in such folders.
+-------------------------------------------------------------------------------
+local Ov = {}
+do
+    local function FolderOf(fkey) return fkey:match("^([^" .. FS .. "]+)") end
+
+    -- A has an override group with the current spec.
+    function Ov.OnNow()
+        local cur, own = EllesmereUI.SpecOverrides_CurrentSpecID, EllesmereUI.SpecOverrides_OwningGroupFor
+        return (cur and own and own(cur()) ~= nil) or false
+    end
+
+    -- Reads both layers. Returns the folders whose candidates changed.
+    function Ov.Refresh()
+        local Layer = EllesmereUI.SpecOverrides_OverrideLayer
+        local cand, cond, changed = {}, {}, {}
+        S.ovA, S.ovB, S.ovName = nil, nil, nil
+        if Layer and S.ovShow and S.bRoot then
+            local okA, a, gA = pcall(Layer, nil)
+            local okB, b, gB, cb = pcall(Layer, nil, S.bRoot, S.bGid, true)
+            if okA and okB and type(a) == "table" and type(b) == "table" then
+                S.ovA, S.ovB, S.ovName = a, b, gA or gB
+                local function Add(fk)
+                    local f = FolderOf(fk)
+                    if f then cand[f] = cand[f] or {}; cand[f][fk] = true end
+                end
+                for fk, v in pairs(a) do if not SameDeep(v, b[fk]) then Add(fk) end end
+                for fk in pairs(b) do if a[fk] == nil then Add(fk) end end
+                for fk, name in pairs(type(cb) == "table" and cb or {}) do
+                    local f = FolderOf(fk)
+                    if f then cond[f] = cond[f] or {}; cond[f][fk] = name end
+                end
+            end
+        end
+        local seen = {}
+        for f, set in pairs(cand) do
+            local list = {}
+            for fk in pairs(set) do list[#list + 1] = fk .. "=" .. tostring(S.ovA[fk]) .. "/" .. tostring(S.ovB[fk]) end
+            table.sort(list)
+            local sig = table.concat(list, ";")
+            if S.ovSig[f] ~= sig then changed[f] = true end
+            S.ovSig[f], seen[f] = sig, true
+        end
+        for f in pairs(S.ovSig) do
+            if not seen[f] then S.ovSig[f] = nil; changed[f] = true end
+        end
+        S.ovCand, S.ovCond = cand, cond
+        return changed
+    end
+
+    -- The keys behind one accessor that matter here, traced once per read
+    -- of a page (tr: shared by its A and B read): { all, cand, cond } or false.
+    function Ov.Keys(acc, folder, tr)
+        local k = tr[acc]
+        if k ~= nil then return k end
+        k = false
+        local Reads = EllesmereUI.SpecOverrides_AccessorReads
+        local ok, reads = false, nil
+        if Reads then ok, reads = pcall(Reads, acc) end
+        local cs, cd = S.ovCand[folder] or {}, S.ovCond[folder] or {}
+        if ok and type(reads) == "table" then
+            local all, cand, cname = {}, {}, nil
+            for fk in pairs(reads) do
+                all[#all + 1] = fk
+                if cs[fk] then cand[#cand + 1] = fk end
+                if cd[fk] then cname = cname or cd[fk] end
+            end
+            if #cand > 0 or cname then
+                table.sort(all); table.sort(cand)
+                k = { all = all, cand = cand, cond = cname }
+            end
+        end
+        tr[acc] = k
+        return k
+    end
+
+    -- A registered default at a key's path (what a deletion marker shows).
+    local function DefaultAt(folder, segs)
+        for _, db in ipairs(Registry()) do
+            local t = db.folder == folder and db._profileDefaults
+            for i = 1, #segs do
+                if type(t) ~= "table" then t = nil; break end
+                t = t[SegKey(t, segs[i])]
+            end
+            if t ~= nil then return t end
+        end
+    end
+
+    -- The getter's value with the given stored values laid over the
+    -- profile it reads now (A's, or B's copy inside the swap): a copy of
+    -- only the tables on each key's path; nothing is written.
+    local function Through(acc, folder, vals)
+        local db
+        for _, d in ipairs(Registry() or {}) do
+            if d.folder == folder and type(d.profile) == "table" then db = d; break end
+        end
+        if not db then return nil end
+        local saved, NIL = db.profile, EllesmereUI.SPECOV_NIL
+        local mine = {}
+        local function Own(t)
+            if mine[t] then return t end
+            local c = {}
+            for k, v in pairs(t) do c[k] = v end
+            mine[c] = true
+            return c
+        end
+        local root = Own(saved)
+        local prefix = folder .. FS
+        for fk, v in pairs(vals) do
+            local segs = Segments(fk:sub(#prefix + 1))
+            local t = root
+            for i = 1, #segs - 1 do
+                local k = SegKey(t, segs[i])
+                if type(t[k]) ~= "table" then t = nil; break end
+                t[k] = Own(t[k])
+                t = t[k]
+            end
+            if t then
+                if v == NIL then v = DefaultAt(folder, segs) end
+                t[SegKey(t, segs[#segs])] = v
+            end
+        end
+        db.profile = root
+        local p = ReadAccessor(acc)
+        db.profile = saved
+        return p
+    end
+
+    -- One accessor's override state in the profile read now: its layer's
+    -- values for the keys, the getter's value with them, B's conditional.
+    function Ov.Read(acc, folder, keys)
+        local layer = (S.swapped and S.ovB or S.ovA) or {}
+        local vals, has = {}, false
+        for _, fk in ipairs(keys.all) do
+            if layer[fk] ~= nil then vals[fk], has = layer[fk], true end
+        end
+        local x = { keys = keys, has = has }
+        if has and #keys.cand > 0 then x.p = Through(acc, folder, vals) end
+        if S.swapped then x.cond = keys.cond end
+        return x
+    end
+end
+
+-------------------------------------------------------------------------------
 --  The marker: the slot tinted teal (0.2), a 2px teal bar inside its left
 --  edge, and a badge in its top-right corner with the number of differing
 --  settings. Hovering the badge lists each one with A's and B's value (the
@@ -949,11 +1104,10 @@ function EllesmereUI.CompareCogRows(anchor)
     end
 end
 
-local GREY, TEAL = "|cffb4b4bc", CMP_HEX
-
 -- Card lines: the setting, then A's and B's value under each profile's name.
 -- A slot with one setting named like the slot skips the setting line.
 local function CardText(title, diffs)
+    local GREY, TEAL = "|cffb4b4bc", CMP_HEX
     local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
     local lines = { "|cffffffff" .. esc(title) .. "|r" }
     local aName, bName = esc(S.aName or "A"), esc(S.bName or "B")
@@ -1097,7 +1251,7 @@ ShowCard = function(owner, title, diffs, header, footer)
         else
             rows[#rows + 1] = { esc(d.part), esc(d.a), esc(d.b), d = d,
                 ind = { 0, d.aR and (SWATCH + 5) or 0, d.bR and (SWATCH + 5) or 0 },
-                gone = d.bGone, partGone = d.partGone }
+                gone = d.bGone, partGone = d.partGone, ovr = d.ovr }
         end
     end
     -- a value cell's own colour (d.aTint / d.bTint with an rgb), or nil
@@ -1122,6 +1276,10 @@ ShowCard = function(owner, title, diffs, header, footer)
                 local t = TintOf(rows[r].d, c)
                 fs:SetTextColor(t[1], t[2], t[3], 1)
             elseif c == 3 then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+            elseif c == 1 and rows[r].ovr then
+                -- an override line: gold, as the override border
+                local g = EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 }
+                fs:SetTextColor(g[1], g[2], g[3], 1)
             elseif c == 1 then fs:SetTextColor(1, 1, 1, 0.7)
             else fs:SetTextColor(1, 1, 1, 0.85) end
             -- the title spans the row: it does not widen the first column
@@ -1921,8 +2079,10 @@ end
 -- Every accessor of each cfg, read in the current profile state; gated
 -- accessors also read their gate (GatedOff). acc.cmpShown() false: the
 -- setting shows nothing in this profile (a hidden text), read as unset.
-local function ReadCfgs(cfgs)
+-- folder, tr (one table for a page's A and B read): override lines (Ov).
+local function ReadCfgs(cfgs, folder, tr)
     local vals = {}
+    local ov = folder and tr and (S.ovCand[folder] or S.ovCond[folder])
     for i = 1, #cfgs do
         local accs = Accessors(cfgs[i])
         local row = {}
@@ -1940,6 +2100,11 @@ local function ReadCfgs(cfgs)
                 local ok, on = pcall(acc.cmpGate)
                 row.gate = row.gate or {}
                 row.gate[j] = ok and on == true
+            end
+            local keys = ov and Ov.Keys(acc, folder, tr)
+            if keys then
+                row.ov = row.ov or {}
+                row.ov[j] = Ov.Read(acc, folder, keys)
             end
         end
         if cfgs[i].cmpItems then
@@ -1971,6 +2136,13 @@ local function GoneIn(acc, v)
     return ok and gone == true
 end
 
+-- A setting's name on the card; a cog's setting: its cog or list name
+-- first, each translated.
+local function PartOf(acc, cfg)
+    return (acc.cmpPre and acc.text) and Lf("%1$s: %2$s", L(acc.cmpPre), L(acc.text))
+        or L(acc.text or cfg.text or "Value")
+end
+
 -- The settings of one row that differ ({ part, a, b } in accessor order), or nil.
 local function RowDiffs(cfg, aRow, bRow)
     -- a row gated for both (cmpBoth): off in either profile, nothing to compare
@@ -1998,9 +2170,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 ta, tb, bGone = table.concat(aList, ", "), table.concat(bList, ", "), false
             end
             diffs[#diffs + 1] = {
-                -- a cog's setting: its cog or list name first, each translated
-                part = (acc.cmpPre and acc.text) and Lf("%1$s: %2$s", L(acc.cmpPre), L(acc.text))
-                    or L(acc.text or cfg.text or "Value"),
+                part = PartOf(acc, cfg),
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
                 b = tb or "?", bR = br, bG = bg, bB = bb,
                 -- slotGone: the slot's own content (cmpGone) is missing in B,
@@ -2020,6 +2190,35 @@ local function RowDiffs(cfg, aRow, bRow)
     if d1 and d1.acc == 1 and #diffs > 1 and acc1.cmpGone then
         local av, bv = aRow[1][1], bRow[1][1]
         if (av == nil or GoneIn(acc1, av)) and bv ~= nil and not GoneIn(acc1, bv) then diffs = { d1 } end
+    end
+    -- Override lines (Ov): after the settings, one per setting whose keys
+    -- the override group holds differently; B's conditional on its value.
+    local oa, ob = aRow.ov, bRow.ov
+    if oa and ob then
+        for _, d in ipairs(diffs or {}) do
+            local xb = d.acc and not d.item and ob[d.acc]
+            if xb and xb.cond then d.bCond = xb.cond end
+        end
+        for j = 1, #accs do
+            local xa, xb = oa[j], ob[j]
+            local cand = xa and xb and xa.keys.cand
+            if cand and #cand > 0 then
+                local acc = accs[j]
+                local function Text(x, layer)
+                    if not x.has then return "-" end
+                    if x.p then return ChipText(acc, x.p) end
+                    local v = layer and layer[cand[1]]
+                    return (v == nil or v == EllesmereUI.SPECOV_NIL) and "-" or tostring(v)
+                end
+                local ta, ar, ag, ab = Text(xa, S.ovA)
+                local tb, br, bg, bb = Text(xb, S.ovB)
+                local part = PartOf(acc, cfg)
+                diffs = diffs or {}
+                diffs[#diffs + 1] = { part = Lf("%1$s (override '%2$s')", part, S.ovName or "?"),
+                    basePart = part, ovr = true, fks = cand, acc = j, accRef = acc,
+                    a = ta or "?", aR = ar, aG = ag, aB = ab, b = tb or "?", bR = br, bG = bg, bB = bb }
+            end
+        end
     end
     -- The region's elements (cmpItems): one difference each, kept apart (item).
     local ia, ib = aRow.items, bRow.items
@@ -2090,9 +2289,10 @@ local function CountRows(cfgs, folder, page)
     local aVals, bVals, inB
     -- in the page's own read context (a pass reads after the build is done)
     local function Read()
-        aVals = ReadCfgs(cfgs)
+        local tr = {}
+        aVals = ReadCfgs(cfgs, folder, tr)
         local _
-        _, inB = UnderBKey(folder, page, function() bVals = ReadCfgs(cfgs) end)
+        _, inB = UnderBKey(folder, page, function() bVals = ReadCfgs(cfgs, folder, tr) end)
     end
     local Ctx = EllesmereUI.ComparePageContext
     if Ctx then Ctx(folder, page, Read) else Read() end
@@ -3017,7 +3217,12 @@ local function Walk()
     end
     -- Entering or leaving Default Editing Mode changes what A shows: B is
     -- resolved again for the new view.
-    if ViewActive() ~= S.view then RequestRestart() end
+    if ViewActive() ~= S.view or Ov.OnNow() ~= S.ovOn then RequestRestart() end
+    -- An override changed without a setter (the Overrides list): its
+    -- folders count their pages again.
+    for f in pairs(Ov.Refresh()) do
+        if S.passDone then RunPass(f) end
+    end
 
     local excluded = IsExcludedPage()
     local slots = {}
@@ -3032,9 +3237,10 @@ local function Walk()
     local cfgs = {}
     for i = 1, #slots do cfgs[i] = EllesmereUI.CompareSlotCfg(slots[i]) end
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
-    local aVals = ReadCfgs(cfgs)
+    local tr = {}
+    local aVals = ReadCfgs(cfgs, module, tr)
     local bVals
-    local _, inB, selKey = UnderBKey(module, page, function() bVals = ReadCfgs(cfgs) end)
+    local _, inB, selKey = UnderBKey(module, page, function() bVals = ReadCfgs(cfgs, module, tr) end)
     S.onlyInA = inB == false
 
     local pageN, labels = 0, {}
@@ -3131,10 +3337,15 @@ do
         if type(tip) == "string" and tip ~= "" then return tip:match("^[^\n]+") or tip end
     end
     local function HeldBy(region, acc)
-        -- Default Editing Mode writes the base values under the overrides,
-        -- as a click by hand does there: nothing is held
-        if S.view then return nil end
         local per = EllesmereUI.SpecOverrides_AccessorHeldTip
+        -- Default Editing Mode writes the base values under the overrides,
+        -- as a click by hand does there; the applied conditional's keys
+        -- stay blocked, as for the hand
+        if S.view then
+            if not (per and acc) then return nil end
+            local ok, _, cond = pcall(per, acc)
+            return (ok and cond) and L("Conditional: set it in the group") or nil
+        end
         if per then
             if not acc then return nil end
             local ok, tip = pcall(per, acc)
@@ -3181,7 +3392,8 @@ do
         local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
         local cfgs = {}
         for i = 1, #regions do cfgs[i] = EllesmereUI.CompareSlotCfg(regions[i]) end
-        local aVals, bVals = ReadCfgs(cfgs), nil
+        local tr = {}
+        local aVals, bVals = ReadCfgs(cfgs, module, tr), nil
         -- Selector keys are ids counted per profile (BM indicators, PAB
         -- bars): the same key may name another entry in B. Its label under
         -- A and under B must match, else nothing on the page is imported.
@@ -3190,7 +3402,7 @@ do
         local key = v and v.currentKey
         local labA, labB = key ~= nil and v.label and v.label(key) or nil, nil
         local _, inB = UnderBKey(module, page, function()
-            bVals = ReadCfgs(cfgs)
+            bVals = ReadCfgs(cfgs, module, tr)
             local vb = labA and PV(module, page)
             labB = vb and vb.label and vb.label(key) or nil
         end)
@@ -3208,12 +3420,20 @@ do
                 for _, d in ipairs(diffs) do
                     local acc = d.accRef
                     local it = { part = d.part, a = d.a, b = d.b, frame = regions[i],
-                        aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB }
-                    local held = HeldBy(regions[i], d.item and itemsAcc or acc)
+                        aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB,
+                        bCond = d.bCond }
+                    local held = not d.ovr and HeldBy(regions[i], d.item and itemsAcc or acc) or nil
                     it.held = held
                     local src = cfgs[i].cmpItemsSrc
-                    it.reason = root or Reason(d, acc, aRow, held, src)
-                    if not it.reason and d.item then
+                    if d.ovr then
+                        it.ovr, it.basePart, it.fks = true, d.basePart, d.fks
+                        it.reason = root or L("Cannot be imported")
+                    else
+                        it.reason = root or Reason(d, acc, aRow, held, src)
+                    end
+                    if d.ovr then
+                        -- an override line writes the override store only
+                    elseif not it.reason and d.item then
                         -- an element: read back by its key, written by the slot's put
                         local list, key = cfgs[i].cmpItems, d.key
                         it.item, it.kind = true, "dropdown"
@@ -3271,7 +3491,7 @@ do
                     if not found and itemsAcc and HeldBy(regions[i], itemsAcc) then found = true end
                     if not found then
                         for _, it in ipairs(slot.items) do
-                            if not it.reason then it.reason, it.val = gold, nil end
+                            if not it.reason and not it.ovr then it.reason, it.val = gold, nil end
                         end
                     end
                 end
@@ -3649,6 +3869,16 @@ do
                 any = true
             end
         end
+        -- B's column from its applied conditional: an import sets the base
+        for _, it in ipairs(s.items) do
+            if it.bCond then
+                local line = Lf("'%1$s' shows this from conditional '%2$s'", S.bName or "?", it.bCond)
+                if not seen[line] then
+                    seen[line] = true
+                    out[#out + 1] = { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] }
+                end
+            end
+        end
         if any then
             table.insert(out, 1, { Lf("Click to import '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
         end
@@ -3799,6 +4029,12 @@ do
         ValueCell(ln, "_a", COL_A, true, it.a, it.aR, it.aG, it.aB, 1, 1, 1)
         ValueCell(ln, "_b", COL_B, false, it.b, it.bR, it.bG, it.bB, CMP_R, CMP_G, CMP_B)
         ln._name:SetText(esc(it.part))
+        if it.ovr then
+            local g = EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 }
+            ln._name:SetTextColor(g[1], g[2], g[3], 0.9)
+        else
+            ln._name:SetTextColor(1, 1, 1, 0.9)
+        end
         -- the full name in the tooltip (a long one is cut on the line)
         ln._tip = plain(it.part)
         -- a blocked line keeps 30 px of its reason tag (+ 8 gap) clear of A's value
@@ -5099,6 +5335,8 @@ End = function(keep)
     wipe(S.rows); wipe(S.passDirty); wipe(passQueue)
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
     S.aRoot, S.bRoot, S.bGid, S.root, S.spellB = nil, nil, nil, nil, nil
+    S.ovA, S.ovB, S.ovName = nil, nil, nil
+    wipe(S.ovCand); wipe(S.ovCond); wipe(S.ovSig)
     for region in pairs(marked) do HideMark(region) end
     if previewHint then previewHint:Hide() end
     InvalidateMenus(true)
@@ -5162,12 +5400,15 @@ Start = function(bName, keep)
         S.bGid = ResolveBGid()
         S.view = EllesmereUI.SpecOverrides_ViewActive
             and EllesmereUI.SpecOverrides_ViewActive() or false
+        S.ovOn = Ov.OnNow()
+        S.ovShow = S.view or S.ovOn
         BuildRootCopies()
         BuildSpellCopy()
         EllesmereUI.RunBudgeted(finish, 8, function()
             if token ~= S.token then return end
             if not StillValid() then End(); return end
             ComputeRootRaw()
+            Ov.Refresh()
             S.active = true
             -- the Settings Overrides button is locked while this runs
             if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end

@@ -1059,6 +1059,83 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid, defaul
     return out, specSrc, condSrc
 end
 
+-------------------------------------------------------------------------------
+--  Compare Profiles: the current spec's override layer of a profile.
+-------------------------------------------------------------------------------
+do
+    local function InGroups(sid, groups)
+        for _, g in ipairs(groups or {}) do
+            for _, s in ipairs(g.specs or {}) do
+                if s == sid then return g end
+            end
+        end
+        return nil
+    end
+
+    --- READ-ONLY: one profile's spec override layer for the current spec.
+    --- folder nil = all. root nil = the active profile and its applied
+    --- conditional, else another profile's root and gid its conditional
+    --- (nil = none); dv: read as Default Editing Mode shows it. Returns spec
+    --- (fkey -> the spec's own value, NIL_SENT encoded, no tables), the name
+    --- of the group holding the spec, cond (fkey -> name of the conditional
+    --- giving the shown value), specID. A spec's map counts only when the
+    --- spec is in one of the groups or the entry has none (Overrides list).
+    function EllesmereUI.SpecOverrides_OverrideLayer(folder, root, gid, dv)
+        local groups, store, cstore, cname, sid
+        if root then
+            groups, store, cstore = root.specOverrideGroups or {}, root.specOverrides, root.condOverrides
+            sid = CurrentSpecID()
+            -- WoW Forever: the spec the class acts as in this profile's groups
+            if sid and EllesmereUI.IS_FOREVER and EllesmereUI.SpecFor then
+                sid = EllesmereUI.SpecFor(EllesmereUI._specID, InGroups, groups) or sid
+            end
+            cname = function(id)
+                for _, cg in ipairs(root.condOverrideGroups or {}) do
+                    if cg.id == id then return cg.name or cg.label end
+                end
+            end
+        else
+            local C = EllesmereUI._CondOv
+            groups, store = GetGroups() or {}, GetStore()
+            cstore = C and C.GetStore and C.GetStore()
+            sid = _activeSpec or CurrentSpecID()
+            gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil
+            cname = function(id)
+                local cg = EllesmereUI.Conditions_GroupById and EllesmereUI.Conditions_GroupById(id)
+                return cg and (cg.name or cg.label)
+            end
+        end
+        local g = sid and InGroups(sid, groups)
+        local spec, tracked, cond = {}, {}, {}
+        local function Mine(fkey)
+            if BlacklistedFKey(fkey) or MatchOwnedFKey(fkey) then return false end
+            return folder == nil or SplitFKey(fkey) == folder
+        end
+        for _, e in ipairs(store or {}) do
+            local vals = e.values
+            local m = sid and vals and (g or e.group == nil) and vals[sid]
+            for fkey in pairs(vals and vals.default or {}) do
+                tracked[fkey] = true
+                local v
+                if type(m) == "table" then v = m[fkey] end
+                if v ~= nil and (v == NIL_SENT or type(v) ~= "table") and Mine(fkey) then spec[fkey] = v end
+            end
+        end
+        for _, e in ipairs(cstore or {}) do
+            local map = gid and e.values and e.values[gid]
+            if type(map) == "table" then
+                for fkey in pairs(map) do
+                    if Mine(fkey) and (not tracked[fkey] or (not dv and spec[fkey] == nil)) then
+                        cond[fkey] = cname(gid) or "?"
+                    end
+                end
+            end
+        end
+        return spec, g and (g.name or g.label) or nil, cond, sid
+    end
+
+end
+
 --- Active layer gid; nil = the baseline layout is live.
 function EllesmereUI.SpecOverrides_UnlockActive()
     local s = GetUnlockStore()

@@ -733,16 +733,36 @@ SetRequestGoldWalk(RequestGoldWalk)
 --- Compare Profiles (taking a value from another profile): the gold border's
 --- rule for ONE setting of a slot. acc: one accessor ({ getValue }), its getter
 --- traced on its own. Returns the "Overridden by: ..." tip when a spec or
---- conditional override (active or not) holds a key it reads, else nil.
+--- conditional override (active or not) holds a key it reads, else nil; second:
+--- true when the applied conditional holds one of them (the walk's overlay test,
+--- outside sessions), so a click by hand is blocked there.
 function EllesmereUI.SpecOverrides_AccessorHeldTip(acc)
     if type(acc) ~= "table" or not acc.getValue then return nil end
     local sink = SlotReads(acc)
+    local gid = not _editGroup and not Cond._edit and EllesmereUI.Conditions_AppliedGid
+        and EllesmereUI.Conditions_AppliedGid() or nil
+    local tip, condHeld
     for fkey in pairs(sink) do
-        if EntryOwning(fkey) or Cond.EntryOwning(fkey) then
-            return SlotTipFor(sink) or ("|cffc7a65a" .. L("Overridden by:") .. "|r ?")
+        if not tip and (EntryOwning(fkey) or Cond.EntryOwning(fkey)) then
+            tip = SlotTipFor(sink) or ("|cffc7a65a" .. L("Overridden by:") .. "|r ?")
         end
+        local ce = gid and not condHeld and Cond.EntryOwning(fkey)
+        local m = ce and ce.values and ce.values[gid]
+        if m and m[fkey] ~= nil and not Cond.SpecHoldsNow(fkey) then condHeld = true end
     end
-    return nil
+    return tip, condHeld
+end
+
+--- Compare Profiles: the set of keys (fkeys) one accessor's getter reads,
+--- traced on its own, without the keys no override may hold (blacklisted,
+--- match-owned). Under Compare's swap it reads the other profile's copy.
+function EllesmereUI.SpecOverrides_AccessorReads(acc)
+    if type(acc) ~= "table" or not acc.getValue then return {} end
+    local out = {}
+    for fkey in pairs(SlotReads(acc)) do
+        if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey) then out[fkey] = true end
+    end
+    return out
 end
 
 I.CurrentContext, I.DiffProfiles = CurrentContext, DiffProfiles
