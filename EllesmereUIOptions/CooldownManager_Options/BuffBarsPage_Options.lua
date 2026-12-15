@@ -14,8 +14,26 @@ if not ns then return end  -- module disabled: no options page
 -- host (a reused page, a kept menu) is handed out again reset to fresh;
 -- anywhere else this is the plain CreateFrame. A menu made per open (or per
 -- page build) is one kept frame for the session (PoolKept), dressed again.
-local CreateFrame = EllesmereUI._Pool.CreateFrame
-local PoolKept, PoolGen = EllesmereUI._Pool.Kept, EllesmereUI._Pool.Gen
+-- A hidden page build (search index, Compare Profiles) makes its rows of
+-- absorbers, not frames: a frame asked for on one is that row's stand-in,
+-- as the widget builders hand out (a real frame cannot take it as parent).
+local CreateFrame, PoolKept, PoolGen
+do
+    local Pool = EllesmereUI._Pool
+    local function OnAbsorber(parent)
+        return EllesmereUI._prebuilding and type(parent) == "table"
+            and type(parent.GetObjectType) ~= "function"
+    end
+    CreateFrame = function(ftype, name, parent, ...)
+        if OnAbsorber(parent) then return parent.prebuildStandIn end
+        return Pool.CreateFrame(ftype, name, parent, ...)
+    end
+    PoolKept = function(owner, key, ftype, parent, ...)
+        if OnAbsorber(parent) then return parent.prebuildStandIn, true end
+        return Pool.Kept(owner, key, ftype, parent, ...)
+    end
+    PoolGen = Pool.Gen
+end
 
 -------------------------------------------------------------------------------
 --  The Tracking Bar look picks: one function per Tracking Bars setting,
