@@ -98,6 +98,8 @@ function EllesmereUI.MaxDurationDropdown(get, set, apply)
         tooltip = "Hides debuffs whose full duration is longer.",
         values = values, order = { "unlimited", "custom" },
         getValue = function() return get() and "custom" or "unlimited" end,
+        -- Custom opens the seconds input: a Compare import waits for its own
+        cmpAsks = function(v) return v == "custom" end,
         setValue = function(v)
             if v == "unlimited" then
                 if get() ~= nil then
