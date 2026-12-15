@@ -75,6 +75,8 @@ local S = {
     ovCand = {},         -- folder -> { [fkey] = true }: held differently in A and B
     ovCond = {},         -- folder -> { [fkey] = name }: B's column shows its conditional
     ovSig = {},          -- folder -> signature of ovCand (a change counts again)
+    peekCopies = {},     -- folder -> B copy as it looks for the spec (Ov.PeekCopy)
+    baseCopies = nil,    -- the copies Hold to Peek put aside (peekCopies swapped in)
     root = nil,          -- B's profile-root data swapped in by UnderB (BuildRootCopies)
     peeking = false,
     onlyInA = false,     -- the selected entry of the shown page exists in A only
@@ -286,11 +288,13 @@ local function SetPath(copy, folder, path, v)
     t[k] = v
 end
 
-local function ApplyOverrides(folder)
+-- copy, dv (optional): another copy, read as Default Editing Mode shows it or not.
+local function ApplyOverrides(folder, copy, dv)
     local Peek = EllesmereUI.SpecOverrides_PeekEffectiveValues
-    local copy = S.copies[folder]
+    copy = copy or S.copies[folder]
+    if dv == nil then dv = S.view or S.ovOn end
     if not (Peek and copy and S.bRoot) then return end
-    local ok, map = pcall(Peek, folder, S.bRoot, S.bGid, S.view or S.ovOn)
+    local ok, map = pcall(Peek, folder, S.bRoot, S.bGid, dv)
     if not ok or type(map) ~= "table" then return end
     local NIL = EllesmereUI.SPECOV_NIL
     local prefix = folder .. FS
@@ -797,6 +801,22 @@ end
 local Ov = {}
 do
     local function FolderOf(fkey) return fkey:match("^([^" .. FS .. "]+)") end
+
+    -- Hold to Peek shows B as it looks for the current spec. Where B's column
+    -- is its base only because A has a group with the spec (outside Default
+    -- Editing Mode), the peek reads copies of its own with B's spec values.
+    function Ov.PeekCopy(folder)
+        local c = S.ovOn and not S.view and BuildCopy(folder) or nil
+        S.peekCopies[folder] = c
+        if c then ApplyOverrides(folder, c, false) end
+    end
+    function Ov.PeekSwap(on)
+        if on and not S.baseCopies and next(S.peekCopies) then
+            S.baseCopies, S.copies = S.copies, S.peekCopies
+        elseif not on and S.baseCopies then
+            S.copies, S.baseCopies = S.baseCopies, nil
+        end
+    end
 
     -- A has an override group with the current spec.
     function Ov.OnNow()
@@ -3196,7 +3216,7 @@ local function Walk()
 
     -- A slider drag writes every frame: the recount waits for the drag end
     -- (its page refresh marks the module dirty again).
-    local recount = next(S.dirty) ~= nil and not EllesmereUI._sliderDragging
+    local recount = next(S.dirty) ~= nil and not EllesmereUI._sliderDragging and not S.peeking
     if recount then
         local rebuilt = false
         for folder in pairs(S.dirty) do
@@ -3205,6 +3225,7 @@ local function Walk()
             if type(t) == "table" and t[S.aName] and t[S.bName] then
                 S.copies[folder] = BuildCopy(folder)
                 ApplyOverrides(folder)
+                Ov.PeekCopy(folder)
                 rebuilt = true
             end
             if S.copies[folder] then ComputeRaw(folder) end
@@ -3378,7 +3399,7 @@ do
         return #fks == 2 and fks[2] == fks[1] .. "Px"
     end
     local function OvReason(d, module, region)
-        if #d.fks > 1 and not Ov.Pair(d.fks) then return L("Several keys: set it by hand") end
+        if #d.fks > 1 and not Ov.Pair(d.fks) then return L("Several keys: set it in the group") end
         local Why = EllesmereUI.SpecOverrides_ImportOverrideBlocked
         if not (Why and EllesmereUI.SpecOverrides_ImportOverride and LiveProfileOf(module or "")) then
             return L("Cannot be imported")
@@ -4411,6 +4432,7 @@ end
 StartPeek = function()
     if not S.active or S.peeking or IsExcludedPage() then return end
     S.peeking = true
+    Ov.PeekSwap(true)
     Spells.ClearMarks()   -- the preview may repaint B's icons in the same slots
     UpdateShows()
     S.peekBuild = true
@@ -4456,6 +4478,7 @@ end
 StopPeek = function()
     if not S.peeking then return end
     S.peeking, S.peekGone = false, nil
+    Ov.PeekSwap(false)
     ApplyStrikes()
     if EllesmereUI.SetStrike then ClearStrikes() end
     UpdateShows()
@@ -5403,6 +5426,7 @@ end
 End = function(keep)
     local wasPeeking = S.peeking
     local peekBuilt = S.peekBuild
+    Ov.PeekSwap(false)
     S.peeking, S.onlyInA, S.peekBuild, S.peekGone = false, false, nil, nil
     Take.Close()
     Spells.ClearMarks()
@@ -5416,7 +5440,7 @@ End = function(keep)
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
     S.aRoot, S.bRoot, S.bGid, S.root, S.spellB = nil, nil, nil, nil, nil
     S.ovA, S.ovB, S.ovName = nil, nil, nil
-    wipe(S.ovCand); wipe(S.ovCond); wipe(S.ovSig)
+    wipe(S.ovCand); wipe(S.ovCond); wipe(S.ovSig); wipe(S.peekCopies)
     for region in pairs(marked) do HideMark(region) end
     if previewHint then previewHint:Hide() end
     InvalidateMenus(true)
@@ -5472,6 +5496,7 @@ Start = function(bName, keep)
         finish[i] = function()
             if token ~= S.token then return end
             ApplyOverrides(folder)
+            Ov.PeekCopy(folder)
             ComputeRaw(folder)
         end
     end
