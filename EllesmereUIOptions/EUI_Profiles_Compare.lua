@@ -2201,7 +2201,7 @@ local function RowDiffs(cfg, aRow, bRow)
         end
         for j = 1, #accs do
             local xa, xb = oa[j], ob[j]
-            local cand = xa and xb and xa.keys.cand
+            local cand = xa and xb and not GatedOff(accs[j], j, aRow, bRow) and xa.keys.cand
             if cand and #cand > 0 then
                 local acc = accs[j]
                 local function Text(x, layer)
@@ -3373,8 +3373,12 @@ do
         local hdr = row and row._sectionHeader
         return hdr and hdr._sectionName or nil
     end
+    -- a border size key and its exact-size companion ("<key>Px") go together
+    function Ov.Pair(fks)
+        return #fks == 2 and fks[2] == fks[1] .. "Px"
+    end
     local function OvReason(d, module, region)
-        if #d.fks > 1 then return L("Several keys: set it by hand") end
+        if #d.fks > 1 and not Ov.Pair(d.fks) then return L("Several keys: set it by hand") end
         local Why = EllesmereUI.SpecOverrides_ImportOverrideBlocked
         if not (Why and EllesmereUI.SpecOverrides_ImportOverride and LiveProfileOf(module or "")) then
             return L("Cannot be imported")
@@ -3463,15 +3467,19 @@ do
                         -- the override store only: B's stored value for the
                         -- current spec's group (nil removes A's)
                         if not it.reason then
-                            local fk = d.fks[1]
+                            local fk, px = d.fks[1], d.fks[2]
                             local raw = S.ovB and S.ovB[fk]
                             local cc = rawget(regions[i], "_captureCfg") or cfgs[i]
                             local meta = { slotLabel = tostring(cc.text or "?"), module = module, page = page,
                                 section = SectionKey(regions[i]) }
                             it.raw, it.kind = DeepCopy(raw), "dropdown"
-                            it.val = { n = 1, it.raw }
-                            it.get = function() return OvNow(fk) end
-                            it.set = function(v) EllesmereUI.SpecOverrides_ImportOverride(fk, v, meta) end
+                            it.val = { n = px and 2 or 1, it.raw, px and S.ovB and S.ovB[px] or nil }
+                            it.get = function() return OvNow(fk), px and OvNow(px) or nil end
+                            it.set = function(v, pv)
+                                meta.partnerRaw = pv
+                                EllesmereUI.SpecOverrides_ImportOverride(fk, v, meta)
+                            end
+                            if px and raw == nil then it.raw = S.ovB and S.ovB[px] end
                         end
                     elseif not it.reason and d.item then
                         -- an element: read back by its key, written by the slot's put
@@ -3628,7 +3636,7 @@ do
     local function Holds(it)
         local cur = Pack(pcall(it.get))
         if not cur then return false end
-        if it.ovr then return SameDeep(cur[1], it.val[1]) end
+        if it.ovr then return SameDeep(cur[1], it.val[1]) and SameDeep(cur[2], it.val[2]) end
         if it.acc then return not AccDiffers(it.acc, cur, it.val) end
         return SamePacked(cur, it.val) and cur[1] ~= nil
     end
@@ -3896,8 +3904,14 @@ do
             msg = it1.raw == nil and Lf("Remove the override '%1$s' from '%2$s'?", G, strip(it1.basePart))
                 or Lf("Set '%1$s' to %2$s in override '%3$s'?", strip(it1.basePart), strip(it1.b), G)
         else
+            local into = false
             for _, it in ipairs(items) do
-                if it.ovr then msg = msg .. "\n" .. Lf("Into override '%1$s'", G); break end
+                if it.ovr and it.raw == nil then
+                    msg = msg .. "\n" .. Lf("Remove the override '%1$s' from '%2$s'?", G, strip(it.basePart))
+                elseif it.ovr and not into then
+                    into = true
+                    msg = msg .. "\n" .. Lf("Into override '%1$s'", G)
+                end
             end
         end
         for _, it in ipairs(items) do
@@ -4229,8 +4243,10 @@ do
                 n = n + 1
                 local key = Key(s, it, seen)
                 Dress(Line(n), y, ROW_H, nil, it, key)
+                if it.ovr and it.raw == nil and not it.reason then dlg._lines[n]._apply(false, false) end
                 if not it.reason then
-                    dlg._ticked[key] = true
+                    -- removing one of A's overrides is never ticked for the user
+                    if not (it.ovr and it.raw == nil) then dlg._ticked[key] = true end
                     dlg._nImport = dlg._nImport + 1
                     if not it.noUndo then undoable = true end
                 end

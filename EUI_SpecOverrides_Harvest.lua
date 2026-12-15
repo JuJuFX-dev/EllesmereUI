@@ -1187,7 +1187,8 @@ do
             local element = I.CurrentContext and I.CurrentContext() or nil
             for _, x in ipairs(store) do
                 if x.slotLabel == label and x.module == module and (x.element or "") == (element or "")
-                   and (x.page or "") == (page or "") and (x.section or "") == (section or "") then
+                   and (x.page or "") == (page or "") and (x.section or "") == (section or "")
+                   and not ConflictSpec(x, g) then
                     e = x
                     break
                 end
@@ -1213,16 +1214,24 @@ do
             local other = partner and EntryOwning(partner)
             if partner and e.values.default[partner] == nil and not (other and other ~= e) then Seed(partner) end
         end
+        -- meta.partnerRaw: the exact-size companion's value (PxCo), written alongside
+        local keys, kvs = { fkey }, { raw }
+        local partner = PxCo.Partner(fkey)
+        if partner and e.values.default[partner] ~= nil and (EntryOwning(partner) or e) == e then
+            keys[2], kvs[2] = partner, meta.partnerRaw
+        end
         for _, s in ipairs(g.specs or {}) do
-            local m = e.values[s]
-            if raw == nil then
-                if type(m) == "table" then
-                    m[fkey] = nil
-                    if next(m) == nil then e.values[s] = nil end
+            for i = 1, #keys do
+                local m, k, kv = e.values[s], keys[i], kvs[i]
+                if kv == nil then
+                    if type(m) == "table" then
+                        m[k] = nil
+                        if next(m) == nil then e.values[s] = nil end
+                    end
+                else
+                    if type(m) ~= "table" then m = {}; e.values[s] = m end
+                    m[k] = (type(kv) == "table") and DeepCopy(kv) or kv
                 end
-            else
-                if type(m) ~= "table" then m = {}; e.values[s] = m end
-                m[fkey] = (type(raw) == "table") and DeepCopy(raw) or raw
             end
         end
         RebuildFKeyIndex()
