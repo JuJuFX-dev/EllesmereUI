@@ -3151,6 +3151,7 @@ do
         if d.item then
             if d.bData == nil then return Lf("Only in '%1$s'", S.aName or "?") end
             if not (src and type(src.put) == "function") then return L("This list cannot be imported yet") end
+            if held then return held end
             if type(src.ready) == "function" then
                 local ok, why = pcall(src.ready, d.key)
                 if ok and type(why) == "string" then return L(why) end
@@ -3199,11 +3200,13 @@ do
             local diffs = RowDiffs(cfgs[i], aRow, bRow)
             if diffs then
                 local slot = { title = RowTitle(cfgs[i]), frame = regions[i], items = {} }
+                -- the row's element list, traced like an accessor (its getter)
+                local itemsAcc = cfgs[i].cmpItems and { getValue = cfgs[i].cmpItems } or nil
                 for _, d in ipairs(diffs) do
                     local acc = d.accRef
                     local it = { part = d.part, a = d.a, b = d.b, frame = regions[i],
                         aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB }
-                    local held = (not d.item) and HeldBy(regions[i], acc) or nil
+                    local held = HeldBy(regions[i], d.item and itemsAcc or acc)
                     it.held = held
                     local src = cfgs[i].cmpItemsSrc
                     it.reason = root or Reason(d, acc, aRow, held, src)
@@ -3237,7 +3240,13 @@ do
                         it.deepFn = type(deep) == "function" and deep or nil
                         it.after = acc.undoAfter or (type(cc) == "table" and cc.undoAfter) or nil
                         it.reload = acc.undoReload or (type(cc) == "table" and cc.undoReload) or nil
-                        it.asks = acc.cmpAsks and true or nil
+                        -- cmpAsks: true, or function(bValue) for a row that asks on one edge only
+                        local ca = acc.cmpAsks
+                        if type(ca) == "function" then
+                            local ok, r = pcall(ca, v[1])
+                            ca = not ok or r
+                        end
+                        it.asks = ca and true or nil
                         -- a row the undo never records (SlotOf's noUndo rule)
                         local own = type(cc) == "table" and (cc.accessors and cc.accessors[1] or cc)
                         it.noUndo = (acc.noUndo or (own and own.noUndo) or rawget(regions[i], "_noUndo")) and true or nil
@@ -3256,6 +3265,7 @@ do
                     for _, a in ipairs(cfgs[i].accessors or { cfgs[i] }) do
                         if HeldBy(regions[i], a) then found = true; break end
                     end
+                    if not found and itemsAcc and HeldBy(regions[i], itemsAcc) then found = true end
                     if not found then
                         for _, it in ipairs(slot.items) do
                             if not it.reason then it.reason, it.val = gold, nil end
@@ -3628,6 +3638,7 @@ do
     local DLG_W, ROW_H, HEAD_H, PAD = 540, 24, 22, 16
     local LIST_W = DLG_W - 2 * PAD
     local COL_A, COL_ARROW, COL_B = 300, 380, 400   -- x of A's value end, the arrow, B's value
+    local SW, A_RESERVE = 10, 108   -- swatch size; room of A's value: 90 text + 4 + swatch + 4 before it
     local WARN = { 0.88, 0.63, 0.25 }
     local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
     local plain = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
@@ -3658,7 +3669,7 @@ do
         fs:SetTextColor(tr, tg, tb, 1)
         local w = math.min(fs:GetStringWidth() or 0, 90)
         fs:SetWidth(w + 1)
-        local swW = r and 14 or 0
+        local swW = r and (SW + 4) or 0
         if right then
             fs:SetPoint("RIGHT", ln, "LEFT", x, 0)
             if r then sw:SetPoint("RIGHT", fs, "LEFT", -4, 0) end
@@ -3689,7 +3700,7 @@ do
             fs:SetJustifyH(k == "_a" and "RIGHT" or "LEFT")
             ln[k] = fs
             local sw = CreateFrame("Frame", nil, ln)
-            PP.Size(sw, 10, 10)
+            PP.Size(sw, SW, SW)
             local brd = sw:CreateTexture(nil, "ARTWORK", nil, 1)
             brd:SetAllPoints()
             brd:SetColorTexture(0.4, 0.4, 0.4, 1)
@@ -3762,14 +3773,15 @@ do
         ln._name:SetText(esc(it.part))
         -- the full name in the tooltip (a long one is cut on the line)
         ln._tip = plain(it.part)
-        local nameW = math.min(ln._name:GetStringWidth() or 0, COL_A - 30 - 100)
+        -- a blocked line keeps 30 px of its reason tag (+ 8 gap) clear of A's value
+        local nameW = math.min(ln._name:GetStringWidth() or 0,
+            COL_A - 30 - A_RESERVE - (it.reason and 38 or 0))
         if it.reason then
             local why = plain(it.reason)
             ln._why = why
             ln._tip = ln._tip .. "\n" .. why
             ln._tag._text:SetText(esc(why))
-            -- room left of A's value: 90 text + 14 swatch + 4 gap
-            local room = COL_A - 30 - nameW - 8 - 108
+            local room = COL_A - 30 - nameW - 8 - A_RESERVE
             local tw = math.max(30, math.min((ln._tag._text:GetStringWidth() or 0) + 10, room))
             ln._tag._text:SetWidth(tw - 10)
             PP.Size(ln._tag, tw, 16)
@@ -3876,7 +3888,7 @@ do
         local slots = MarkAsks(Take.Snap(PageSlots()))
         dlg = dlg or BuildDialog()
         dlg._ticked, dlg._nImport = {}, 0
-        local n, seen, y, lastSec = 0, {}, 0, nil
+        local n, seen, y, lastSec, undoable = 0, {}, 0, nil, false
         for _, s in ipairs(slots) do
             local sec = SectionOf(s.frame) or s.title
             if sec ~= lastSec then
@@ -3892,6 +3904,7 @@ do
                 if not it.reason then
                     dlg._ticked[key] = true
                     dlg._nImport = dlg._nImport + 1
+                    if not it.noUndo then undoable = true end
                 end
                 y = y + ROW_H
             end
@@ -3905,6 +3918,9 @@ do
         dlg._sub:SetText(page and esc(L(page)) or "")
         if dlg._nImport == 0 then
             dlg._msg:SetText(L("Nothing on this page can be imported."))
+        elseif not undoable then
+            -- only one noUndo row is left to import (MarkAsks)
+            dlg._msg:SetText(L("The ticked settings cannot be undone."))
         else
             dlg._msg:SetText(L("The ticked settings are imported as one undo step."))
         end

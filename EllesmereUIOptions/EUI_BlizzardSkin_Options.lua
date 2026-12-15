@@ -4937,6 +4937,7 @@ initFrame:SetScript("OnEvent", function(self)
         channelsRow, h = W:DualRow(parent, y,
             { type="toggle", text=GATE,
               getValue=function() return CBVal("enabled") == true end,
+              cmpAsks=function(v) return v == true end,
               setValue=function(v)
                 if not v then
                     CBSet("enabled", false)

@@ -1077,6 +1077,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local expCfg = { type="toggle", text="Experimental Quest Tools",
                       tooltip="Unlocks sorting, filtering and zone auto-tracking.",
                       getValue=function() return Cfg("questWatchExperimental") == true end,
+                      cmpAsks=function(v) return v == true end,
                       setValue=function(v)
                           if not v then
                               Set("questWatchExperimental", false)

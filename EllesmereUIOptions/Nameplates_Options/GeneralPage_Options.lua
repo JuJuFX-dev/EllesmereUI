@@ -461,6 +461,7 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           order={ "disabled", "auto", "custom" },
           tooltip="Custom uses the range set in the cog beside this option.",
           getValue=function() return DBVal("outOfRangeMode") or defaults.outOfRangeMode end,
+          cmpAsks=function(v) return (DBVal("outOfRangeMode") or defaults.outOfRangeMode) == "disabled" and v ~= "disabled" end,
           setValue=function(v)
             local prev = DBVal("outOfRangeMode") or defaults.outOfRangeMode
             local function ApplyMode(mode)
