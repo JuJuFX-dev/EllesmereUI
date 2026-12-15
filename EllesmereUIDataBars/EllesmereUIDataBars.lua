@@ -2195,8 +2195,9 @@ local function ApplyBarPosition(id)
     -- full through resolution/UI-scale changes (a computed-width snapshot
     -- goes stale if taken before final screen metrics land). Only cross-axis
     -- is computed; ApplyBar's SetSize is a fallback if anchors strip.
-    local vertical, full, _, cx, cy = BarPlacement(cfg, bar:GetSize())
+    -- clear first: with full-length anchors GetSize reads the anchored span
     bar:ClearAllPoints()
+    local vertical, full, _, cx, cy = BarPlacement(cfg, bar:GetSize())
     if not cx then
         -- Plain saved position: keep the stored anchor semantics as-is.
         local sp = cfg.savedPos
@@ -3145,7 +3146,7 @@ EllesmereUI._compareUnlockElements.EllesmereUIDataBars = function()
         if vertical then w, h = thickness, length end
         local _, _, _, cx, cy = BarPlacement(cfg, w, h)
         local sp = cfg.savedPos
-        local e = { key = "EDB_" .. cfg.id, label = cfg.name or ("DataBar " .. cfg.id), w = w, h = h }
+        local e = { key = "EDB_" .. cfg.id, label = cfg.name or EllesmereUI.Lf("DataBar %1$s", tostring(cfg.id)), w = w, h = h }
         if cx then
             e.point, e.relPoint, e.x, e.y = "CENTER", "BOTTOMLEFT", cx, cy
         elseif sp and sp.point then
