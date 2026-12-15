@@ -1876,7 +1876,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         -- stay the active profile's (CompareInA, nil outside the peek).
         local function Live(fn)
             local CIA = EllesmereUI.CompareInA
-            if not (CIA and CIA(function() fn(); return true end)) then fn() end
+            -- in the peek a failing fn must not run again under the other profile
+            if CIA and CIA(function() return true end) then CIA(fn) else fn() end
         end
         if not hidden and ns.EnsureTBBAutoBars and ns.EnsureTBBAutoBars() > 0 then
             Live(ns.BuildTrackedBuffBars)

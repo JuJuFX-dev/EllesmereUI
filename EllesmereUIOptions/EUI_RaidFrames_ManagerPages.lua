@@ -3746,8 +3746,10 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     local PP = EllesmereUI.PP or EllesmereUI.PanelPP
     if not (W and PP) then return sy end
     -- Compare Profiles: the closures below read the indicator of the profile read
+    -- (in the bucket this build shows: a pass job moves the selection meanwhile)
     if EllesmereUI.CompareRebind and ns.BM_RawIndicator then
-        EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(ns._bmSelectedSpecKey, ind.id) or ind end)
+        local bucket = ns._bmSelectedSpecKey
+        EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(bucket, ind.id) or ind end)
     end
     local hh
     local _r

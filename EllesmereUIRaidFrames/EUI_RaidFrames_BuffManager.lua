@@ -3537,8 +3537,10 @@ BM_BuildIndicatorSettings = function(leftFrame, sy, ind, fontPath, ReloadAndUpda
     local indType = ind.type
     local typeInfo = INDICATOR_TYPE_MAP[indType]
     -- Compare Profiles: the closures below read the indicator of the profile read
+    -- (in the bucket this build shows: a pass job moves the selection meanwhile)
     if EllesmereUI.CompareRebind then
-        EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(selectedSpecKey, ind.id) or ind end)
+        local bucket = selectedSpecKey
+        EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(bucket, ind.id) or ind end)
     end
 
     -- v2: Assigned Filters section leads the settings (built by the manager-pages
