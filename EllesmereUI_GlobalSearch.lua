@@ -1300,7 +1300,16 @@ local function PrebuildOnce(config, folder, page, selectorSetter, selectorKey)
     _absSection = nil
     local realWidgets = EllesmereUI.Widgets
     EllesmereUI.Widgets = AbsorberW
-    local ok, err = pcall(config.buildPage, page, wrapper, -6)
+    -- A Compare build keeps the stack of a throwing builder for its report.
+    local trace = EllesmereUI._comparePrebuild and function(e)
+        return tostring(e) .. "\n" .. (debugstack and debugstack(2, 12, 0) or "")
+    end
+    local ok, err
+    if trace then
+        ok, err = xpcall(config.buildPage, trace, page, wrapper, -6)
+    else
+        ok, err = pcall(config.buildPage, page, wrapper, -6)
+    end
     EllesmereUI.Widgets = realWidgets
     if not ok and EllesmereUI.IsDevModeActive() then
         print("|cffff6060EUI GlobalSearch:|r prebuild failed for "
