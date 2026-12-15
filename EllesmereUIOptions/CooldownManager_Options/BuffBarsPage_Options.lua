@@ -5035,7 +5035,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
               tooltip = "Comma-separated stack counts, or all for every stack." }
         );  y = y - h
         -- Inline slider on Enable Max Stacks toggle (same as inline swatch positioning)
-        do
+        -- Live only: the slider core makes frames on the row (no setting row of its own).
+        if not hidden then
             local rgn = maxStacksRow._leftRegion
             local ctrl = rgn._control
             local SL = EllesmereUI.SL or {}
@@ -5108,8 +5109,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 EllesmereUI.SL_INPUT_B or 0.08,
                 (EllesmereUI.SL_INPUT_A or 0.5) + (EllesmereUI.MW_INPUT_ALPHA_BOOST or 0.15))
             -- Border matching slider input box (rounded, as its value box is)
-            EllesmereUI.MakeRoundedBorder(box, EllesmereUI.BORDER_R, EllesmereUI.BORDER_G,
-                EllesmereUI.BORDER_B, EllesmereUI.SL_INPUT_BRD_A, bg)
+            if not hidden then
+                EllesmereUI.MakeRoundedBorder(box, EllesmereUI.BORDER_R, EllesmereUI.BORDER_G,
+                    EllesmereUI.BORDER_B, EllesmereUI.SL_INPUT_BRD_A, bg)
+            end
 
             box:SetScript("OnEnterPressed", function(self)
                 self:ClearFocus()
