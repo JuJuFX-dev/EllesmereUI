@@ -3586,18 +3586,43 @@ do
         end)
     end
 
-    -- A badge click: every takeable difference of the slot.
-    function Take.Badge(region)
-        if Blocked() then return end
+    -- A badge click: every takeable difference of the slot, after a
+    -- confirmation (a row that asks itself skips it); confirm reads again.
+    local function BadgeItems(region)
+        if Blocked() then return nil end
         local slots = MarkAsks(Take.Snap({ region }))
-        if not slots[1] or Takeable(slots) == 0 then return end
-        local before = TakeableKeys(Take.Snap(PageSlots()))
+        if not slots[1] or Takeable(slots) == 0 then return nil end
         local items = {}
         for _, it in ipairs(slots[1].items) do
             if not it.reason then items[#items + 1] = it end
         end
+        return items, slots[1]
+    end
+    local function BadgeImport(region, title)
+        local items, slot = BadgeItems(region)
+        -- the region is a pool frame: it must still show the clicked row
+        if not items or (title and slot.title ~= title) then return end
+        local before = TakeableKeys(Take.Snap(PageSlots()))
         local n, rebuild, wrote = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
         if wrote then After(before, n, rebuild, n == 0 and #items == 1 and items[1].asks) end
+    end
+    function Take.Badge(region)
+        local items, slot = BadgeItems(region)
+        if not items then return end
+        if #items == 1 and items[1].asks then return BadgeImport(region) end
+        local strip = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        local msg = #items == 1 and Lf("Set '%1$s' to the value from '%2$s'?", strip(items[1].part), S.bName or "?")
+            or Lf("Set %1$d settings of '%2$s' to the values from '%3$s'?", #items, strip(slot.title), S.bName or "?")
+        for _, it in ipairs(items) do
+            if it.noUndo then msg = msg .. "\n" .. L("This cannot be undone."); break end
+        end
+        EllesmereUI:ShowConfirmPopup({
+            title = Lf("Import from '%1$s'", ShortName(S.bName)),
+            message = msg,
+            confirmText = L("Import"),
+            cancelText = L("Cancel"),
+            onConfirm = function() BadgeImport(region, slot.title) end,
+        })
     end
 
     -- The card's footer: the click's effect first, then each difference it
