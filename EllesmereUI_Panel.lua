@@ -2134,9 +2134,11 @@ local function BuildSidebar()
             end
             return f
         end
-        -- A count in a circle of one size for every count up to two digits;
-        -- a wider text (three digits, a word) widens it to a pill. pill._text
-        -- is the font string.
+        -- A count: a number is a small dot with the number beside it, in the
+        -- fill's colour (no shape to centre it in: the client draws a string
+        -- up to 1 px off its laid-out spot, which showed in a circle); a word
+        -- ("only in ...") sits in a pill as wide as it. pill._text is the
+        -- font string.
         function EllesmereUI.MakeCountPill(parent, h, size, fill, textColor, frame)
             local p = EllesmereUI.MakePill(parent, h, nil, nil, frame)
             p:SetFill(fill[1], fill[2], fill[3], fill[4])
@@ -2145,6 +2147,11 @@ local function BuildSidebar()
             fs:SetJustifyH("LEFT")
             fs:SetJustifyV("MIDDLE")
             p._text = fs
+            local dotD, gap = math.max(4, math.floor(h * 0.3 + 0.5)), 4
+            local dot = EllesmereUI.MakePill(p._top, dotD)
+            dot:SetFill(fill[1], fill[2], fill[3], 1)
+            dot:SetPoint("LEFT", p, "LEFT", 0, 0)
+            dot:Hide()
             -- The text sits on the art's layer, which every fit seats on whole
             -- screen pixels (the pill frame itself may not be): left-justified
             -- a whole number of those pixels in, so circle and digits share one
@@ -2153,7 +2160,7 @@ local function BuildSidebar()
             L.place = function(k)
                 local px = EllesmereUI.PP and EllesmereUI.PP.perfect
                 k = k or (px and px > 0 and p:GetEffectiveScale() / px)
-                if not (k and k > 0) then return end
+                if not (k and k > 0) or p._dot then return end
                 local wpx = math.floor((L._frame:GetWidth() or 0) + 0.5)
                 local n = math.floor((wpx - (p._cw or 0) * k) / 2 + 0.5)
                 fs:ClearAllPoints()
@@ -2168,6 +2175,19 @@ local function BuildSidebar()
                 fs:SetText(text)
                 local w = fs:GetUnboundedStringWidth() or 0
                 p._cw = w
+                p._dot = tostring(text):match("^%d+%+?$") ~= nil
+                if p._dot then
+                    L.tex:Hide()
+                    dot:Show()
+                    fs:SetTextColor(fill[1], fill[2], fill[3], 1)
+                    fs:ClearAllPoints()
+                    fs:SetPoint("LEFT", dot, "RIGHT", gap, 0)
+                    PanelPP.Width(p, dotD + gap + math.ceil(w))
+                    return
+                end
+                L.tex:Show()
+                dot:Hide()
+                fs:SetTextColor(textColor[1], textColor[2], textColor[3], textColor[4])
                 -- the width change refits the layer, which places the text
                 p:SetPillWidth(w <= p._w2 and h or (w + h * 0.7))
                 L.place()
@@ -2221,6 +2241,41 @@ local function BuildSidebar()
         end
         -- Diameter of every compare count circle (two digits fit at 11 px).
         EllesmereUI.COMPARE_COUNT_D = 20
+        -- A corner mark: a right triangle in target's top-right corner, its
+        -- rows on whole screen pixels (nothing in it to centre). The frame
+        -- (d x d, in the corner) takes hover and clicks; the count is kept
+        -- (mark._count) for the card, not drawn. Same calls as a count pill:
+        -- SetCount, SetFill.
+        function EllesmereUI.MakeCornerMark(parent, target, d, fill)
+            local f = CreateFrame("Frame", nil, parent)
+            PanelPP.Size(f, d, d)
+            f:SetPoint("TOPRIGHT", target, "TOPRIGHT", 0, 0)
+            local col = { fill[1], fill[2], fill[3], fill[4] or 1 }
+            local L = EllesmereUI.MakePixelLayer(f, function(L, k)
+                local s = math.max(4, math.floor(d * 0.5 * k + 0.5))
+                L.rows = L.rows or {}
+                for i = 1, math.max(s, #L.rows) do
+                    local t = L.rows[i]
+                    if i <= s then
+                        if not t then t = L._frame:CreateTexture(nil, "OVERLAY", nil, 7); L.rows[i] = t end
+                        t:ClearAllPoints()
+                        t:SetPoint("TOPRIGHT", L._frame, "TOPRIGHT", 0, 1 - i)
+                        t:SetSize(s - i + 1, 1)
+                        t:SetColorTexture(col[1], col[2], col[3], col[4])
+                        t:Show()
+                    elseif t then
+                        t:Hide()
+                    end
+                end
+            end)
+            f._pxL = L
+            function f:SetCount(text) f._count = text end
+            function f:SetFill(R, G, B, A)
+                col[1], col[2], col[3], col[4] = R, G, B, A or 1
+                for _, t in ipairs(L.rows or {}) do t:SetColorTexture(R, G, B, col[4]) end
+            end
+            return f
+        end
         -- The count pill of the sidebar, tabs and menus: compare-colour text on a soft fill.
         function EllesmereUI.MakeCompareCountPill(parent, frame)
             local c = EllesmereUI.COMPARE_RGB

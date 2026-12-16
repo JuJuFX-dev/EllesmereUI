@@ -1019,10 +1019,9 @@ local function EnsureMark(region)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
     PP.Point(bar, "BOTTOMLEFT", m, "BOTTOMLEFT", 3, 5)
     PP.Width(bar, 2)
-    -- Badge: a round count (EllesmereUI.MakeCountPill, Panel) in the slot's
-    -- empty top-right corner; hover shows the card, a click takes B's values.
-    local badge = EllesmereUI.MakeCountPill(m, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
-    badge:SetPoint("TOPRIGHT", m, "TOPRIGHT", -4, -4)
+    -- Badge: a corner mark (EllesmereUI.MakeCornerMark, Panel) in the slot's
+    -- top-right corner; hover shows the card, a click takes B's values.
+    local badge = EllesmereUI.MakeCornerMark(m, m, EllesmereUI.COMPARE_COUNT_D or 20, { CMP_R, CMP_G, CMP_B, 0.9 })
     badge:SetScript("OnEnter", function()
         badge:SetFill(CMP_R, CMP_G, CMP_B, 1)
         if m._diffs then ShowCard(badge, m._title, m._diffs, nil, Take.Footer(region)) end
@@ -1846,11 +1845,12 @@ local function EnsureBanner()
             take._brd:SetColor(1, 1, 1, math.max(c and c[12 + o] or 0, 0.4))
         end
     end
-    -- kept inside the strip's height: above it the pill was cut off
-    take._n = EllesmereUI.MakeCountPill(take, 16, 10, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
-    take._n:SetPoint("CENTER", take, "TOPRIGHT", 0, -6)
-    take._n:SetFrameLevel(take:GetFrameLevel() + 5)
+    -- the page's count beside the icon, inside the button (UpdateBanner
+    -- widens it): no room above the strip, no shape to centre a number in
+    take._n = EllesmereUI.MakeFont(take, 12, nil, CMP_R, CMP_G, CMP_B, 1)
+    take._n:SetPoint("LEFT", ico, "RIGHT", 5, 0)
     take._n:Hide()
+    take._ico = ico
     take:HookScript("OnEnter", function() Tint(true) end)
     take:HookScript("OnLeave", function() Tint(false) end)
     -- the Profiles page's import icon: eui-download.png is drawn at 25 % alpha
@@ -1969,8 +1969,16 @@ local function UpdateBanner(excluded)
         local take, n = banner._take, S.pageCount or 0
         take:SetShown(not excluded and not ROOT_MODULES[EllesmereUI:GetActiveModule() or ""])
         take:SetAlpha(n > 0 and 1 or 0.45)
-        take._n:SetCount(n > 99 and "99+" or tostring(n))
+        take._n:SetText(n > 99 and "99+" or tostring(n))
         take._n:SetShown(n > 0)
+        take._ico:ClearAllPoints()
+        if n > 0 then
+            PP.Point(take._ico, "LEFT", take, "LEFT", 9, 0)
+            PP.Width(take, math.ceil(9 + 16 + 5 + (take._n:GetUnboundedStringWidth() or 0) + 9))
+        else
+            take._ico:SetPoint("CENTER")
+            PP.Width(take, 32)
+        end
     end
     if banner.FitBox then banner.FitBox() end
     local h = banner._onlyBHint
@@ -2572,15 +2580,8 @@ local function SelectorBadge(btn)
         if b._stale then b._stale = nil; b:SetFrameLevel(btn:GetFrameLevel() + 6) end
         return b
     end
-    b = EllesmereUI.MakeCountPill(btn, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
-    -- The content header clips its children (Data Bars' selector sits in
-    -- it): there the badge stays inside the button's top edge.
-    local inHeader, f = false, btn
-    while f and not inHeader do
-        inHeader = f == EllesmereUI._contentHeader
-        f = f:GetParent()
-    end
-    b:SetPoint("CENTER", btn, "TOPRIGHT", -2, inHeader and -8 or -1)
+    -- a corner mark inside the button (also where the content header clips)
+    b = EllesmereUI.MakeCornerMark(btn, btn, EllesmereUI.COMPARE_COUNT_D or 20, { CMP_R, CMP_G, CMP_B, 0.9 })
     b:SetFrameLevel(btn:GetFrameLevel() + 6)
     b:SetScript("OnEnter", function()
         b:SetFill(CMP_R, CMP_G, CMP_B, 1)
@@ -3773,9 +3774,7 @@ do
         m:SetFrameLevel(slot:GetFrameLevel() + 12)
         m:EnableMouse(false)
         m._edge = EllesmereUI.PanelPP.CreateBorder(m, CMP_R, CMP_G, CMP_B, 1, 2, "OVERLAY", 7)
-        local D = EllesmereUI.COMPARE_COUNT_D or 20
-        local pill = EllesmereUI.MakeCountPill(m, D, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
-        pill:SetPoint("CENTER", m, "TOPRIGHT", -2, -2)
+        local pill = EllesmereUI.MakeCornerMark(m, m, 16, { CMP_R, CMP_G, CMP_B, 0.9 })
         pill:SetFrameLevel(m:GetFrameLevel() + 2)
         pill:SetMouseClickEnabled(true)
         pill:SetMouseMotionEnabled(true)
