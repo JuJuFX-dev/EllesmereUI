@@ -1056,100 +1056,78 @@ local function EnsureMark(region)
     tint:SetAllPoints()
     tint:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.08)
     m._tintHost = tintHost
+    -- The edge: a 2px teal line inside the slot's left edge; dashed when
+    -- nothing of the slot can be imported (Take.MarkDashes after the walk).
     local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
     bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
     PP.Point(bar, "BOTTOMLEFT", m, "BOTTOMLEFT", 3, 5)
     PP.Width(bar, 2)
-    -- Take button: "Import from '<B>'" left of the slot's control and its
-    -- inline icons, shown only while the slot is hovered (always in gamepad
-    -- mode, never while peeking). Hover shows the card, a click takes B's
-    -- values (Take.Badge); faded when nothing of the slot can be taken.
-    local take = CreateFrame("Button", nil, m)
-    take:SetFrameLevel(m:GetFrameLevel() + 2)
-    PP.Height(take, 24)
-    local _, _, lbl = EllesmereUI.MakeStyledButton(take, "", 12, Take.BTN_COLOURS, function()
-        if not m._diffs then return end
-        HideCard()
-        Take.Badge(region)
-    end)
-    local arrow = take:CreateTexture(nil, "OVERLAY")
-    arrow:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-arrow-left.png")
-    arrow:SetVertexColor(CMP_R, CMP_G, CMP_B, 1)
-    PP.Size(arrow, 10, 10)
-    PP.Point(arrow, "LEFT", take, "LEFT", 10, 0)
-    if lbl then
-        lbl:ClearAllPoints()
-        lbl:SetPoint("LEFT", arrow, "RIGHT", 5, 0)
+    local dash = {}
+    for i = 1, 6 do
+        local t = m:CreateTexture(nil, "OVERLAY", nil, 6)
+        t:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
+        PP.Point(t, "TOPLEFT", m, "TOPLEFT", 3, -5 - (i - 1) * 7)
+        PP.Size(t, 2, 4)
+        t:Hide()
+        dash[i] = t
     end
-    take._lbl = lbl
-    take:Hide()
+    function m._setDashed(on)
+        bar:SetShown(not on)
+        for i = 1, #dash do dash[i]:SetShown(on and true or false) end
+        m._dashed = on or nil
+    end
     -- Hover gate: a motion-only frame over the slot gives its enter and
     -- leave edges; clicks and motion pass through it to the controls beneath
-    -- (EllesmereUI_Widgets_ApplyToAll.lua's pattern). Under the marker's
-    -- frame, so the take button above it gets the cursor.
+    -- (EllesmereUI_Widgets_ApplyToAll.lua's pattern). While the slot is
+    -- hovered, its card docks under it (ShowCard with the slot's imports);
+    -- the card keeps itself open while the cursor is on it.
     local hit = CreateFrame("Frame", nil, region)
     hit:SetAllPoints()
     hit:SetFrameLevel(region:GetFrameLevel() + 27)
     hit:SetMouseClickEnabled(false)
-    if EllesmereUI.PadHint then EllesmereUI.PadHint(hit, "nodeignore") end
-    local function ShowTake(on)
-        local pad = EllesmereUI.PadCP and EllesmereUI.PadCP()
-        if S.peeking or not m._diffs then on = false elseif pad then on = true end
-        if not on then take:Hide(); return end
-        if lbl then lbl:SetText(Lf("Import from '%1$s'", ShortName(S.bName))) end
-        PP.Width(take, (lbl and lbl:GetStringWidth() or 100) + 35)
-        take:ClearAllPoints()
-        local bound = region._lastInline or region._control
-        if bound then
-            PP.Point(take, "RIGHT", bound, "LEFT", -8, 0)
-        else
-            PP.Point(take, "RIGHT", region, "RIGHT", -20, 0)
+    local function OpenCard(on)
+        if not (on and m._diffs) then
+            if Take.cardDock == region then HideCard() end
+            return
         end
-        take:SetAlpha(Take.Ready(region) and 1 or 0.45)
-        take:Show()
+        ShowCard(region, m._title, m._diffs, nil, Take.Footer(region, true), Take.CardActs(region, m._diffs, hit))
     end
     -- hovered: the cursor is on the slot. foreign: a list already open as the
     -- cursor came in (another slot's). holding: this slot's list keeps it.
     local hovered, foreign, holding = false, nil, false
     local function Release()
         holding = false
-        if hovered or hit:IsMouseOver() then return end
-        ShowTake(false)
+        if hovered or hit:IsMouseOver() or Take.CardOver() then return end
+        OpenCard(false)
     end
     hit:SetScript("OnEnter", function()
         hovered = true
         if not holding then foreign = Take.OpenList() end
-        ShowTake(true)
+        OpenCard(true)
     end)
     hit:SetScript("OnLeave", function()
         hovered = false
-        -- onto the take button (above this frame): still the slot
-        if take:IsShown() and take:IsMouseOver() then return end
+        -- onto the docked card: still the slot
+        if Take.cardDock == region and Take.CardOver() then return end
         local list = Take.OpenList()
         if list and list ~= foreign then
             holding = true
             Take.HoldUntilClosed(Release, list)
             return
         end
-        ShowTake(false)
+        OpenCard(false)
     end)
     hit:SetPropagateMouseClicks(true)
     hit:SetPropagateMouseMotion(true)
-    take:HookScript("OnEnter", function()
-        if m._diffs then ShowCard(take, m._title, m._diffs, nil, Take.Footer(region)) end
-    end)
-    take:HookScript("OnLeave", function()
-        HideCard()
-        if not (holding or hit:IsMouseOver()) then ShowTake(false) end
-    end)
-    m._tint, m._take, m._hit, m._showTake = tint, take, hit, ShowTake
+    m._tint, m._hit, m._openCard = tint, hit, OpenCard
     region._euiCmpMark = m
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(region) then
         Pool.Attach(region, m, "_euiCmpMark", function(h)
             h._stale = true
             if h._tint then h._tint:Hide() end
+            if h._setDashed then h._setDashed(false) end
             if h._struck then h._struck = nil; StrikeSlot(region, false) end
         end)
         Pool.Attach(region, tintHost, nil, function() end)
@@ -1233,8 +1211,8 @@ local function HideMark(region)
         m._tint:Hide()
         m._tintHost:Hide()
         m._hit:Hide()
+        m._openCard(false)
         m._diffs = nil
-        m._showTake(false)
         if m._struck then m._struck = nil; StrikeSlot(region, false) end
     end
     marked[region] = nil
@@ -1282,13 +1260,10 @@ local function ShowMark(region, title, diffs)
     local m = EnsureMark(region)
     m._diffs, m._title = diffs, title
     m._card = CardText(title, diffs)
-    -- the pool hides the tint's frame at the region's reset (an attachment)
-    m._tintHost:Show()
-    m._tint:Show()
     m._hit:Show()
     m:Show()
     -- a slot marked again under the cursor (a refresh) gets no new enter
-    m._showTake(m._hit:IsMouseOver())
+    if m._hit:IsMouseOver() then m._openCard(true) end
     marked[region] = true
     local gone, slotGone = #diffs > 0, false
     for i = 1, #diffs do
@@ -1361,7 +1336,26 @@ end
 -- plain; without it the heads are the two profiles. footer: lines under the
 -- table ({ text, r, g, b }), wrapped at 260 px (cells in cardCells.foot).
 cardCells.foot = {}
-ShowCard = function(owner, title, diffs, header, footer)
+-- acts (a marked slot's card, docked under acts.dock): acts.take[i] imports
+-- diffs[i] (a button at the end of its line), acts.all imports every one
+-- (a button under the table, acts.allN of them); the card then takes the
+-- mouse and stays open while the cursor is on it or on acts.hit.
+-- (fields, not locals: this file is at Lua's 200-locals limit)
+Take.BTN_W, Take.BTN_H, Take.cardBtns = 64, 18, {}
+function Take.CardButton(text)
+    local b = CreateFrame("Button", nil, card)
+    PP.Size(b, Take.BTN_W, Take.BTN_H)
+    b:SetFrameLevel(card:GetFrameLevel() + 2)
+    local _, _, lbl = EllesmereUI.MakeStyledButton(b, text, 11, Take.BTN_COLOURS, function()
+        local fn = b._fn
+        HideCard()
+        if fn then fn() end
+    end)
+    b._lbl = lbl
+    b:HookScript("OnLeave", function() if Take.cardGate then Take.cardGate() end end)
+    return b
+end
+ShowCard = function(owner, title, diffs, header, footer, acts)
     if not card then
         card = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
         card:SetFrameStrata("TOOLTIP")
@@ -1369,6 +1363,7 @@ ShowCard = function(owner, title, diffs, header, footer)
         EllesmereUI.MakeTooltipLook(card)
         cardDots = { EllesmereUI.MakePill(card, DOT), EllesmereUI.MakePill(card, DOT) }
         cardDots[2]:SetFill(CMP_R, CMP_G, CMP_B, 1)
+        card:SetScript("OnLeave", function() if Take.cardGate then Take.cardGate() end end)
     end
     local acR, acG, acB = AccentRGB()
     cardDots[1]:SetFill(acR, acG, acB, 1)
@@ -1408,7 +1403,8 @@ ShowCard = function(owner, title, diffs, header, footer)
         else
             rows[#rows + 1] = { esc(d.part), esc(d.a), esc(d.b), d = d,
                 ind = { 0, d.aR and (SWATCH + 5) or 0, d.bR and (SWATCH + 5) or 0 },
-                gone = d.bGone, partGone = d.partGone, ovr = d.ovr }
+                gone = d.bGone, partGone = d.partGone, ovr = d.ovr,
+                act = acts and acts.take and acts.take[i] or nil }
         end
     end
     -- a value cell's own colour (d.aTint / d.bTint with an rgb), or nil
@@ -1451,7 +1447,10 @@ ShowCard = function(owner, title, diffs, header, footer)
         cardCells[i]:Hide()
     end
     local x = { CARD_PAD, CARD_PAD + colW[1] + CARD_GAP, CARD_PAD + colW[1] + colW[2] + 2 * CARD_GAP }
-    local w = math.max(x[3] + colW[3] + CARD_PAD, (cardCells[1]:GetStringWidth() or 0) + 2 * CARD_PAD)
+    local btnW = acts and (CARD_GAP + Take.BTN_W) or 0
+    local w = math.max(x[3] + colW[3] + btnW + CARD_PAD, (cardCells[1]:GetStringWidth() or 0) + 2 * CARD_PAD)
+    -- docked: at least as wide as the slot it hangs from
+    if acts and acts.dock then w = math.max(w, acts.dock:GetWidth() or 0) end
     local cardFoot, nFoot = cardCells.foot, footer and #footer or 0
     for i = 1, nFoot do
         local fs = cardFoot[i]
@@ -1466,7 +1465,7 @@ ShowCard = function(owner, title, diffs, header, footer)
         fs:SetTextColor(footer[i][2] or 1, footer[i][3] or 1, footer[i][4] or 1, 1)
         w = math.max(w, math.min(fs:GetUnboundedStringWidth() or 0, 260) + 2 * CARD_PAD)
     end
-    local nSet, nSw, used = 0, 0, 0
+    local nSet, nSw, used, nBtn = 0, 0, 0, 0
     n = 0
     for r = 1, #rows do
         local y = -CARD_PAD - (r - 1) * CARD_ROW
@@ -1496,6 +1495,15 @@ ShowCard = function(owner, title, diffs, header, footer)
                 EllesmereUI.SetStrike(fs, true)
             end
             local d = rows[r].d
+            if c == 3 and rows[r].act then
+                nBtn = nBtn + 1
+                local b = Take.cardBtns[nBtn]
+                if not b then b = Take.CardButton(L("Import")); Take.cardBtns[nBtn] = b end
+                b._fn = rows[r].act
+                b:ClearAllPoints()
+                PP.Point(b, "TOPRIGHT", card, "TOPRIGHT", -CARD_PAD, y + 2)
+                b:Show()
+            end
             local cr = d and (c == 2 and d.aR or c == 3 and d.bR)
             if cr then
                 nSw = nSw + 1
@@ -1537,10 +1545,32 @@ ShowCard = function(owner, title, diffs, header, footer)
     end
     for i = nFoot + 1, #cardFoot do cardFoot[i]:Hide() end
     for i = nSet + 1, #cardSeps do cardSeps[i]:Hide() end
+    for i = nBtn + 1, #Take.cardBtns do Take.cardBtns[i]:Hide(); Take.cardBtns[i]._fn = nil end
+    local cardAll = Take.cardAll
+    if acts and acts.all then
+        if not cardAll then cardAll = Take.CardButton(""); Take.cardAll = cardAll end
+        if cardAll._lbl then cardAll._lbl:SetText(Lf("Import all (%1$d)", acts.allN or 0)) end
+        local aw = cardAll._lbl and (cardAll._lbl:GetStringWidth() or 0) + 24 or 110
+        PP.Size(cardAll, aw, Take.BTN_H + 4)
+        cardAll._fn = acts.all
+        cardAll:ClearAllPoints()
+        PP.Point(cardAll, "TOPRIGHT", card, "TOPRIGHT", -CARD_PAD, -(h + 2))
+        cardAll:Show()
+        h = h + Take.BTN_H + 4 + CARD_PAD
+    elseif cardAll then
+        cardAll:Hide(); cardAll._fn = nil
+    end
     card:SetSize(w, h)
     card:ClearAllPoints()
-    card:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
+    if acts and acts.dock then
+        -- docked flush under the slot (1px over it: no gap for the cursor)
+        card:SetPoint("TOPLEFT", acts.dock, "BOTTOMLEFT", 0, 1)
+    else
+        card:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
+    end
     card:SetClampedToScreen(true)
+    card:EnableMouse(acts and true or false)
+    Take.cardDock, Take.cardHit = acts and acts.dock or nil, acts and acts.hit or nil
     card:Show()
     if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(card) end
     card._rows = rows   -- the cells' texts, for the harness
@@ -1548,6 +1578,18 @@ end
 
 HideCard = function()
     if card then card:Hide() end
+    Take.cardDock, Take.cardHit = nil, nil
+end
+
+-- Whether the cursor is on the docked card (or one of its buttons).
+function Take.CardOver()
+    return card and card:IsShown() and Take.cardDock ~= nil and card:IsMouseOver() and true or false
+end
+-- The docked card closes once the cursor is on neither it nor its slot.
+function Take.cardGate()
+    if not Take.cardDock then return end
+    if Take.CardOver() or (Take.cardHit and Take.cardHit:IsMouseOver()) then return end
+    HideCard()
 end
 
 
@@ -4180,17 +4222,19 @@ local function Walk()
     local _, inB, selKey = UnderBKey(module, page, function() bVals = ReadCfgs(cfgs, module, tr) end)
     S.onlyInA = inB == false
 
-    local pageN, labels = 0, {}
+    local pageN, labels, markedNow = 0, {}, {}
     for i = 1, #slots do
         local region, cfg = slots[i], cfgs[i]
         local diffs = bVals and RowDiffs(cfg, aVals[i], bVals[i])
         if diffs then
             pageN = pageN + RowWeight(cfg, diffs, labels)
             ShowMark(region, RowTitle(cfg), diffs)
+            markedNow[#markedNow + 1] = region
         else
             HideMark(region)
         end
     end
+    if #markedNow > 0 and not S.peekBuild then Take.MarkDashes(markedNow) end
     -- An entry in A only: no marks, it counts as one row (the strip says so).
     if S.onlyInA then pageN, labels = OnlyInA() end
     -- CDM Bars: the shown bar's spells (count and preview icons).
@@ -4829,10 +4873,19 @@ do
 
     -- A badge click: every takeable difference of the slot, after a
     -- confirmation (a row that asks itself skips it); confirm reads again.
-    local function BadgeItems(region)
+    -- pick(it, i): only the slot's settings it accepts (a card line's import)
+    local function BadgeItems(region, pick)
         if Blocked() then return nil end
-        local slots = MarkAsks(region._cmpSpellKey ~= nil and Spells.Slots(region._cmpSpellBar, region._cmpSpellKey)
-            or Take.Snap({ region }))
+        local slots = region._cmpSpellKey ~= nil and Spells.Slots(region._cmpSpellBar, region._cmpSpellKey)
+            or Take.Snap({ region })
+        if pick and slots[1] then
+            local keep = {}
+            for i, it in ipairs(slots[1].items) do
+                if pick(it, i) then keep[#keep + 1] = it end
+            end
+            slots[1].items = keep
+        end
+        slots = MarkAsks(slots)
         if not slots[1] or Takeable(slots) == 0 then return nil end
         local items = {}
         for _, it in ipairs(slots[1].items) do
@@ -4840,22 +4893,27 @@ do
         end
         return items, slots[1]
     end
-    -- Whether a click on the slot's take button would take anything.
-    function Take.Ready(region)
-        return BadgeItems(region) ~= nil
-    end
-    local function BadgeImport(region, title)
-        local items, slot = BadgeItems(region)
+    local function BadgeImport(region, title, pick)
+        local items, slot = BadgeItems(region, pick)
         -- the region is a pool frame: it must still show the clicked row
         if not items or (title and slot.title ~= title) then return end
         local before = TakeableKeys(Take.PageSnap())
         local n, rebuild, wrote = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
         if wrote then After(before, n, rebuild, n == 0 and #items == 1 and items[1].asks) end
     end
-    function Take.Badge(region)
-        local items, slot = BadgeItems(region)
+    -- direct (the card's buttons, which show every value already): no
+    -- confirmation, unless the import removes an override or cannot be undone.
+    function Take.Badge(region, pick, direct)
+        local items, slot = BadgeItems(region, pick)
         if not items then return end
-        if #items == 1 and items[1].asks then return BadgeImport(region) end
+        if #items == 1 and items[1].asks then return BadgeImport(region, nil, pick) end
+        if direct then
+            local warn = false
+            for _, it in ipairs(items) do
+                if it.noUndo or (it.ovr and it.raw == nil) then warn = true end
+            end
+            if not warn then return BadgeImport(region, slot.title, pick) end
+        end
         -- The dialog's lines in small: "<setting>:  A -> B" for each, the
         -- override ones under a gold head, removals under a red one.
         local strip = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
@@ -4907,13 +4965,14 @@ do
             message = msg,
             confirmText = L("Import"),
             cancelText = L("Cancel"),
-            onConfirm = function() BadgeImport(region, slot.title) end,
+            onConfirm = function() BadgeImport(region, slot.title, pick) end,
         })
     end
 
     -- The card's footer: the click's effect first, then each difference it
     -- leaves and why.
-    function Take.Footer(region)
+    -- noClick: the docked card, whose buttons say what a click imports
+    function Take.Footer(region, noClick)
         if not S.active then return nil end
         local why = Blocked()
         if why then return { { why, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] } } end
@@ -4960,10 +5019,52 @@ do
                 end
             end
         end
-        if any then
+        if any and not noClick then
             table.insert(out, 1, { Lf("Click to import '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
         end
         return out
+    end
+
+    -- A docked card's imports (ShowCard's acts): a button per line that can
+    -- be imported on its own, "Import all" when more than one goes together.
+    function Take.CardActs(region, diffs, hit)
+        if Blocked() then return nil end
+        local slot = Take.Snap({ region })[1]
+        if not slot then return nil end
+        local acts, n = { take = {}, dock = region, hit = hit }, 0
+        for i, d in ipairs(diffs) do
+            local it = slot.items[i]
+            if it and it.part == d.part and not it.reason then
+                n = n + 1
+                acts.take[i] = function()
+                    Take.Badge(region, function(_, k) return k == i end, true)
+                end
+            end
+        end
+        if n == 0 then return nil end
+        local together = 0
+        for _, it in ipairs(MarkAsks({ slot })[1].items) do
+            if not it.reason then together = together + 1 end
+        end
+        if together > 1 then
+            acts.all, acts.allN = function() Take.Badge(region, nil, true) end, together
+        end
+        return acts
+    end
+
+    -- After a walk: a marked slot none of whose settings can be imported
+    -- gets a dashed edge.
+    function Take.MarkDashes(regions)
+        local open = {}
+        for _, s in ipairs(Take.Snap(regions)) do
+            for _, it in ipairs(s.items) do
+                if not it.reason then open[s.frame] = true; break end
+            end
+        end
+        for _, r in ipairs(regions) do
+            local m = r._euiCmpMark
+            if m and m._setDashed then m._setDashed(not open[r]) end
+        end
     end
 
     ---------------------------------------------------------------------------
