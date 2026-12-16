@@ -2262,8 +2262,7 @@ local function RowDiffs(cfg, aRow, bRow)
             if cand and #cand > 0 then
                 local acc = accs[j]
                 local function Text(x, layer)
-                    -- A without an entry yet: the import adds one
-                    if not x.has then return x == xa and L("Not set") or "-" end
+                    if not x.has then return "-" end
                     if x.p then return ChipText(acc, x.p) end
                     local v = layer and layer[cand[1]]
                     return (v == nil or v == EllesmereUI.SPECOV_NIL) and "-" or tostring(v)
@@ -3981,7 +3980,11 @@ do
             end
         end
         local parts = {}
-        if #base > 0 then parts[#parts + 1] = table.concat(base, "\n") end
+        if #base > 0 then
+            -- next to an override block the plain lines get a head of their own
+            local head = (#ov > 0 or #rm > 0) and (Hex({ 0.7, 0.7, 0.72 }) .. L("Base value") .. "|r\n") or ""
+            parts[#parts + 1] = head .. table.concat(base, "\n")
+        end
         if #ov > 0 then
             parts[#parts + 1] = Hex(gold) .. Lf("Override '%1$s'", G) .. "|r\n" .. table.concat(ov, "\n")
             if #base == 0 and #rm == 0 then parts[#parts + 1] = L("Only the override changes, not the base value.") end
@@ -4119,7 +4122,13 @@ do
             local nOv = 0
             for k in pairs(dlg._ticked) do if dlg._ovKeys[k] then nOv = nOv + 1 end end
             local m = L("The ticked settings are imported as one undo step.")
-            if nOv > 0 then m = m .. "\n" .. Lf("Into override '%1$s'", S.ovName or "?") .. ": " .. nOv end
+            if nOv > 0 then
+                local g = Take.GOLD
+                local nm = string.format("|cff%02x%02x%02x%s|r", math.floor(g[1] * 255 + 0.5),
+                    math.floor(g[2] * 255 + 0.5), math.floor(g[3] * 255 + 0.5), S.ovName or "?")
+                m = m .. "\n" .. (nOv == 1 and Lf("1 of them is written to override '%1$s'.", nm)
+                    or Lf("%1$d of them are written to override '%2$s'.", nOv, nm))
+            end
             dlg._msg:SetText(m)
         end
     end
@@ -4343,7 +4352,7 @@ do
         local cols = CreateFrame("Frame", nil, f)
         PP.Point(cols, "TOPLEFT", f, "TOPLEFT", PAD, -62)
         PP.Size(cols, LIST_W, 24)
-        local cs = EllesmereUI.MakeFont(cols, 10, nil, 1, 1, 1, 0.9)
+        local cs = EllesmereUI.MakeFont(cols, 10, nil, 0.7, 0.7, 0.72, 1)
         cs:SetPoint("LEFT", cols, "LEFT", 30, 0)
         cs:SetText(string.upper(L("Settings")))
         -- the head box ticks every importable line or none; a removal is
@@ -4483,8 +4492,9 @@ do
                         L("Written to the override group"))
                 else
                     Dress(Line(n), y + 2, HEAD_H, Lf("Remove from '%1$s'", S.aName or "?"), nil, nil, "rm",
-                        Lf("'%1$s' has no override for this. Not ticked, so nothing is lost by accident. Tick it to remove the override; '%2$s' then uses its base value.",
-                            S.bName or "?", S.aName or "?"))
+                        Lf("'%1$s' has no override for this.", S.bName or "?") .. "\n\n|cff8a8a91"
+                            .. Lf("Not ticked, so nothing is lost by accident. Tick it to remove the override; '%1$s' then uses its base value.",
+                                S.aName or "?") .. "|r")
                 end
                 y = y + 2 + HEAD_H
                 Run(lists[kind], kind)
