@@ -702,7 +702,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
     if not EllesmereUI._prebuilding then
         local rgn = healPredRow._leftRegion
         if rgn._control then rgn._control:Hide() end
-        local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+        local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2, healPredItems, HealPredOn,
             function(k, v)
                 HealPredWrite(k, v)
@@ -711,13 +711,17 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
-        local swatch = EllesmereUI.BuildColorSwatch(
+        local swatch, swatchUpdate = EllesmereUI.BuildColorSwatch(
             rgn, healPredRow:GetFrameLevel() + 3,
             healPredColorGet,
             healPredColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
+        -- A write from outside the row (undo, a Compare import) shows on the
+        -- next page refresh: the dropdown's summary and the swatch's colour.
         local function UpdateHealPredSwatchVis()
+            if cbRefresh then cbRefresh() end
+            if swatchUpdate then swatchUpdate() end
             swatch:SetAlpha(HealPredAny() and 1 or 0.3)
         end
         EllesmereUI.RegisterWidgetRefresh(UpdateHealPredSwatchVis)
