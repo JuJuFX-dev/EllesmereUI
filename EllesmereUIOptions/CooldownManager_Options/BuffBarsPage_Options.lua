@@ -20,7 +20,11 @@ if not ns then return end  -- module disabled: no options page
 local CreateFrame, PoolKept, PoolGen
 do
     local Pool = EllesmereUI._Pool
-    local SI = EllesmereUI.PrebuildStandIn
+    -- Read per call: EllesmereUI_Widgets.lua sets it in its deferred body.
+    local function SI(parent)
+        local f = EllesmereUI.PrebuildStandIn
+        return f and f(parent)
+    end
     CreateFrame = function(ftype, name, parent, ...)
         local s = SI(parent)
         if s then return s end
