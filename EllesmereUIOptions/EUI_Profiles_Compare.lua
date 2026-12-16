@@ -4737,16 +4737,18 @@ do
         local strip = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
         local function C255(c) return math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5) end
         local function Hex(c) return string.format("|cff%02x%02x%02x", C255(c)) end
-        -- a colour value gets its swatch before the hex, as in the page dialog
-        local function Sw(r, g, b)
-            if not r then return "" end
-            return "|TInterface\\Buttons\\WHITE8X8:10:10:0:0:8:8:0:8:0:8:"
-                .. string.format("%d:%d:%d", C255({ r, g, b })) .. "|t "
+        -- a colour value's hex is written in its own colour (the popup's text
+        -- cannot hold a framed swatch); one too dark to read on the popup keeps
+        -- the line's colour
+        local function Own(r, g, b, fallback)
+            if not r or (0.299 * r + 0.587 * g + 0.114 * b) < 0.25 then return fallback end
+            return Hex({ r, g, b })
         end
         local function Line(name, a, b, ac, bc, it)
-            return strip(name) .. ":  " .. Sw(it.aR, it.aG, it.aB) .. strip(a) .. "  |T" .. EllesmereUI.MEDIA_PATH
+            local ca = Own(it.aR, it.aG, it.aB, nil)
+            return strip(name) .. ":  " .. (ca and (ca .. strip(a) .. "|r") or strip(a)) .. "  |T" .. EllesmereUI.MEDIA_PATH
                 .. "icons\\eui-arrow-long-right.png:11:11:0:-4:20:20:0:20:0:20:"
-                .. string.format("%d:%d:%d", C255(ac)) .. "|t  " .. Sw(it.bR, it.bG, it.bB) .. Hex(bc) .. strip(b) .. "|r"
+                .. string.format("%d:%d:%d", C255(ac)) .. "|t  " .. Own(it.bR, it.bG, it.bB, Hex(bc)) .. strip(b) .. "|r"
         end
         local G, gold, red, cmp = S.ovName or "?", Take.GOLD, Take.RED, { CMP_R, CMP_G, CMP_B }
         local base, ov, rm, noUndo = {}, {}, {}, false
