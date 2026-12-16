@@ -3555,6 +3555,161 @@ do
         return slots
     end
 
+    -- Tracking Bars: B's bars that A lacks (by the page's keys; none without
+    -- a spell), one dialog line each. A copy of B's bar and position goes to
+    -- the end of A's list: A's bars, indices and Unlock links stay. Where it
+    -- goes by B's group: A's group that holds exactly the bars of it A has
+    -- ("join"), a new local group when A has none ("new"), else ungrouped.
+    function Spells.TbbPlace(ns, aBars, aKeys, bBars, bKeys, bi)
+        local gB = ns.TBBBarGroupID(bBars[bi])
+        if gB == 0 then return "none" end
+        local inB, at = {}, {}
+        for j, b in ipairs(bBars) do if j ~= bi and ns.TBBBarGroupID(b) == gB then inB[bKeys[j]] = true end end
+        for i, k in ipairs(aKeys) do at[k] = i end
+        local gA
+        for k in pairs(inB) do
+            local i = at[k]
+            if i then
+                local g = ns.TBBBarGroupID(aBars[i])
+                if g == 0 or (gA and g ~= gA) then return "note" end
+                gA = g
+            end
+        end
+        if not gA then return "new" end
+        for i, b in ipairs(aBars) do
+            if ns.TBBBarGroupID(b) == gA and not inB[aKeys[i]] then return "note" end
+        end
+        return "join", gA
+    end
+    -- B's group values, read raw: a global group's from B's registry.
+    function Spells.TbbGroupVals(ns, pb, tb, gB)
+        local g = type(tb.groups) == "table" and tb.groups[tostring(gB)] or nil
+        local mp = ModProf(true)
+        local reg = type(mp) == "table" and type(mp.tbbGlobalGroups) == "table" and mp.tbbGlobalGroups or nil
+        local e = g and g.globalKey and reg and reg[g.globalKey]
+        if type(e) == "table" then return { grow = e.grow or "DOWN", spacing = e.spacing or 2, name = e.name, pos = e.pos } end
+        local v = { grow = (g and g.grow) or (gB == 1 and tb.groupGrowDirection) or "DOWN", name = g and g.name }
+        if g and g.spacing ~= nil then v.spacing = g.spacing elseif gB == 1 and tb.groupSpacing ~= nil then v.spacing = tb.groupSpacing else v.spacing = 2 end
+        for j, b in ipairs(tb.bars) do
+            if b.enabled ~= false and ns.TBBBarGroupID(b) == gB then
+                v.pos = type(pb.tbbPositions) == "table" and pb.tbbPositions[tostring(j)] or nil
+                break
+            end
+        end
+        return v
+    end
+    -- Links left on an index no bar holds now (a deleted bar's): cleared
+    -- before a new bar takes it, in both roles, with their size extras.
+    function Spells.TbbClearLinks(key)
+        local db = EllesmereUIDB
+        if type(db) ~= "table" then return end
+        local an = db.unlockAnchors
+        if type(an) == "table" then
+            an[key] = nil
+            for c, info in pairs(an) do if type(info) == "table" and info.target == key then an[c] = nil end end
+        end
+        for _, s in ipairs({ "unlockWidthMatch", "unlockHeightMatch" }) do
+            local m, ex = db[s], db[s .. "Extra"]
+            if type(m) == "table" then
+                m[key] = nil
+                for c, t in pairs(m) do
+                    if t == key then m[c] = nil; if type(ex) == "table" then ex[c] = nil end end
+                end
+            end
+            if type(ex) == "table" then ex[key] = nil end
+        end
+    end
+    -- Adds B's bar bi to A unless A has its key by now (placement read again).
+    function Spells.TbbAdd(bi, want)
+        local ns, DeepCopy = CDM(), EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
+        local pb = Spec(S.spellB)
+        local tb = pb and type(pb.trackedBuffBars) == "table" and pb.trackedBuffBars or nil
+        local b = tb and type(tb.bars) == "table" and tb.bars[bi]
+        if not (ns and DeepCopy and type(b) == "table") then return end
+        local t = ns.GetTrackedBuffBars()
+        t.bars = t.bars or {}
+        local bars = t.bars
+        local aKeys = ns._TBBCompareKeys(bars)
+        for _, k in ipairs(aKeys) do if k == want then return end end
+        local mode, gA = Spells.TbbPlace(ns, bars, aKeys, tb.bars, ns._TBBCompareKeys(tb.bars), bi)
+        local nb = DeepCopy(b)
+        if nb.stylePresetName and not (ns.FindTBBStylePreset and ns.FindTBBStylePreset(nb.stylePresetName)) then nb.stylePresetName = nil end
+        local idx = #bars + 1
+        Spells.TbbClearLinks("TBB_" .. idx)
+        local pos = type(pb.tbbPositions) == "table" and pb.tbbPositions[tostring(bi)] or nil
+        if mode == "join" then
+            -- shared with the group, as a bar added to it is styled
+            local src = ns.TBBGroupStyleSource(gA)
+            for _, k in ipairs({ "height", "width", "verticalOrientation", "strata" }) do nb[k] = src and src[k] end
+            ns.TBBSetBarGroup(nb, gA)
+            bars[idx] = nb
+        elseif mode == "new" then
+            -- smallest id free of bars and of memberless global links
+            local used = {}
+            for _, c in ipairs(bars) do used[ns.TBBBarGroupID(c)] = true end
+            for k, g in pairs(type(t.groups) == "table" and t.groups or {}) do
+                if type(g) == "table" and g.globalKey and tonumber(k) then used[tonumber(k)] = true end
+            end
+            local g = 1
+            while used[g] do g = g + 1 end
+            ns.TBBSetBarGroup(nb, g)
+            bars[idx] = nb
+            ns.TBBResetGroupSettings(g)
+            local v = Spells.TbbGroupVals(ns, pb, tb, ns.TBBBarGroupID(b))
+            ns.TBBSetGroupGrow(g, v.grow)
+            ns.TBBSetGroupSpacing(g, v.spacing)
+            ns.TBBSetGroupName(g, v.name)
+            pos = v.pos or pos
+        else
+            ns.TBBSetBarGroup(nb, 0)
+            bars[idx] = nb
+        end
+        if type(pos) == "table" then ns.GetTBBPositions()[tostring(idx)] = DeepCopy(pos) end
+    end
+    function Spells.TbbSlots()
+        if EllesmereUI:GetActiveModule() ~= CDM_FOLDER or EllesmereUI:GetActivePage() ~= "Tracking Bars" or S.peekBuild then
+            return {}
+        end
+        local ns = CDM()
+        if not (ns and ns._TBBCompareKeys and ns.TBBBarGroupID and ns.GetTrackedBuffBars and S.spellB) then return {} end
+        local pb = Spec(S.spellB)
+        local tb = pb and type(pb.trackedBuffBars) == "table" and pb.trackedBuffBars or nil
+        local okA, ta = pcall(ns.GetTrackedBuffBars)
+        if not (tb and type(tb.bars) == "table" and okA and type(ta) == "table") then return {} end
+        local aBars = ta.bars or {}
+        local aKeys, bKeys = ns._TBBCompareKeys(aBars), ns._TBBCompareKeys(tb.bars)
+        local have = {}
+        for _, k in ipairs(aKeys) do have[k] = true end
+        local slot = { title = L("Bars"), frame = _G.EllesmereUIFrame, items = {}, note = L("Adds the bar to this spec only") }
+        local tips = {}
+        local function Has(k)
+            local okL, tl = pcall(ns.GetTrackedBuffBars)
+            if not (okL and type(tl) == "table") then return false end
+            for _, x in ipairs(ns._TBBCompareKeys(tl.bars or {})) do if x == k then return true end end
+            return false
+        end
+        Spells.tbbRoot = Spells.tbbRoot or (EllesmereUI._UndoUnlockRoot and EllesmereUI._UndoUnlockRoot(function() Spells.tbbMain = Spells.tbbMain or {}; return Spells.tbbMain end))
+        for bi, b in ipairs(tb.bars) do
+            local k = bKeys[bi]
+            if not have[k] and k:sub(1, 2) ~= "n:" then
+                local label = ns._TBBCompareLabel and ns._TBBCompareLabel(b) or tostring(b.name)
+                if Spells.TbbPlace(ns, aBars, aKeys, tb.bars, bKeys, bi) == "note" then
+                    tips[#tips + 1] = Lf("'%1$s' comes ungrouped: '%2$s' holds the bars of its group in another arrangement", label, S.aName or "?")
+                end
+                slot.items[#slot.items + 1] = { part = label, a = "-", b = Lf("only in %1$s", ShortName(S.bName)),
+                    spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
+                    get = function() return Has(k) end,
+                    -- runs only with true (undo's record passes false)
+                    set = function(v) if v == true then Spells.TbbAdd(bi, k) end end,
+                    deepFn = Spells.tbbRoot,
+                    after = function() if ns.BuildTrackedBuffBars then ns.BuildTrackedBuffBars() end end }
+            end
+        end
+        if #slot.items == 0 then return {} end
+        if #tips > 0 then slot.tip = table.concat(tips, "\n") end
+        return { slot }
+    end
+
     -- Labels for the tab tooltip: one per spell.
     function Spells.Count(folder, page, key)
         if folder ~= CDM_FOLDER or page ~= CDM_PAGE or key == nil then return 0, nil end
@@ -4043,7 +4198,9 @@ do
             return nil
         end
         if not acc then return L("Cannot be imported") end
-        if acc.cmpNoImport then return L("Ids differ per profile: set it by hand") end
+        if acc.cmpNoImport then
+            return L(type(acc.cmpNoImport) == "string" and acc.cmpNoImport or "Ids differ per profile: set it by hand")
+        end
         if acc.cmpOrder and not acc.setValue then return L("Order cannot be imported yet") end
         if acc.cmpList and not acc.setValue then return L("This list cannot be imported yet") end
         if not acc.setValue then return L("Cannot be imported") end
@@ -4079,7 +4236,10 @@ do
         local slots = {}
         if inB == false or not bVals then return slots end
         local root = ROOT_MODULES[module or ""] and L("Profile-wide settings cannot be imported") or nil
-        if not root and labA and labA ~= labB then root = Lf("Another entry in '%1$s'", S.bName or "?") end
+        -- byContent: a key made of the entry's content (Tracking Bars groups) pairs whatever the names
+        if not root and labA and labA ~= labB and not (v.byContent and v.byContent(key)) then
+            root = Lf("Another entry in '%1$s'", S.bName or "?")
+        end
         for i = 1, #regions do
             local aRow, bRow = aVals[i], bVals[i]
             local diffs = RowDiffs(cfgs[i], aRow, bRow)
@@ -4195,6 +4355,7 @@ do
     function Take.PageSnap()
         local slots = Take.Snap(PageSlots())
         for _, s in ipairs(Spells.PageSlots()) do slots[#slots + 1] = s end
+        for _, s in ipairs(Spells.TbbSlots()) do slots[#slots + 1] = s end
         return slots
     end
 
@@ -4260,12 +4421,13 @@ do
         return n
     end
 
-    -- Why nothing on the page can be taken right now, or nil.
-    local function Blocked()
+    -- Why nothing on the page can be taken right now, or nil. bars: the
+    -- dialog, which still offers Tracking Bars only in B beside an entry in A only.
+    local function Blocked(bars)
         if not (S.active and StillValid()) then return L("Compare has ended") end
         if S.peeking then return L("Not while peeking") end
         if InCombatLockdown() then return L("Not in combat") end
-        if S.onlyInA then return Lf("Only in '%1$s'", S.aName or "?") end
+        if S.onlyInA and not (bars and #Spells.TbbSlots() > 0) then return Lf("Only in '%1$s'", S.aName or "?") end
         return nil
     end
 
@@ -5021,7 +5183,7 @@ do
     end
 
     function Take.OpenDialog()
-        if Blocked() or IsExcludedPage() then return end
+        if Blocked(true) or IsExcludedPage() then return end
         local slots = MarkAsks(Take.PageSnap())
         dlg = dlg or BuildDialog()
         dlg._ticked, dlg._nImport, dlg._ovKeys = {}, 0, {}
@@ -5125,7 +5287,7 @@ do
             dlg._msg:SetText(L("Not in combat. Nothing was changed."))
             return
         end
-        if Blocked() then dlg._close(); return end
+        if Blocked(true) then dlg._close(); return end
         local slots = MarkAsks(Take.PageSnap())
         local before = TakeableKeys(slots)
         local items, seen = {}, {}

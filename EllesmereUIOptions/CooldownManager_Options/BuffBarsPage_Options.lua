@@ -137,21 +137,35 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
     end
 
     -- Compare Profiles: one variant per tracking bar of the spec, keyed by
-    -- what the bar tracks (a repeat gets "#n"), so A's and B's lists pair by
-    -- content, not index. Group mode has no current key; restore puts back
-    -- the bar or group that was being edited.
+    -- what the bar tracks and how (a repeat gets "#n"), so A's and B's lists
+    -- pair by content, not index; a bar without a spell ("n:") never pairs
+    -- (identity). Then one per group, keyed by its bars, so groups pair by
+    -- content too. restore puts back the bar or group that was being edited.
     local function TBBKeys(bars)
         local keys, seen = {}, {}
         for i, b in ipairs(bars) do
             local k = b.popularKey and ("p:" .. tostring(b.popularKey))
                 or (b.spellID and b.spellID ~= 0 and ("s:" .. b.spellID))
                 or ("n:" .. tostring(b.name))
+            if k:sub(1, 2) ~= "n:" and b.trackType and b.trackType ~= "buff" then k = k .. "@" .. tostring(b.trackType) end
             local n = (seen[k] or 0) + 1
             seen[k] = n
             keys[i] = n > 1 and (k .. "#" .. n) or k
         end
         return keys
     end
+    ns._TBBCompareKeys = TBBKeys
+    -- { [gid] = "g:<sorted bar keys>" } for the groups that hold bars.
+    local function TBBGroupKeys(bars, keys)
+        local m = {}
+        for i, b in ipairs(bars) do
+            local g = ns.TBBBarGroupID(b)
+            if g ~= 0 then m[g] = m[g] or {}; m[g][#m[g] + 1] = keys[i] end
+        end
+        for g, list in pairs(m) do table.sort(list); m[g] = "g:" .. table.concat(list, ",") end
+        return m
+    end
+    ns._TBBCompareGroupKeys = TBBGroupKeys
     local function TBBBarLabel(b)
         local label = (b.name and EllesmereUI.L(b.name)) or EllesmereUI.L("Bar")
         if not b.popularKey and b.spellID and b.spellID > 0 then
@@ -160,6 +174,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         end
         return label
     end
+    ns._TBBCompareLabel = TBBBarLabel
     local function TBBIndexOf(key)
         local bars = ns.GetTrackedBuffBars().bars or {}
         for i, k in ipairs(TBBKeys(bars)) do
@@ -170,16 +185,32 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         local bars = ns.GetTrackedBuffBars().bars or {}
         if #bars == 0 then return nil end
         local keys = TBBKeys(bars)
+        local gk, gidOf = TBBGroupKeys(bars, keys), {}
+        local all = {}
+        for i = 1, #keys do all[i] = keys[i] end
+        local gids = {}
+        for g in pairs(gk) do gids[#gids + 1] = g end
+        table.sort(gids)
+        for _, g in ipairs(gids) do all[#all + 1] = gk[g]; gidOf[gk[g]] = g end
         local selBar, selGroup = _tbbSelectedBar, _tbbSelectedGroup
         return {
-            keys = keys,
-            currentKey = not selGroup and keys[selBar] or nil,
+            keys = all,
+            currentKey = selGroup and (gk[selGroup] or ("g?" .. selGroup)) or keys[selBar],
             setter = function(key)
+                if gidOf[key] then _tbbSelectedGroup = gidOf[key]; return end
                 local i = TBBIndexOf(key)
                 if i then _tbbSelectedBar, _tbbSelectedGroup = i, nil end
             end,
             restore = function() _tbbSelectedBar, _tbbSelectedGroup = selBar, selGroup end,
+            byContent = function(key) return key:sub(1, 2) == "g:" end,
+            identity = function(key)
+                if key:sub(1, 2) ~= "n:" then return true end
+                local _, b = TBBIndexOf(key)
+                return tostring(b)
+            end,
             label = function(key)
+                local g = gidOf[key]
+                if g then return (ns.TBBGroupName and ns.TBBGroupName(g)) or (EllesmereUI.L("Group") .. " " .. g) end
                 local _, b = TBBIndexOf(key)
                 return b and TBBBarLabel(b) or nil
             end,
@@ -3503,6 +3534,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         -------------------------------------------------------------------
         if _tbbSelectedGroup then
             local gid = _tbbSelectedGroup
+            -- Rows read the selection live: Compare reads B's group with the
+            -- same bars, whose id may differ (_TBBCompareVariants).
+            local function G() return _tbbSelectedGroup or gid end
             parent._showRowDivider = true
             parent._tbbClickTargets = nil
 
@@ -3510,9 +3544,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             -- The group's mover: a global group's TBBG_ element, else its anchor
             -- bar's (nil while no member is enabled: the click then does nothing).
             EllesmereUI.BuildSectionUnlockJump(hdr, { key = function()
-                local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid)
+                local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(G())
                 if gk then return "TBBG_" .. gk end
-                local ai = ns.TBBGroupAnchorIndex(gid)
+                local ai = ns.TBBGroupAnchorIndex(G())
                 return ai and ("TBB_" .. ai) or nil
             end })
 
@@ -3521,18 +3555,18 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 { type = "dropdown", text = "Grow Direction",
                   values = { DOWN = "Down", UP = "Up", LEFT = "Left", RIGHT = "Right" },
                   order = { "DOWN", "UP", "LEFT", "RIGHT" },
-                  getValue = function() return ns.TBBGroupGrow(gid) end,
+                  getValue = function() return ns.TBBGroupGrow(G()) end,
                   setValue = function(v)
-                      ns.TBBSetGroupGrow(gid, v)
+                      ns.TBBSetGroupGrow(G(), v)
                       ns.BuildTrackedBuffBars()
                       -- Preview popout: RefreshPage() takes the fast path, repaint it here.
                       RefreshTBBPopout()
                       EllesmereUI:RefreshPage()
                   end },
                 { type = "slider", pixel = true, text = "Bar Spacing", min = -2, max = 20, step = 1,
-                  getValue = function() return ns.TBBGroupSpacing(gid) end,
+                  getValue = function() return ns.TBBGroupSpacing(G()) end,
                   setValue = function(v)
-                      ns.TBBSetGroupSpacing(gid, v)
+                      ns.TBBSetGroupSpacing(G(), v)
                       ns.BuildTrackedBuffBars()
                       -- Preview popout: RefreshPage() takes the fast path, repaint it here.
                       RefreshTBBPopout()
@@ -3546,22 +3580,23 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   inputStyle = "popup",
                   placeholder = EllesmereUI.L("Group") .. " " .. gid,
                   getValue = function()
-                      return (ns.TBBGroupName and ns.TBBGroupName(gid)) or ""
+                      return (ns.TBBGroupName and ns.TBBGroupName(G())) or ""
                   end,
                   setValue = function(text)
-                      if ns.TBBSetGroupName then ns.TBBSetGroupName(gid, text) end
+                      if ns.TBBSetGroupName then ns.TBBSetGroupName(G(), text) end
                       RefreshTBB()
                       -- Soft refresh so the "Currently Editing:" dropdown label picks up the new name right away.
                       EllesmereUI:RefreshPage()
                   end },
                 { type = "toggle", text = "Auto-Add New to This Group",
                   tooltip = "Adds a bar for every spell in Blizzard's Tracked Bars, including new ones.",
-                  getValue = function() return ns.TBBGroupAutoAdd and ns.TBBGroupAutoAdd(gid) or false end,
+                  cmpNoImport = "Group structure: set it by hand",
+                  getValue = function() return ns.TBBGroupAutoAdd and ns.TBBGroupAutoAdd(G()) or false end,
                   setValue = function(v)
                       if not ns.TBBSetGroupAutoAdd then return end
-                      ns.TBBSetGroupAutoAdd(gid, v)
+                      ns.TBBSetGroupAutoAdd(G(), v)
                       if v and ns.PopulateTBBAutoAddGroup then
-                          ns.PopulateTBBAutoAddGroup(gid)
+                          ns.PopulateTBBAutoAddGroup(G())
                       end
                       ns.BuildTrackedBuffBars()
                       EllesmereUI:RefreshPage(true)
@@ -3570,19 +3605,20 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
             -- Global Group | Shift Elements If No Bars
             local function GlobalEntry()
-                local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid)
+                local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(G())
                 return gk and ns.TBBGlobalGroup and ns.TBBGlobalGroup(gk) or nil
             end
             local shiftRow
             shiftRow, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Global Group",
                   tooltip = "Shares name, layout and position across all specs.",
+                  cmpNoImport = "Group structure: set it by hand",
                   getValue = function()
-                      return (ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid) ~= nil) or false
+                      return (ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(G()) ~= nil) or false
                   end,
                   setValue = function(v)
                       if not ns.TBBSetGroupGlobal then return end
-                      ns.TBBSetGroupGlobal(gid, v)
+                      ns.TBBSetGroupGlobal(G(), v)
                       ns.BuildTrackedBuffBars()
                       EllesmereUI:RefreshPage(true)
                   end },
@@ -3629,7 +3665,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                               -- shift direction, which a magnitude edit never
                               -- flips -- re-cascade explicitly so the slider
                               -- applies live (deferred batch coalesces drags).
-                              local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid)
+                              local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(G())
                               if gk and EllesmereUI.PropagateAnchorChain then
                                   EllesmereUI.PropagateAnchorChain("TBBG_" .. gk)
                               end
