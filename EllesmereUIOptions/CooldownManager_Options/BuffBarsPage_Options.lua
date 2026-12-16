@@ -213,7 +213,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             end,
             label = function(key)
                 local g = gidOf[key]
-                if g then return (ns.TBBGroupName and ns.TBBGroupName(g)) or (EllesmereUI.L("Group") .. " " .. g) end
+                if g then
+                    -- marked as a group: the compare lists (tooltips, B's entries in the menu) mix bars and groups
+                    return EllesmereUI.Lf("%1$s (group)", (ns.TBBGroupName and ns.TBBGroupName(g)) or (EllesmereUI.L("Group") .. " " .. g))
+                end
                 local _, b = TBBIndexOf(key)
                 return b and TBBBarLabel(b) or nil
             end,
@@ -3593,7 +3596,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   end },
                 { type = "toggle", text = "Auto-Add New to This Group",
                   tooltip = "Adds a bar for every spell in Blizzard's Tracked Bars, including new ones.",
-                  cmpNoImport = "Group structure: set it by hand",
+                  cmpNoImport = "Cannot be imported: set it by hand",
                   getValue = function() return ns.TBBGroupAutoAdd and ns.TBBGroupAutoAdd(G()) or false end,
                   setValue = function(v)
                       if not ns.TBBSetGroupAutoAdd then return end
@@ -3615,7 +3618,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             shiftRow, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Global Group",
                   tooltip = "Shares name, layout and position across all specs.",
-                  cmpNoImport = "Group structure: set it by hand",
+                  cmpNoImport = "Cannot be imported: set it by hand",
                   getValue = function()
                       return (ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(G()) ~= nil) or false
                   end,
