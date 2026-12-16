@@ -1523,7 +1523,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         if not EllesmereUI._prebuilding then
             local rgn = row._leftRegion
             if rgn._control then rgn._control:Hide() end
-            local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 170, rgn:GetFrameLevel() + 2,
                 showForItems,
                 function(k) return SVal(showForKeyMap[k], true) end,
@@ -1533,6 +1533,8 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                     EllesmereUI:RefreshPage()
                 end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
             rgn._control = cbDD
             rgn._lastInline = nil
         end

@@ -327,7 +327,7 @@ local function BuildFilterCBDropdown(rgn, claim, dm, claimFn)
             return On(claimFn() or {}, DmTable() or {}, k)
         end)
     end
-    local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+    local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
         rgn, 190, rgn:GetFrameLevel() + 2,
         TILE_FILTER_ITEMS,
         function(k) return On(claim, dm, k) end,
@@ -347,6 +347,8 @@ local function BuildFilterCBDropdown(rgn, claim, dm, claimFn)
         end,
         nil, 12, nil, nil, nil, { undoDeep = true, undoAfter = function() DmApply() end })
     EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+    -- the summary follows a write from outside the menu (undo, a Compare import)
+    if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
     rgn._control = cbDD
     rgn._lastInline = nil
 end
