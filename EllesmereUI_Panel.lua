@@ -2112,6 +2112,7 @@ local function BuildSidebar()
                 L.hp = hp
                 EllesmereUI.SetPillArt(L.tex, hp)
             end
+            if L.place then L.place(k) end
         end
         -- Levels are set once, as MakePixelLayer does: a later SetFrameLevel on
         -- the pill moves its children with it. No hook: a pooled pill frame is
@@ -2144,6 +2145,22 @@ local function BuildSidebar()
             fs:SetJustifyH("LEFT")
             fs:SetJustifyV("MIDDLE")
             p._text = fs
+            -- The text sits on the art's layer, which every fit seats on whole
+            -- screen pixels (the pill frame itself may not be): left-justified
+            -- a whole number of those pixels in, so circle and digits share one
+            -- grid. A centred string is rounded by its width instead. The extra
+            -- half pixel is the last digit's trailing spacing in the advance.
+            local L = p._pxL
+            L.place = function(k)
+                local px = EllesmereUI.PP and EllesmereUI.PP.perfect
+                k = k or (px and px > 0 and p:GetEffectiveScale() / px)
+                if not (k and k > 0) then return end
+                local wpx = math.floor((L._frame:GetWidth() or 0) + 0.5)
+                local n = math.floor((wpx - (p._cw or 0) * k) / 2 + 1)
+                fs:ClearAllPoints()
+                fs:SetPoint("TOPLEFT", L._frame, "TOPLEFT", n / k, 0)
+                fs:SetPoint("BOTTOMRIGHT", L._frame, "BOTTOMRIGHT", n / k, 0)
+            end
             function p:SetCount(text)
                 if not p._w2 then
                     fs:SetText("88")
@@ -2151,16 +2168,10 @@ local function BuildSidebar()
                 end
                 fs:SetText(text)
                 local w = fs:GetUnboundedStringWidth() or 0
+                p._cw = w
+                -- the width change refits the layer, which places the text
                 p:SetPillWidth(w <= p._w2 and h or (w + h * 0.7))
-                -- Left-justified at a whole-pixel offset: a centred string is
-                -- rounded either way by its width, so one fixed nudge suited
-                -- only some counts. The extra half pixel is the last digit's
-                -- trailing spacing, which the advance includes.
-                local m = PanelPP.mult or 1
-                local x = math.floor(((p:GetWidth() or h) - w) / (2 * m) + 1) * m
-                fs:ClearAllPoints()
-                fs:SetPoint("TOPLEFT", p._top, "TOPLEFT", x, 0)
-                fs:SetPoint("BOTTOMRIGHT", p._top, "BOTTOMRIGHT", x, 0)
+                L.place()
             end
             return p
         end
