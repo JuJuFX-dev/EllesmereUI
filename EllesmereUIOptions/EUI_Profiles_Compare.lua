@@ -1844,7 +1844,8 @@ local function EnsureBanner()
         end
     end
     take._n = EllesmereUI.MakeCountPill(take, 16, 10, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
-    take._n:SetPoint("CENTER", take, "TOPRIGHT", -2, -2)
+    -- kept inside the strip's height: above it the pill was cut off
+    take._n:SetPoint("CENTER", take, "TOPRIGHT", 0, -6)
     take._n:SetFrameLevel(take:GetFrameLevel() + 5)
     take._n:Hide()
     take:HookScript("OnEnter", function() Tint(true) end)
@@ -4239,8 +4240,8 @@ do
     -- A line as a head (text) or a setting (it); nothing else shows. kind:
     -- nil (base settings), "ov" (into A's override), "rm" (removes one of
     -- A's overrides); a head: "ov"/"rm" for a block's own head (right: its
-    -- note), "sub" for a section inside a block.
-    local function Dress(ln, y, h, text, it, key, kind, right)
+    -- note, tip: a longer one behind (i)), "sub" for a section inside a block.
+    local function Dress(ln, y, h, text, it, key, kind, right, tip)
         ln:ClearAllPoints()
         PP.Point(ln, "TOPLEFT", dlg._list, "TOPLEFT", 0, -y)
         PP.Height(ln, h)
@@ -4262,10 +4263,9 @@ do
             ln._head:SetTextColor(c[1], c[2], c[3], 1)
             ln._head:SetText(string.upper(esc(text)))
             ln._headR:SetText(esc(right))
-            -- a removal head carries its note behind (i)
-            ln._infoTip = kind == "rm" and right or nil
-            ln._headR:SetShown(right ~= nil and kind ~= "rm")
-            ln._info:SetShown(kind == "rm" and right ~= nil)
+            ln._infoTip = tip
+            ln._headR:SetShown(right ~= nil)
+            ln._info:SetShown(tip ~= nil)
             ln:EnableMouse(false)
             ln:Show()
             return
@@ -4492,7 +4492,7 @@ do
                         L("Written to the override group"))
                 else
                     Dress(Line(n), y + 2, HEAD_H, Lf("Remove from '%1$s'", S.aName or "?"), nil, nil, "rm",
-                        Lf("'%1$s' has no override for this.", S.bName or "?") .. "\n\n|cff8a8a91"
+                        L("Removed from the override group"), Lf("'%1$s' has no override for this.", S.bName or "?") .. "\n\n|cff8a8a91"
                             .. Lf("Not ticked, so nothing is lost by accident. Tick it to remove the override; '%1$s' then uses its base value.",
                                 S.aName or "?") .. "|r")
                 end
