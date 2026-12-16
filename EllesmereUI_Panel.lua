@@ -2151,9 +2151,10 @@ local function BuildSidebar()
                 end
                 fs:SetText(text)
                 -- the centred advance ends in the last digit's spacing, so the
-                -- digits sat a pixel left of the circle's centre (the sidebar
-                -- rows sit right without it: p._noNudge)
-                local nudge = p._noNudge and 0 or (PanelPP.mult or 1)
+                -- digits sat a pixel left of the circle's centre. The sidebar
+                -- (p._twoOnly) needs it for two characters only: one digit and
+                -- the widened pill sit centred there without it.
+                local nudge = (p._twoOnly and #text ~= 2) and 0 or (PanelPP.mult or 1)
                 fs:ClearAllPoints()
                 fs:SetPoint("TOPLEFT", p._top, "TOPLEFT", nudge, 0)
                 fs:SetPoint("BOTTOMRIGHT", p._top, "BOTTOMRIGHT", nudge, 0)
@@ -2311,7 +2312,7 @@ local function BuildSidebar()
                 local fs = btn._cmpCount
                 if n > 0 and not fs then
                     fs = EllesmereUI.MakeCompareCountPill(btn)
-                    fs._noNudge = true
+                    fs._twoOnly = true
                     btn._cmpCount = fs
                     -- Hover area over the count: motion only, clicks reach the row.
                     local hit = CreateFrame("Frame", nil, btn)
