@@ -658,8 +658,11 @@ do
         Point(true)
         local ok, r = (function(k, ...) return k, { n = select("#", ...), ... } end)(pcall(fn, ...))
         Point(false)
-        -- reported, not swallowed: the caller does not run fn a second time
-        if not ok then geterrorhandler()(r[1]); return nil end
+        -- the caller does not run fn a second time; reported in dev mode
+        if not ok then
+            if EllesmereUI.IsDevModeActive and EllesmereUI.IsDevModeActive() then geterrorhandler()(r[1]) end
+            return nil
+        end
         return unpack(r, 1, r.n)
     end
 end
@@ -3358,6 +3361,13 @@ do
         local function Has(t, v) for i, x in ipairs(type(t) == "table" and t or {}) do if x == v then return i end end end
         local inB, old = {}, {}
         for _, id in ipairs(src) do inB[id] = true end
+        -- a spell of B's list on another bar of A's family moves here (one home)
+        if barKey ~= "buffs" and ns.RemoveSpellFromBar then
+            local hold = Spells.Holders(ns, prof, false, barKey, buff)
+            for _, id in ipairs(src) do
+                if hold[id] then pcall(ns.RemoveSpellFromBar, hold[id], id) end
+            end
+        end
         for i, id in ipairs(type(ba.assignedSpells) == "table" and ba.assignedSpells or {}) do old[i] = id end
         local store = ns.GetSpellSettingsStoreForProf(prof, "spellSettingsCD", true)
         local function Ghost()
@@ -3479,12 +3489,14 @@ do
         local buff, def = ns.IsBarBuffFamily(barKey) and true or false, barKey == "buffs"
         local holdA = Spells.Holders(ns, pa, false, barKey, buff)
         local src, tips, reason, order, flag = {}, {}, nil, nil, nil
+        local moves = {}
         local heldA, heldB
         for _, id in ipairs(type(bb.assignedSpells) == "table" and bb.assignedSpells or {}) do
             if id ~= 0 then
                 if holdA[id] and not def then
+                    -- moved off A's other bar on import, as the picker's add does
                     local key = EntryKey(ns, id)
-                    reason = reason or Lf("'%1$s' is on bar '%2$s'", type(key) == "string" and Spells.BuffName(key)
+                    moves[#moves + 1] = Lf("'%1$s' moves from bar '%2$s'", type(key) == "string" and Spells.BuffName(key)
                         or SpellName(key), Spells.BarName(false, holdA[id]))
                 end
                 if not (def and holdA[id]) then src[#src + 1] = id end
@@ -3531,7 +3543,7 @@ do
             tips[#tips + 1] = L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
         end
         local slot = { title = L("Spells"), frame = _G.EllesmereUIFrame, items = {},
-            note = L("Replaces the spell list of this bar"), tip = #tips > 0 and table.concat(tips, "\n") or nil }
+            note = L("Replaces the spell list of this bar") .. (#moves > 0 and ("\n" .. table.concat(moves, "\n")) or ""), tip = #tips > 0 and table.concat(tips, "\n") or nil }
         slot.items[1] = { part = L("Spells"), a = Lf("%1$d spells", nA or 0), b = Lf("%1$d spells", nB),
             spell = true, list = true, frame = slot.frame, kind = "dropdown", reason = reason,
             val = { n = 1, sigB },

@@ -1367,8 +1367,8 @@ local function PrebuildJob(job)
         end
         if not built then geterrorhandler()(ran) end
         -- A Compare job whose builder threw counts only the rows built before
-        -- the error: report it (the index pass keeps its dev-mode print)
-        if built and not ran and job.sink then
+        -- the error: reported in dev mode, as the index pass prints it
+        if built and not ran and job.sink and EllesmereUI.IsDevModeActive and EllesmereUI.IsDevModeActive() then
             geterrorhandler()(tostring(job.folder) .. "::" .. tostring(job.page) .. ": " .. tostring(rerr))
         end
         -- Before the selector restore below: getters read the selection when called.
