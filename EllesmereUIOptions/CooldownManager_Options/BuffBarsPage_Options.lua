@@ -20,16 +20,15 @@ if not ns then return end  -- module disabled: no options page
 local CreateFrame, PoolKept, PoolGen
 do
     local Pool = EllesmereUI._Pool
-    local function OnAbsorber(parent)
-        return EllesmereUI._prebuilding and type(parent) == "table"
-            and type(parent.GetObjectType) ~= "function"
-    end
+    local SI = EllesmereUI.PrebuildStandIn
     CreateFrame = function(ftype, name, parent, ...)
-        if OnAbsorber(parent) then return parent.prebuildStandIn end
+        local s = SI(parent)
+        if s then return s end
         return Pool.CreateFrame(ftype, name, parent, ...)
     end
     PoolKept = function(owner, key, ftype, parent, ...)
-        if OnAbsorber(parent) then return parent.prebuildStandIn, true end
+        local s = SI(parent)
+        if s then return s, true end
         return Pool.Kept(owner, key, ftype, parent, ...)
     end
     PoolGen = Pool.Gen

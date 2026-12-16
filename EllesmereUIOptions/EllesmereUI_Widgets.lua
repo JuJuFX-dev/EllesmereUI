@@ -2906,6 +2906,8 @@ local function PrebuildStandIn(parent)
     if type(parent.GetObjectType) == "function" then return nil end
     return parent.prebuildStandIn
 end
+-- Also for option pages that make their own frames on a row (Tracking Bars).
+EllesmereUI.PrebuildStandIn = PrebuildStandIn
 
 -- Helpers the other EllesmereUI_Widgets_*.lua files share; not public API.
 EllesmereUI._widgetInternals = {
