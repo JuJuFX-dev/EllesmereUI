@@ -2621,7 +2621,8 @@ local function MenuNote(folder, page, key)
     local r = S.rows[folder] and S.rows[folder][page]
     local e = r and r.variants and r.variants[key]
     if not e then return nil end
-    if e.onlyA then return Lf("only in %1$s", ShortName(S.aName)) end
+    -- an entry only in A: a grey note (no edge: DropdownNotePill marks counts)
+    if e.onlyA then return "|cff8a8a92" .. Lf("only in %1$s", ShortName(S.aName)) .. "|r" end
     if e.n > 0 then return tostring(e.n) end
     return nil
 end
@@ -2705,31 +2706,37 @@ local function SelectorEntries(folder, page)
     return out
 end
 
--- The selector's badge: a count of differing entries at the dropdown
--- button's top right corner, motion only; its card lists them (entry | rows
--- | only in). On a pooled button it rides on the button as the row marks do.
+-- The selector's mark: a 2px compare-colour edge at the dropdown button's
+-- left side and "N differ" as text left of its arrow; hovering the text
+-- shows the card (entry | rows | only in). On a pooled button it rides on
+-- the button as the row marks do.
 local function SelectorBadge(btn)
     local b = btn._euiCmpSel
     if b then
         if b._stale then b._stale = nil; b:SetFrameLevel(btn:GetFrameLevel() + 6) end
         return b
     end
-    -- a corner mark inside the button (also where the content header clips)
-    b = EllesmereUI.MakeCornerMark(btn, btn, EllesmereUI.COMPARE_COUNT_D or 20, { CMP_R, CMP_G, CMP_B, 0.9 })
-    -- the button framed in the compare colour, as a differing icon is marked
-    local edge = CreateFrame("Frame", nil, b)
-    edge:SetAllPoints(btn)
-    edge:EnableMouse(false)
-    PP.CreateBorder(edge, CMP_R, CMP_G, CMP_B, 0.8, 1, "OVERLAY", 7)
+    b = CreateFrame("Frame", nil, btn)
     b:SetFrameLevel(btn:GetFrameLevel() + 6)
+    PP.Height(b, 20)
+    local fs = EllesmereUI.MakeFont(b, 12, nil, CMP_R, CMP_G, CMP_B, 1)
+    fs:SetPoint("RIGHT", b, "RIGHT", 0, 0)
+    b._fs = fs
+    PP.Point(b, "RIGHT", btn, "RIGHT", -30, 0)
+    local edge = b:CreateTexture(nil, "OVERLAY", nil, 7)
+    edge:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
+    PP.Point(edge, "TOPLEFT", btn, "TOPLEFT", 0, -3)
+    PP.Point(edge, "BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 3)
+    PP.Width(edge, 2)
+    function b:SetCount(n)
+        b._n = n
+        fs:SetText(Lf("%1$d differ", n))
+        PP.Width(b, math.ceil(fs:GetUnboundedStringWidth() or 60))
+    end
     b:SetScript("OnEnter", function()
-        b:SetFill(CMP_R, CMP_G, CMP_B, 1)
         if b._rows then ShowCard(b, b._title, b._rows, { L("Entry"), L("Rows"), L("Only in") }) end
     end)
-    b:SetScript("OnLeave", function()
-        b:SetFill(CMP_R, CMP_G, CMP_B, 0.9)
-        HideCard()
-    end)
+    b:SetScript("OnLeave", function() HideCard() end)
     b:SetMouseClickEnabled(false)
     btn._euiCmpSel = b
     local Pool = EllesmereUI._Pool
@@ -2741,7 +2748,7 @@ end
 
 local UpdateManagerTiles   -- forward (the manager-page tiles, below)
 
--- A marked row's tint and 2px bar on a menu row or manager tile: its
+-- A marked row's 2px edge on a manager tile: its
 -- own frame on f (field: where f keeps it, pooled with f), shown when on.
 local function MarkTint(f, field, on)
     local tint = f[field]
@@ -2749,9 +2756,6 @@ local function MarkTint(f, field, on)
         tint = CreateFrame("Frame", nil, f)
         tint:SetAllPoints()
         tint:EnableMouse(false)
-        local t = tint:CreateTexture(nil, "OVERLAY", nil, 6)
-        t:SetAllPoints()
-        t:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.12)
         local bar = tint:CreateTexture(nil, "OVERLAY", nil, 7)
         bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
         bar:SetPoint("TOPLEFT", tint, "TOPLEFT", 0, 0)
@@ -2793,7 +2797,7 @@ local function UpdateSelectorBadges()
             end
             if n > 0 then
                 local b = SelectorBadge(btn)
-                b:SetCount(tostring(n))
+                b:SetCount(n)
                 b._rows, b._title = rows, Lf("%1$d entries differ", n)
                 b:Show()
             elseif btn._euiCmpSel then
@@ -2874,7 +2878,6 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
             else HideCard() end
         end
     end
-    o.decorate = function(key, item) MarkTint(item, "_euiCmpRowTint", Group(key) > 0) end
     if not menuOpts then ddBtn._menuOpts = o end
     Track(ddBtn, folder, page)
     UpdateSelectorBadges()

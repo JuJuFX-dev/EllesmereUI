@@ -501,6 +501,16 @@ local function DDNotePill(row, text, tip)
     local pill = EllesmereUI.MakeCompareCountPill(row, CreateFrame("Frame", nil, row))
     pill:SetFrameLevel(row:GetFrameLevel() + 1)
     pill:SetCount(text)
+    -- A count (a number, not an "only in" note): a 2px compare-colour edge at
+    -- the row's left side, on the pill's frame so it goes with the pill.
+    if tonumber(text) then
+        local c = EllesmereUI.COMPARE_RGB
+        local edge = pill:CreateTexture(nil, "OVERLAY", nil, 7)
+        edge:SetColorTexture(c[1], c[2], c[3], 0.95)
+        edge:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -3)
+        edge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 3)
+        PP.Width(edge, 2)
+    end
     pill._tip = tip
     pill:SetMouseClickEnabled(false)
     pill:SetMouseMotionEnabled(true)

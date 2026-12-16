@@ -2134,10 +2134,9 @@ local function BuildSidebar()
             end
             return f
         end
-        -- A count or note: a small dot with the text beside it, in the fill's
-        -- colour (no shape to centre it in: the client draws a string up to
-        -- 1 px off its laid-out spot, which showed in a circle). pill._text
-        -- is the font string.
+        -- A count or note: plain text in the fill's colour, no shape (the
+        -- client draws a string up to 1 px off its laid-out spot, which showed
+        -- in any shape around it). pill._text is the font string.
         function EllesmereUI.MakeCountPill(parent, h, size, fill, textColor, frame)
             local p = EllesmereUI.MakePill(parent, h, nil, nil, frame)
             p:SetFill(fill[1], fill[2], fill[3], fill[4])
@@ -2146,16 +2145,12 @@ local function BuildSidebar()
             fs:SetJustifyH("LEFT")
             p._text = fs
             p._pxL.tex:Hide()
-            local dotD, gap = math.max(4, math.floor(h * 0.35 + 0.5)), 4
-            local dot = EllesmereUI.MakePill(p._top, dotD)
-            dot:SetFill(fill[1], fill[2], fill[3], 1)
-            dot:SetPoint("LEFT", p, "LEFT", 0, 0)
-            fs:SetPoint("LEFT", dot, "RIGHT", gap, 0)
+            fs:SetPoint("LEFT", p, "LEFT", 0, 0)
             function p:SetCount(text)
                 fs:SetText(text)
                 local w = fs:GetUnboundedStringWidth() or 0
                 p._cw = w
-                PanelPP.Width(p, dotD + gap + math.ceil(w))
+                PanelPP.Width(p, math.ceil(w))
             end
             return p
         end
@@ -2310,7 +2305,8 @@ local function BuildSidebar()
             local fs = btn._cmpCount
             if n > 0 and not fs then
                 fs = EllesmereUI.MakeCompareCountPill(btn)
-                fs:SetPoint("LEFT", btn._label, "RIGHT", 5, 1)
+                -- raised beside the tab's name, like an exponent
+                fs:SetPoint("LEFT", btn._label, "RIGHT", 3, 5)
                 btn._cmpCount = fs
             end
             if fs then
@@ -2362,6 +2358,14 @@ local function BuildSidebar()
                     end)
                     hit:SetMouseClickEnabled(false)
                     btn._cmpHit = hit
+                    -- a 2px compare-colour edge at the row's left side
+                    local c = EllesmereUI.COMPARE_RGB
+                    local edge = btn:CreateTexture(nil, "OVERLAY", nil, 7)
+                    edge:SetColorTexture(c[1], c[2], c[3], 0.95)
+                    edge:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, -4)
+                    edge:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 4)
+                    PanelPP.Width(edge, 2)
+                    btn._cmpEdge = edge
                 end
                 if fs then
                     local on = n > 0
@@ -2370,6 +2374,7 @@ local function BuildSidebar()
                     if on then fs:SetCount(tostring(n)) end
                     fs:SetShown(on)
                     btn._cmpHit:SetShown(on)
+                    btn._cmpEdge:SetShown(on)
                     btn._cmpTitle, btn._cmpRows, btn._cmpTip = nil, nil, nil
                     if on and d then
                         btn._cmpTitle, btn._cmpRows = SidebarRows(folder, d)
