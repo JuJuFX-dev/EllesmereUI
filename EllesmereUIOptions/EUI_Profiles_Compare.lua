@@ -3721,13 +3721,19 @@ do
     function Spells.Count(folder, page, key)
         if folder ~= CDM_FOLDER or page ~= CDM_PAGE or key == nil then return 0, nil end
         local res, n = Spells.Bar(key)
-        if not res or n == 0 then return 0, nil end
         local labels = {}
-        for _, e in pairs(res) do
+        for _, e in pairs(res or {}) do
             labels[#labels + 1] = Lf("Spell: %1$s", e.name)
                 .. (e.onlyB and ("  " .. Lf("(only in '%1$s')", S.bName or "?")) or "")
         end
         table.sort(labels)
+        n = res and n or 0
+        -- the bar's spell list (order and members): a dialog line, one count
+        if Spells.ListSlot(key) then
+            n = n + 1
+            labels[#labels + 1] = L("Spells")
+        end
+        if n == 0 then return 0, nil end
         return n, labels
     end
 
@@ -4072,7 +4078,12 @@ local function Walk()
     else
         Spells.ClearMarks()
     end
-    if not peekBuild then S.pageCount = pageN end
+    if not peekBuild then
+        -- the import button also counts B's bars A lacks (dialog lines only)
+        local tbbN = 0
+        for _, s in ipairs(Spells.TbbSlots()) do tbbN = tbbN + #s.items end
+        S.pageCount = pageN + tbbN
+    end
     -- The page on screen replaces its pass count; on a selector page the
     -- selected entry's count, and the page sum follows.
     if S.passDone and module and page and not peekBuild then
