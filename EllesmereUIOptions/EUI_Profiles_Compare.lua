@@ -3025,8 +3025,7 @@ do
         m._edge = EllesmereUI.PanelPP.CreateBorder(m, CMP_R, CMP_G, CMP_B, 1, 2, "OVERLAY", 7)
         local D = EllesmereUI.COMPARE_COUNT_D or 20
         local pill = EllesmereUI.MakeCountPill(m, D, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
-        -- top flush with the slot: above it the preview header clips
-        pill:SetPoint("TOP", m, "TOPRIGHT", -2, 0)
+        pill:SetPoint("CENTER", m, "TOPRIGHT", -2, -2)
         pill:SetFrameLevel(m:GetFrameLevel() + 2)
         pill:SetMouseClickEnabled(false)
         pill:SetMouseMotionEnabled(true)
