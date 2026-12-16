@@ -1983,31 +1983,14 @@ local function EnsureBanner()
     end)
     banner._peek = peek
 
-    -- Import B's values on this page (Take.OpenDialog): an icon only, the
-    -- strip has no room for a name. White, with the page's difference count;
-    -- dimmed at 0.
-    local take = BannerButton(box, 32, "", function() Take.OpenDialog() end)
-    local ico = take:CreateTexture(nil, "OVERLAY")
-    PP.Size(ico, 16, 16)
-    ico:SetPoint("CENTER")
-    local function Tint(hover)
-        ico:SetVertexColor(1, 1, 1, hover and 1 or 0.9)
-        if take._brd then
-            local c, o = EllesmereUI.WB_COLOURS, hover and 4 or 0
-            take._brd:SetColor(1, 1, 1, math.max(c and c[12 + o] or 0, 0.4))
-        end
-    end
-    -- the page's count beside the icon, inside the button (UpdateBanner
-    -- widens it): no room above the strip, no shape to centre a number in
-    take._n = EllesmereUI.MakeFont(take, 12, nil, CMP_R, CMP_G, CMP_B, 1)
-    take._n:SetPoint("LEFT", ico, "RIGHT", 5, 0)
-    take._n:Hide()
-    take._ico = ico
-    take:HookScript("OnEnter", function() Tint(true) end)
-    take:HookScript("OnLeave", function() Tint(false) end)
-    -- the Profiles page's import icon: eui-download.png is drawn at 25 % alpha
-    ico:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\import.png")
-    Tint(false)
+    -- Review the page's differences (Take.OpenDialog, which imports the
+    -- ticked ones): "Review N differences" in the compare colour, the count
+    -- as plain text in the label (UpdateBanner sets it and the width).
+    local take = CreateFrame("Button", nil, box)
+    PP.Size(take, 160, 28)
+    take:SetFrameLevel(box:GetFrameLevel() + 2)
+    local _, tBrd, tLbl = EllesmereUI.MakeStyledButton(take, "", 13, Take.BTN_COLOURS, function() Take.OpenDialog() end)
+    take._brd, take._lbl, take._cmpReview = tBrd, tLbl, true
     PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
     take:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
@@ -2110,7 +2093,7 @@ local function AnchorNames(raw)
     return names
 end
 
--- The strip shows no counts (sidebar, tabs and badges carry them); excluded
+-- The strip counts only in its Review button (sidebar and tabs carry the rest); excluded
 -- pages drop Hold to Peek and Only differences.
 local function UpdateBanner(excluded)
     if not banner then return end
@@ -2121,15 +2104,11 @@ local function UpdateBanner(excluded)
         local take, n = banner._take, S.pageCount or 0
         take:SetShown(not excluded and not ROOT_MODULES[EllesmereUI:GetActiveModule() or ""])
         take:SetAlpha(n > 0 and 1 or 0.45)
-        take._n:SetText(n > 99 and "99+" or tostring(n))
-        take._n:SetShown(n > 0)
-        take._ico:ClearAllPoints()
-        if n > 0 then
-            PP.Point(take._ico, "LEFT", take, "LEFT", 9, 0)
-            PP.Width(take, math.ceil(9 + 16 + 5 + (take._n:GetUnboundedStringWidth() or 0) + 9))
-        else
-            take._ico:SetPoint("CENTER")
-            PP.Width(take, 32)
+        local text = n == 0 and L("No differences") or n == 1 and L("Review 1 difference")
+            or Lf("Review %1$d differences", n)
+        if take._lbl then
+            take._lbl:SetText(text)
+            PP.Width(take, math.ceil((take._lbl:GetUnboundedStringWidth() or 120) + 24))
         end
     end
     if banner.FitBox then banner.FitBox() end
