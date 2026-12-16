@@ -346,6 +346,11 @@ function RankSlot.Commit(st)
     return own
 end
 
+-- Read by Profile Compare's CDM import (EUI_Profiles_Compare.lua): a WoW Forever icon's entry.
+EllesmereUI.NewInternals(ns, "_cdmRankSlot", {
+    Open = RankSlot.Open, ReadKey = RankSlot.ReadKey, Find = RankSlot.Find, Commit = RankSlot.Commit,
+})
+
 local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSelect, removeOnly)
     local env = ns._CDMO_OptEnv
     local FONT_PATH, FitMenuWidth, GetCDMOptOutline, RefreshCDPreview = env.FONT_PATH, env.FitMenuWidth, env.GetCDMOptOutline, env.RefreshCDPreview

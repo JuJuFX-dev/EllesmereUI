@@ -2915,6 +2915,26 @@ do
         for k, v in pairs(t) do if v == false and CLEAR[k] then t[k] = nil end end
         return t
     end
+    -- A Forever slot: { key = own spell, read = the entry the icon reads }; A as
+    -- the options open it, B by its stored entries (no live icon of B's).
+    function Spells.RankOf(ns, RS, prof, bs, barKey, id, i, isB)
+        if type(id) ~= "number" or id <= 0 then return nil end
+        local store = type(prof.spellSettingsCD) == "table" and prof.spellSettingsCD or {}
+        if not isB then
+            local ok, st = pcall(RS.Open, barKey, bs, store, id, i)
+            return ok and st and { key = st.own, read = st.readKey, listed = id, slot = i } or nil
+        end
+        local function Has(t) return type(t) == "table" and t[id] end
+        if Has(bs.customSpellIDs) or (ns._myRacialsSet and ns._myRacialsSet[id]) or ((Has(bs.spellDurations) or 0) > 0)
+            or Has(bs.customSpellDurations) or Has(bs.customSpellGroups) or Has(bs.hostedBuffSpellIDs) then
+            return nil
+        end
+        local ok, own, linked = pcall(RS.Find, barKey, id)
+        local rn = ok and own and ns.CDMRankName(own)
+        if rn == nil then return nil end
+        local okR, read = pcall(RS.ReadKey, { store = store, own = own, linked = linked, listed = id, rn = rn })
+        return { key = own, read = okR and read or nil }
+    end
     -- One side of a bar: { order = { key, ... }, eff = { [key] = entry } }.
     local function Side(ns, prof, barKey, isB)
         local out = { order = {}, eff = {} }
@@ -2924,16 +2944,25 @@ do
         local bd = BarData(ns, barKey, isB)
         local mp = ModProf(isB)
         local cas = type(mp) == "table" and type(mp.customActiveStates) == "table" and mp.customActiveStates or nil
-        for _, id in ipairs(bs.assignedSpells or {}) do
+        local RS = EllesmereUI.IS_FOREVER and ns.CDMRankName and rawget(ns, "_cdmRankSlot")
+        for i, id in ipairs(bs.assignedSpells or {}) do
             if id ~= 0 then
                 local key, famOver = EntryKey(ns, id)
+                local rk = RS and not famOver and fam == "spellSettingsCD" and Spells.RankOf(ns, RS, prof, bs, barKey, id, i, isB)
+                if rk then key = rk.key end
                 if out.eff[key] == nil then
                     out.order[#out.order + 1] = key
                     local own, ownKey = OwnOf(ns, prof[famOver or fam], key)
+                    if rk then
+                        ownKey = rk.read or nil
+                        own = ownKey and type(prof[fam]) == "table" and prof[fam][ownKey] or nil
+                        if type(own) ~= "table" then own = nil end
+                    end
                     local e = { own = own, ownKey = ownKey, fam = famOver or fam, hosted = famOver ~= nil,
                         bar = not famOver and bs.barSettings or nil,
                         all = not famOver and type(bd) == "table" and bd.barSpellSettings or nil,
-                        empty = ns.IsEmptySlotMarker and ns.IsEmptySlotMarker(key) or nil }
+                        empty = ns.IsEmptySlotMarker and ns.IsEmptySlotMarker(key) or nil,
+                        rank = rk and not isB and rk or nil, idx = i }
                     if type(key) == "number" and (key < 0 or (ns._myRacialsSet and ns._myRacialsSet[key])
                         or (type(bs.customSpellIDs) == "table" and bs.customSpellIDs[key])) then
                         e.casKey = ns.ResolveCustomActiveKey and ns.ResolveCustomActiveKey(key) or key
@@ -3086,6 +3115,18 @@ do
         local e, prof, ns = LiveA(barKey, key)
         if not e then return nil end
         if toCas then return ns.GetCustomActiveState and ns.GetCustomActiveState(e.casKey, true), e, ns end
+        local bs = prof.barSpells and prof.barSpells[barKey]
+        if e.rank then
+            -- as the options' first write: the entry the icon reads, moved under the own spell
+            local RS, store = rawget(ns, "_cdmRankSlot"), ns.GetSpellSettingsStoreForProf(prof, e.fam, true)
+            local st = RS and type(bs) == "table" and RS.Open(barKey, bs, store, e.rank.listed, e.rank.slot)
+            if not st then return nil end
+            local ss = st.readKey and store[st.readKey] or {}
+            if ns.ChainSettings and ns.GetBarTierSettings then ns.ChainSettings(ss, ns.GetBarTierSettings(bs, barKey)) end
+            st.ss = ss
+            RS.Commit(st)
+            return ss, e, ns
+        end
         if not e.own then
             local store = ns.GetSpellSettingsStoreForProf(prof, e.fam, true)
             e.own = {}
@@ -3093,17 +3134,18 @@ do
             if type(key) == "string" and key:byte(1) == 99 and ns.MarkBuffFamHasCdKey then ns.MarkBuffFamHasCdKey() end
         end
         if ns.ChainSettings and not e.hosted and ns.GetBarTierSettings then
-            local okP, sp = pcall(ns.GetActiveSpecProfiles)
-            local p2 = okP and Spec(sp)
-            local bs = p2 and p2.barSpells and p2.barSpells[barKey]
             ns.ChainSettings(e.own, ns.GetBarTierSettings(bs, barKey))
         end
         return e.own, e, ns
     end
-    function Spells.Touch(barKey)
+    function Spells.Touch(barKey, rank)
         local ns = CDM()
         if not ns then return end
         ns._cdmResGen = (ns._cdmResGen or 0) + 1
+        if rank then
+            ns._spellOrderDirty = true
+            if ns.RebuildSpellRouteMap then pcall(ns.RebuildSpellRouteMap) end
+        end
         if ns.RefreshCDMIconSettings then pcall(ns.RefreshCDMIconSettings, barKey) end
         if ns.QueueReanchor then pcall(ns.QueueReanchor) end
     end
@@ -3119,7 +3161,8 @@ do
         end
         table.sort(keys, function(x, y) return res[x].ord < res[y].ord end)
         local DC = EllesmereUI.Lite.DeepCopy
-        local blocked = (EllesmereUI.IS_FOREVER and ns.CDMRankName) and L("WoW Forever ranks: not importable yet") or nil
+        local blocked = (EllesmereUI.IS_FOREVER and ns.CDMRankName and not rawget(ns, "_cdmRankSlot"))
+            and L("WoW Forever ranks: not importable yet") or nil
         for _, key in ipairs(keys) do
             local r = res[key]
             local ea, eb = r.ea, r.eb
@@ -3135,7 +3178,7 @@ do
             for _, d in ipairs(r.diffs) do
                 local it = { part = d.part, a = d.a, b = d.b, aR = d.aR, aG = d.aG, aB = d.aB,
                     bR = d.bR, bG = d.bG, bB = d.bB, spell = true, frame = slot.frame, kind = "dropdown",
-                    after = function() Spells.Touch(barKey) end }
+                    after = function() Spells.Touch(barKey, ea.rank ~= nil) end }
                 it.reason = blocked or (ea.hosted and L("Hosted buff: import it on its buff bar")) or nil
                 local why = Lf("Set by Apply to Bar in '%1$s'", S.aName or "?")
                 if d.cds then
@@ -3280,9 +3323,11 @@ do
         local res = Spells.Bar(barKey)
         if not res then return end
         local bd = ns.barDataByKey and ns.barDataByKey[barKey]
+        local byIdx = {}
+        for k, r in pairs(res) do if r.ea and r.ea.rank then byIdx[r.ea.idx] = k end end
         for _, slot in pairs(pf._previewSlots) do
             if type(slot) == "table" and slot.IsShown and slot:IsShown() and slot._slotIdx then
-                local key = SlotKey(ns, slot, bd, barKey)
+                local key = byIdx[slot._slotIdx] or SlotKey(ns, slot, bd, barKey)
                 local e = key ~= nil and res[key]
                 if e and e.diffs then
                     local m = Mark(slot)
