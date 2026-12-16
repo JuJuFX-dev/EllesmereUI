@@ -5695,6 +5695,9 @@ Start = function(bName, keep)
     local token = S.token
     S.aName, S.bName = aName, bName
     S.aRoot, S.bRoot = profiles[aName], profiles[bName]
+    -- A's override indexes may still name the previous profile's entries
+    -- (a profile switch does not rebuild them): every read below needs A's.
+    if EllesmereUI.SpecOverrides_StoreChanged then EllesmereUI.SpecOverrides_StoreChanged() end
 
     local folders, seen = {}, {}
     for _, db in ipairs(Registry() or {}) do
