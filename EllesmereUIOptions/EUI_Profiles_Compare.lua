@@ -1843,8 +1843,9 @@ local function EnsureBanner()
             take._brd:SetColor(1, 1, 1, math.max(c and c[12 + o] or 0, 0.4))
         end
     end
-    take._n = EllesmereUI.MakeCountPill(take, 16, 10, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
+    -- the slot badges' circle and type (16/10 left the count off centre),
     -- kept inside the strip's height: above it the pill was cut off
+    take._n = EllesmereUI.MakeCountPill(take, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
     take._n:SetPoint("CENTER", take, "TOPRIGHT", 0, -6)
     take._n:SetFrameLevel(take:GetFrameLevel() + 5)
     take._n:Hide()
