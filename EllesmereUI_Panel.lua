@@ -2148,15 +2148,14 @@ local function BuildSidebar()
             -- The text sits on the art's layer, which every fit seats on whole
             -- screen pixels (the pill frame itself may not be): left-justified
             -- a whole number of those pixels in, so circle and digits share one
-            -- grid. A centred string is rounded by its width instead. The extra
-            -- half pixel is the last digit's trailing spacing in the advance.
+            -- grid. A centred string is rounded by its width instead.
             local L = p._pxL
             L.place = function(k)
                 local px = EllesmereUI.PP and EllesmereUI.PP.perfect
                 k = k or (px and px > 0 and p:GetEffectiveScale() / px)
                 if not (k and k > 0) then return end
                 local wpx = math.floor((L._frame:GetWidth() or 0) + 0.5)
-                local n = math.floor((wpx - (p._cw or 0) * k) / 2 + 1)
+                local n = math.floor((wpx - (p._cw or 0) * k) / 2 + 0.5)
                 fs:ClearAllPoints()
                 fs:SetPoint("TOPLEFT", L._frame, "TOPLEFT", n / k, 0)
                 fs:SetPoint("BOTTOMRIGHT", L._frame, "BOTTOMRIGHT", n / k, 0)
