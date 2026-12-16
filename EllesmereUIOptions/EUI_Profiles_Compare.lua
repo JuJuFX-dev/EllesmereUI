@@ -990,6 +990,47 @@ end
 local ShowCard, HideCard   -- forward (the table card, below)
 local Take = {}            -- take values from B (filled below the walk)
 local StrikeSlot           -- forward (below HideMark)
+local ShortName            -- forward (selector menus)
+
+-- The take button's hover gate (EllesmereUI_Widgets_ApplyToAll.lua's
+-- pattern): a dropdown list opened from the slot keeps its button after the
+-- cursor left for the list, until the list closes; one hidden frame checks
+-- each frame while any is held.
+do
+    local held = {}   -- release fn -> list frame
+    local function Tick(self)
+        local any = false
+        for release, list in pairs(held) do
+            if list:IsShown() then
+                any = true
+            else
+                held[release] = nil
+                release()
+            end
+        end
+        if not any then self:Hide() end
+    end
+    function Take.OpenList()
+        local dd = EllesmereUI._openDropdownMenu
+        if dd and dd:IsShown() then return dd end
+    end
+    function Take.HoldUntilClosed(release, list)
+        held[release] = list
+        if not Take.heldFrame then
+            Take.heldFrame = CreateFrame("Frame")
+            Take.heldFrame:Hide()
+            Take.heldFrame:SetScript("OnUpdate", Tick)
+        end
+        Take.heldFrame:Show()
+    end
+    -- Opaque, so it covers the end of a long label; outline and text in the
+    -- compare colour.
+    Take.BTN_COLOURS = {
+        0.05, 0.06, 0.065, 0.96,  0.07, 0.08, 0.085, 0.98,
+        CMP_R, CMP_G, CMP_B, 0.55,  CMP_R, CMP_G, CMP_B, 0.95,
+        CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
+    }
+end
 local function EnsureMark(region)
     local m = region._euiCmpMark
     if m then
@@ -997,6 +1038,7 @@ local function EnsureMark(region)
             m._stale = nil
             m:SetFrameLevel(region:GetFrameLevel() + 28)
             m._tintHost:SetFrameLevel(region:GetFrameLevel())
+            m._hit:SetFrameLevel(region:GetFrameLevel() + 27)
         end
         return m
     end
@@ -1019,25 +1061,89 @@ local function EnsureMark(region)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
     PP.Point(bar, "BOTTOMLEFT", m, "BOTTOMLEFT", 3, 5)
     PP.Width(bar, 2)
-    -- Badge: a corner mark (EllesmereUI.MakeCornerMark, Panel) in the slot's
-    -- top-right corner; hover shows the card, a click takes B's values.
-    local badge = EllesmereUI.MakeCornerMark(m, m, EllesmereUI.COMPARE_COUNT_D or 20, { CMP_R, CMP_G, CMP_B, 0.9 })
-    badge:SetScript("OnEnter", function()
-        badge:SetFill(CMP_R, CMP_G, CMP_B, 1)
-        if m._diffs then ShowCard(badge, m._title, m._diffs, nil, Take.Footer(region)) end
-    end)
-    badge:SetScript("OnLeave", function()
-        badge:SetFill(CMP_R, CMP_G, CMP_B, 0.9)
+    -- Take button: "Import from '<B>'" left of the slot's control and its
+    -- inline icons, shown only while the slot is hovered (always in gamepad
+    -- mode, never while peeking). Hover shows the card, a click takes B's
+    -- values (Take.Badge); faded when nothing of the slot can be taken.
+    local take = CreateFrame("Button", nil, m)
+    take:SetFrameLevel(m:GetFrameLevel() + 2)
+    PP.Height(take, 24)
+    local _, _, lbl = EllesmereUI.MakeStyledButton(take, "", 12, Take.BTN_COLOURS, function()
+        if not m._diffs then return end
         HideCard()
+        Take.Badge(region)
     end)
-    -- A click takes B's values of the slot (Take.Badge); the card says what.
-    badge:SetScript("OnMouseUp", function(_, button)
-        if button == "LeftButton" and badge:IsMouseOver() and m._diffs then
-            HideCard()
-            Take.Badge(region)
+    local arrow = take:CreateTexture(nil, "OVERLAY")
+    arrow:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-arrow-left.png")
+    arrow:SetVertexColor(CMP_R, CMP_G, CMP_B, 1)
+    PP.Size(arrow, 10, 10)
+    PP.Point(arrow, "LEFT", take, "LEFT", 10, 0)
+    if lbl then
+        lbl:ClearAllPoints()
+        lbl:SetPoint("LEFT", arrow, "RIGHT", 5, 0)
+    end
+    take._lbl = lbl
+    take:Hide()
+    -- Hover gate: a motion-only frame over the slot gives its enter and
+    -- leave edges; clicks and motion pass through it to the controls beneath
+    -- (EllesmereUI_Widgets_ApplyToAll.lua's pattern). Under the marker's
+    -- frame, so the take button above it gets the cursor.
+    local hit = CreateFrame("Frame", nil, region)
+    hit:SetAllPoints()
+    hit:SetFrameLevel(region:GetFrameLevel() + 27)
+    hit:SetMouseClickEnabled(false)
+    if EllesmereUI.PadHint then EllesmereUI.PadHint(hit, "nodeignore") end
+    local function ShowTake(on)
+        local pad = EllesmereUI.PadCP and EllesmereUI.PadCP()
+        if S.peeking or not m._diffs then on = false elseif pad then on = true end
+        if not on then take:Hide(); return end
+        if lbl then lbl:SetText(Lf("Import from '%1$s'", ShortName(S.bName))) end
+        PP.Width(take, (lbl and lbl:GetStringWidth() or 100) + 35)
+        take:ClearAllPoints()
+        local bound = region._lastInline or region._control
+        if bound then
+            PP.Point(take, "RIGHT", bound, "LEFT", -8, 0)
+        else
+            PP.Point(take, "RIGHT", region, "RIGHT", -20, 0)
         end
+        take:SetAlpha(Take.Ready(region) and 1 or 0.45)
+        take:Show()
+    end
+    -- hovered: the cursor is on the slot. foreign: a list already open as the
+    -- cursor came in (another slot's). holding: this slot's list keeps it.
+    local hovered, foreign, holding = false, nil, false
+    local function Release()
+        holding = false
+        if hovered or hit:IsMouseOver() then return end
+        ShowTake(false)
+    end
+    hit:SetScript("OnEnter", function()
+        hovered = true
+        if not holding then foreign = Take.OpenList() end
+        ShowTake(true)
     end)
-    m._tint, m._count = tint, badge
+    hit:SetScript("OnLeave", function()
+        hovered = false
+        -- onto the take button (above this frame): still the slot
+        if take:IsShown() and take:IsMouseOver() then return end
+        local list = Take.OpenList()
+        if list and list ~= foreign then
+            holding = true
+            Take.HoldUntilClosed(Release, list)
+            return
+        end
+        ShowTake(false)
+    end)
+    hit:SetPropagateMouseClicks(true)
+    hit:SetPropagateMouseMotion(true)
+    take:HookScript("OnEnter", function()
+        if m._diffs then ShowCard(take, m._title, m._diffs, nil, Take.Footer(region)) end
+    end)
+    take:HookScript("OnLeave", function()
+        HideCard()
+        if not (holding or hit:IsMouseOver()) then ShowTake(false) end
+    end)
+    m._tint, m._take, m._hit, m._showTake = tint, take, hit, ShowTake
     region._euiCmpMark = m
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(region) then
@@ -1047,6 +1153,7 @@ local function EnsureMark(region)
             if h._struck then h._struck = nil; StrikeSlot(region, false) end
         end)
         Pool.Attach(region, tintHost, nil, function() end)
+        Pool.Attach(region, hit, nil, function() end)
     end
     return m
 end
@@ -1125,7 +1232,9 @@ local function HideMark(region)
         m:Hide()
         m._tint:Hide()
         m._tintHost:Hide()
+        m._hit:Hide()
         m._diffs = nil
+        m._showTake(false)
         if m._struck then m._struck = nil; StrikeSlot(region, false) end
     end
     marked[region] = nil
@@ -1172,12 +1281,14 @@ end
 local function ShowMark(region, title, diffs)
     local m = EnsureMark(region)
     m._diffs, m._title = diffs, title
-    m._count:SetCount(tostring(#diffs))
     m._card = CardText(title, diffs)
     -- the pool hides the tint's frame at the region's reset (an attachment)
     m._tintHost:Show()
     m._tint:Show()
+    m._hit:Show()
     m:Show()
+    -- a slot marked again under the cursor (a refresh) gets no new enter
+    m._showTake(m._hit:IsMouseOver())
     marked[region] = true
     local gone, slotGone = #diffs > 0, false
     for i = 1, #diffs do
@@ -1439,7 +1550,6 @@ HideCard = function()
     if card then card:Hide() end
 end
 
-local ShortName   -- forward (selector menus)
 
 -- The sidebar's card (EllesmereUI.ShowCompareList, called by Panel): the
 -- module, a Tab | Rows head, a hairline and a count circle per tab, selector
@@ -4729,6 +4839,10 @@ do
             if not it.reason then items[#items + 1] = it end
         end
         return items, slots[1]
+    end
+    -- Whether a click on the slot's take button would take anything.
+    function Take.Ready(region)
+        return BadgeItems(region) ~= nil
     end
     local function BadgeImport(region, title)
         local items, slot = BadgeItems(region)
