@@ -3171,8 +3171,13 @@ do
         for _, key in ipairs(keys) do
             local r = res[key]
             local ea, eb = r.ea, r.eb
-            local slot = { title = Lf("Spell: %1$s", r.name), frame = _G.EllesmereUIFrame, items = {},
-                note = L("Applies to every bar with this spell") }
+            -- a preset's settings sit in the module profile (every spec); RPT
+            -- sync copies racials, trinkets and potions into the synced specs
+            local note = ea.casKey ~= nil and L("Applies to every spec of this profile") or L("Applies to every bar with this spell")
+            if ea.casKey == nil and ns.IsRPTSyncId and ns.HasRPTSync and ns.IsRPTSyncId(key) and ns.HasRPTSync() then
+                note = note .. "\n" .. L("Synced specs follow this setting")
+            end
+            local slot = { title = Lf("Spell: %1$s", r.name), frame = _G.EllesmereUIFrame, items = {}, note = note }
             local function TierHas(k)
                 return (type(ea.bar) == "table" and ea.bar[k] ~= nil) or (type(ea.all) == "table" and ea.all[k] ~= nil)
             end
@@ -3184,7 +3189,8 @@ do
                 local it = { part = d.part, a = d.a, b = d.b, aR = d.aR, aG = d.aG, aB = d.aB,
                     bR = d.bR, bG = d.bG, bB = d.bB, spell = true, frame = slot.frame, kind = "dropdown",
                     after = function() Spells.Touch(barKey, ea.rank ~= nil) end }
-                it.reason = blocked or (ea.hosted and L("Hosted buff: import it on its buff bar")) or nil
+                -- a hosted buff writes its buff-family entry (Target: no bar tiers)
+                it.reason = blocked
                 local why = Lf("Set by Apply to Bar in '%1$s'", S.aName or "?")
                 if d.cds then
                     local tb = CdsTable(eb)
@@ -3759,7 +3765,7 @@ do
         pill:SetScript("OnMouseUp", function(_, btn)
             if btn == "LeftButton" and m._cmpSpellKey ~= nil then Take.Badge(m) end
         end)
-        pill:SetScript("OnEnter", function() if m._diffs then ShowCard(pill, m._title, m._diffs) end end)
+        pill:SetScript("OnEnter", function() if m._diffs then ShowCard(pill, m._title, m._diffs, nil, Take.Footer(m)) end end)
         pill:SetScript("OnLeave", function() HideCard() end)
         m._pill = pill
         marks[slot] = m
@@ -4757,7 +4763,15 @@ do
         if not S.active then return nil end
         local why = Blocked()
         if why then return { { why, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] } } end
-        local s = MarkAsks(Take.Snap({ region }))[1]
+        -- a spell's circle in the CDM preview: its slot, as its click reads it
+        local spell = region._cmpSpellKey
+        local s = MarkAsks(spell ~= nil and Spells.Slots(region._cmpSpellBar, spell) or Take.Snap({ region }))[1]
+        if not s and spell ~= nil then
+            local res = Spells.Bar(region._cmpSpellBar)
+            local r = res and res[spell]
+            local who = r and (r.onlyB and S.bName or r.onlyA and S.aName)
+            return who and { { Lf("Only in '%1$s'", who), GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] } } or nil
+        end
         if not s then return nil end
         local out, seen, any = {}, {}, false
         for _, it in ipairs(s.items) do
@@ -6656,5 +6670,5 @@ EllesmereUI._compareDev = {
     IsExcludedPage = IsExcludedPage, EXCLUDED = EXCLUDED, ROOT_MODULES = ROOT_MODULES,
     SpellsCount = function(...) return Spells.Count(...) end, Spells = Spells,
     StartPeek = function() StartPeek() end, StopPeek = function() StopPeek() end,
-    menuButtons = menuButtons, SelectorEntries = SelectorEntries,
+    menuButtons = menuButtons, SelectorEntries = SelectorEntries, Take = Take,
 }
