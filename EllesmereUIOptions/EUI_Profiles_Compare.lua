@@ -2868,31 +2868,104 @@ do
         if hb then return hb, "spellSettingsBuff" end
         return id
     end
-    local function Effective(own, bar)
+    -- Keys the CDM options clear with false where a tier would show through
+    -- (SetOwn, SpellPicker_Options.lua): false renders as nil for them.
+    local CLEAR = {}
+    for k in ("procGlow activeGlow buffGlow frigidGlow activeSwipeMode activeSwipeClassColor alwaysShow"
+        .. " reverseSwipe hideCDSwipe showBuffStacks showSwingTimer stanceBarHide cdStateGlowStyle"
+        .. " frigidGlowStyle glowColor buffGlowColor cdSwipeColor cdReadySoundKey buffActiveSoundKey"
+        .. " buffLostSoundKey frigidSoundKey desatInactive desatNotActive noDesatOnCD noResourceTint"
+        .. " glowWhenVisible maxStacksGlow missingShowBelow hostedMissingVis activeBorderEnabled"):gmatch("%S+") do
+        CLEAR[k] = true
+    end
+    local CDS = { cdStateEffect = true, cdStateGlow = true, cdStateGlowStyle = true,
+        cdStateGlowAlpha = true, cdStateLowerAlpha = true }
+    local CDS_GLOW = { pixelGlowReady = "Glow (CD Ready)", pixelGlowReadyUsable = "Glow CD Ready (Resource Aware)",
+        glowOnCD = "Glow (On CD)" }
+    local function ModProf(isB)
+        if isB then
+            local a = S.bRoot and S.bRoot.addons
+            return type(a) == "table" and a[CDM_FOLDER] or nil
+        end
+        for _, db in ipairs(Registry() or {}) do
+            if db.folder == CDM_FOLDER then return db.profile end
+        end
+    end
+    local function BarData(ns, barKey, isB)
+        if not isB then return ns.barDataByKey and ns.barDataByKey[barKey] end
+        local p = ModProf(true)
+        local bars = type(p) == "table" and type(p.cdmBars) == "table" and p.cdmBars.bars
+        for _, bd in ipairs(type(bars) == "table" and bars or {}) do
+            if type(bd) == "table" and bd.key == barKey then return bd end
+        end
+    end
+    local function OwnOf(ns, store, key)
+        if type(store) ~= "table" then return nil end
+        local t = store[key]
+        if t ~= nil or type(key) ~= "number" or not ns.ResolveVariantValue then return t, key end
+        t = ns.ResolveVariantValue(store, key)
+        if type(t) ~= "table" then return nil end
+        for k, v in pairs(store) do if v == t then return t, k end end
+    end
+    local function Flat(e)
         local t = {}
-        if type(bar) == "table" then for k, v in pairs(bar) do t[k] = v end end
-        if type(own) == "table" then for k, v in pairs(own) do t[k] = v end end
+        for _, src in ipairs({ e.all or false, e.bar or false, e.own or false, e.cas or false }) do
+            if type(src) == "table" then for k, v in pairs(src) do t[k] = v end end
+        end
+        for k, v in pairs(t) do if v == false and CLEAR[k] then t[k] = nil end end
         return t
     end
-    -- One side of a bar: { order = { key, ... }, eff = { [key] = settings } }.
-    local function Side(ns, prof, barKey)
+    -- One side of a bar: { order = { key, ... }, eff = { [key] = entry } }.
+    local function Side(ns, prof, barKey, isB)
         local out = { order = {}, eff = {} }
         local bs = prof and prof.barSpells and prof.barSpells[barKey]
         if type(bs) ~= "table" then return out end
         local fam = ns.SettingsFamilyKey and ns.SettingsFamilyKey(barKey) or "spellSettingsCD"
+        local bd = BarData(ns, barKey, isB)
+        local mp = ModProf(isB)
+        local cas = type(mp) == "table" and type(mp.customActiveStates) == "table" and mp.customActiveStates or nil
         for _, id in ipairs(bs.assignedSpells or {}) do
-            local empty = id == 0 or (ns.IsEmptySlotMarker and ns.IsEmptySlotMarker(id))
-            if not empty then
+            if id ~= 0 then
                 local key, famOver = EntryKey(ns, id)
                 if out.eff[key] == nil then
                     out.order[#out.order + 1] = key
-                    local store = prof[famOver or fam]
-                    out.eff[key] = Effective(type(store) == "table" and store[key] or nil,
-                        not famOver and bs.barSettings or nil)
+                    local own, ownKey = OwnOf(ns, prof[famOver or fam], key)
+                    local e = { own = own, ownKey = ownKey, fam = famOver or fam, hosted = famOver ~= nil,
+                        bar = not famOver and bs.barSettings or nil,
+                        all = not famOver and type(bd) == "table" and bd.barSpellSettings or nil,
+                        empty = ns.IsEmptySlotMarker and ns.IsEmptySlotMarker(key) or nil }
+                    if type(key) == "number" and (key < 0 or (ns._myRacialsSet and ns._myRacialsSet[key])
+                        or (type(bs.customSpellIDs) == "table" and bs.customSpellIDs[key])) then
+                        e.casKey = ns.ResolveCustomActiveKey and ns.ResolveCustomActiveKey(key) or key
+                        e.cas = cas and cas[e.casKey] or nil
+                    end
+                    e.flat = Flat(e)
+                    out.eff[key] = e
                 end
             end
         end
         return out
+    end
+    -- The Cooldown State Effect as it renders (preset icons: their own store only).
+    local function CdsTable(e)
+        if e.casKey then return type(e.cas) == "table" and e.cas or {} end
+        local function C(t)
+            local c = {}
+            if type(t) == "table" then for k in pairs(CDS) do c[k] = rawget(t, k) end end
+            return c
+        end
+        local o, b = C(e.own), C(e.bar)
+        setmetatable(b, { __index = C(e.all) })
+        return setmetatable(o, { __index = b })
+    end
+    local function Cds(ns, t)
+        if not (ns.CdStateHideOf and ns.CdStateGlowOf) then return nil end
+        local h, g = ns.CdStateHideOf(t), ns.CdStateGlowOf(t)
+        local gm = g and ns.CD_STATE_GLOWS and ns.CD_STATE_GLOWS[g] or g
+        return { h = h or nil, g = gm or nil,
+            st = g and ns.CdReadyGlowStyle and ns.CdReadyGlowStyle(g, t) or nil,
+            al = g and t.cdStateGlowAlpha or nil,
+            la = h == "lowerAlphaOnCD" and (t.cdStateLowerAlpha or 0.5) or nil }
     end
     local function Text(k, v)
         if v == nil then return L("Default") end
@@ -2908,7 +2981,7 @@ do
         local keys, seen, out = {}, {}, {}
         for _, t in ipairs({ a, b }) do
             for k in pairs(t) do
-                if type(k) == "string" and k:sub(1, 1) ~= "_" and not seen[k] then
+                if type(k) == "string" and k:sub(1, 1) ~= "_" and not seen[k] and not CDS[k] then
                     seen[k] = true; keys[#keys + 1] = k
                 end
             end
@@ -2934,17 +3007,28 @@ do
                             return string.format("#%02X%02X%02X", (t[stem .. "R"] or 0) * 255 + 0.5,
                                 (t[stem .. "G"] or 0) * 255 + 0.5, (t[stem .. "B"] or 0) * 255 + 0.5)
                         end
-                        out[#out + 1] = { part = L(Human(stem)), a = Hex(a), b = Hex(b),
+                        out[#out + 1] = { part = L(Human(stem)), a = Hex(a), b = Hex(b), stem = stem,
                             aR = a[stem .. "R"], aG = a[stem .. "G"], aB = a[stem .. "B"],
                             bR = b[stem .. "R"], bG = b[stem .. "G"], bB = b[stem .. "B"] }
                     end
                 end
             elseif not SameDeep(a[k], b[k]) then
-                out[#out + 1] = { part = L(Human(k)), a = Text(k, a[k]), b = Text(k, b[k]),
+                out[#out + 1] = { part = L(Human(k)), a = Text(k, a[k]), b = Text(k, b[k]), k = k,
                     bGone = a[k] ~= nil and b[k] == nil or nil }
             end
         end
         return out
+    end
+
+    local function CdsText(t)
+        if not (t and (t.h or t.g)) then return L("None") end
+        local s = t.h and Text("cdStateEffect", t.h) or nil
+        if t.g then
+            local g = L(CDS_GLOW[t.g] or tostring(t.g))
+            if t.st and GLOW[t.st] then g = g .. " (" .. L(GLOW[t.st]) .. ")" end
+            s = s and (s .. " + " .. g) or g
+        end
+        return s
     end
 
     local function SpellName(key)
@@ -2954,34 +3038,175 @@ do
     end
     Spells.Name = SpellName
 
-    -- A bar's spells: { [key] = { name, diffs } } for every spell whose
+    -- A bar's spells: { [key] = { name, diffs, ea, eb } } for every spell whose
     -- settings differ, or that only one profile tracks (onlyA / onlyB).
     function Spells.Bar(barKey)
         local ns = CDM()
         if not (ns and S.spellB and barKey and ns.GetActiveSpecProfiles) then return nil end
         local okA, spA = pcall(ns.GetActiveSpecProfiles)
         if not okA then return nil end
-        local A = Side(ns, Spec(spA), barKey)
-        local B = Side(ns, Spec(S.spellB), barKey)
+        local A = Side(ns, Spec(spA), barKey, false)
+        local B = Side(ns, Spec(S.spellB), barKey, true)
         local res, n = {}, 0
-        for _, key in ipairs(A.order) do
-            local be = B.eff[key]
-            if be == nil then
-                res[key] = { name = SpellName(key), onlyA = true, diffs = { { part = L("Spell"),
-                    a = L("Tracked"), b = "-", bGone = true } } }
-                n = n + 1
+        for i, key in ipairs(A.order) do
+            local ea, eb = A.eff[key], B.eff[key]
+            if eb == nil then
+                if not ea.empty then
+                    res[key] = { name = SpellName(key), onlyA = true, ord = i, diffs = { { part = L("Spell"),
+                        a = L("Tracked"), b = "-", bGone = true } } }
+                    n = n + 1
+                end
             else
-                local d = Diffs(A.eff[key], be)
-                if #d > 0 then res[key] = { name = SpellName(key), diffs = d }; n = n + 1 end
+                local d = Diffs(ea.flat, eb.flat)
+                local ca, cb = Cds(ns, CdsTable(ea)), Cds(ns, CdsTable(eb))
+                if not SameDeep(ca, cb) then
+                    d[#d + 1] = { part = L("Cooldown State Effect"), a = CdsText(ca), b = CdsText(cb), cds = true }
+                end
+                if #d > 0 then res[key] = { name = SpellName(key), diffs = d, ea = ea, eb = eb, ord = i }; n = n + 1 end
             end
         end
-        for _, key in ipairs(B.order) do
-            if A.eff[key] == nil then
-                res[key] = { name = SpellName(key), onlyB = true }
+        for i, key in ipairs(B.order) do
+            if A.eff[key] == nil and not B.eff[key].empty then
+                res[key] = { name = SpellName(key), onlyB = true, ord = #A.order + i }
                 n = n + 1
             end
         end
         return res, n
+    end
+
+    local function LiveA(barKey, key)
+        local ns = CDM()
+        local okA, spA = pcall(ns and ns.GetActiveSpecProfiles)
+        local prof = okA and Spec(spA)
+        if not prof then return nil end
+        return Side(ns, prof, barKey, false).eff[key], prof, ns
+    end
+    -- What an import writes: A's preset entry, or A's own entry chained over the tiers.
+    local function Target(barKey, key, toCas)
+        local e, prof, ns = LiveA(barKey, key)
+        if not e then return nil end
+        if toCas then return ns.GetCustomActiveState and ns.GetCustomActiveState(e.casKey, true), e, ns end
+        if not e.own then
+            local store = ns.GetSpellSettingsStoreForProf(prof, e.fam, true)
+            e.own = {}
+            store[key] = e.own
+            if type(key) == "string" and key:byte(1) == 99 and ns.MarkBuffFamHasCdKey then ns.MarkBuffFamHasCdKey() end
+        end
+        if ns.ChainSettings and not e.hosted and ns.GetBarTierSettings then
+            local okP, sp = pcall(ns.GetActiveSpecProfiles)
+            local p2 = okP and Spec(sp)
+            local bs = p2 and p2.barSpells and p2.barSpells[barKey]
+            ns.ChainSettings(e.own, ns.GetBarTierSettings(bs, barKey))
+        end
+        return e.own, e, ns
+    end
+    function Spells.Touch(barKey)
+        local ns = CDM()
+        if not ns then return end
+        ns._cdmResGen = (ns._cdmResGen or 0) + 1
+        if ns.RefreshCDMIconSettings then pcall(ns.RefreshCDMIconSettings, barKey) end
+        if ns.QueueReanchor then pcall(ns.QueueReanchor) end
+    end
+
+    -- Import slots as Take.Snap's, one per spell (only: the preview circle's). Never the
+    -- single-write path (Apply): undo is the step's root over A's spell store.
+    function Spells.Slots(barKey, only)
+        local res, ns, slots = Spells.Bar(barKey), CDM(), {}
+        if not res then return slots end
+        local keys = {}
+        for key, r in pairs(res) do
+            if r.ea and (only == nil or key == only) then keys[#keys + 1] = key end
+        end
+        table.sort(keys, function(x, y) return res[x].ord < res[y].ord end)
+        local DC = EllesmereUI.Lite.DeepCopy
+        local blocked = (EllesmereUI.IS_FOREVER and ns.CDMRankName) and L("WoW Forever ranks: not importable yet") or nil
+        for _, key in ipairs(keys) do
+            local r = res[key]
+            local ea, eb = r.ea, r.eb
+            local slot = { title = Lf("Spell: %1$s", r.name), frame = _G.EllesmereUIFrame, items = {},
+                note = L("Applies to every bar with this spell") }
+            local function TierHas(k)
+                return (type(ea.bar) == "table" and ea.bar[k] ~= nil) or (type(ea.all) == "table" and ea.all[k] ~= nil)
+            end
+            local function InCas(k)
+                return ea.casKey ~= nil and ((type(ea.cas) == "table" and ea.cas[k] ~= nil)
+                    or (type(eb.cas) == "table" and eb.cas[k] ~= nil))
+            end
+            for _, d in ipairs(r.diffs) do
+                local it = { part = d.part, a = d.a, b = d.b, aR = d.aR, aG = d.aG, aB = d.aB,
+                    bR = d.bR, bG = d.bG, bB = d.bB, spell = true, frame = slot.frame, kind = "dropdown",
+                    after = function() Spells.Touch(barKey) end }
+                it.reason = blocked or (ea.hosted and L("Hosted buff: import it on its buff bar")) or nil
+                local why = Lf("Set by Apply to Bar in '%1$s'", S.aName or "?")
+                if d.cds then
+                    local tb = CdsTable(eb)
+                    it.val = { n = 2, Cds(ns, tb), tb.cdStateLowerAlpha }
+                    it.get = function()
+                        local e = LiveA(barKey, key)
+                        if not e then return nil end
+                        local t = CdsTable(e)
+                        return Cds(ns, t), t.cdStateLowerAlpha
+                    end
+                    it.set = function(tp, lar)
+                        local t = Target(barKey, key, ea.casKey ~= nil)
+                        if not (t and tp) then return end
+                        ns.CdStateWriteHide(t, tp.h)
+                        ns.CdStateWriteGlow(t, tp.g)
+                        t.cdStateGlowStyle = tp.g and tp.st or nil
+                        t.cdStateGlowAlpha = tp.g and tp.al or nil
+                        t.cdStateLowerAlpha = lar
+                        Spells.Touch(barKey)
+                    end
+                elseif d.stem then
+                    local st, toCas = d.stem, InCas(d.stem .. "R")
+                    local fb = eb.flat
+                    it.val = { n = 4, fb[st .. "R"], fb[st .. "G"], fb[st .. "B"], fb[st .. "A"] }
+                    if fb[st .. "R"] == nil and not toCas and TierHas(st .. "R") then it.reason = it.reason or why end
+                    it.get = function()
+                        local e = LiveA(barKey, key)
+                        local f = e and e.flat or {}
+                        return f[st .. "R"], f[st .. "G"], f[st .. "B"], f[st .. "A"]
+                    end
+                    it.set = function(cr, cg, cb, ca)
+                        local t = Target(barKey, key, toCas)
+                        if not t then return end
+                        t[st .. "R"], t[st .. "G"], t[st .. "B"], t[st .. "A"] = cr, cg, cb, ca
+                        Spells.Touch(barKey)
+                    end
+                else
+                    local k = d.k
+                    local toCas = InCas(k)
+                    it.val = { n = 1, DC(eb.flat[k]) }
+                    if eb.flat[k] == nil and not toCas and TierHas(k) and not CLEAR[k] then
+                        it.reason = it.reason or why
+                    end
+                    it.get = function()
+                        local e = LiveA(barKey, key)
+                        return e and e.flat[k]
+                    end
+                    it.set = function(v)
+                        local t = Target(barKey, key, toCas)
+                        if not t then return end
+                        t[k] = DC(v)
+                        if v == nil and not toCas and (rawget(t, k) == nil) and t[k] ~= nil then t[k] = false end
+                        Spells.Touch(barKey)
+                    end
+                end
+                slot.items[#slot.items + 1] = it
+            end
+            slots[#slots + 1] = slot
+        end
+        return slots
+    end
+    function Spells.PageSlots()
+        if EllesmereUI:GetActiveModule() ~= CDM_FOLDER or EllesmereUI:GetActivePage() ~= CDM_PAGE
+            or S.onlyInA or S.peekBuild then
+            return {}
+        end
+        local PV = EllesmereUI.PageVariants
+        local v = PV and PV(CDM_FOLDER, CDM_PAGE)
+        local key = v and v.currentKey
+        return key ~= nil and Spells.Slots(key) or {}
     end
 
     -- Labels for the tab tooltip: one per spell.
@@ -3027,8 +3252,11 @@ do
         local pill = EllesmereUI.MakeCountPill(m, D, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
         pill:SetPoint("CENTER", m, "TOPRIGHT", -2, -2)
         pill:SetFrameLevel(m:GetFrameLevel() + 2)
-        pill:SetMouseClickEnabled(false)
+        pill:SetMouseClickEnabled(true)
         pill:SetMouseMotionEnabled(true)
+        pill:SetScript("OnMouseUp", function(_, btn)
+            if btn == "LeftButton" and m._cmpSpellKey ~= nil then Take.Badge(m) end
+        end)
         pill:SetScript("OnEnter", function() if m._diffs then ShowCard(pill, m._title, m._diffs) end end)
         pill:SetScript("OnLeave", function() HideCard() end)
         m._pill = pill
@@ -3059,6 +3287,7 @@ do
                 if e and e.diffs then
                     local m = Mark(slot)
                     m._diffs, m._title = e.diffs, e.name
+                    m._cmpSpellBar, m._cmpSpellKey = barKey, key
                     m._pill:SetCount(tostring(#e.diffs))
                     m:SetFrameLevel(slot:GetFrameLevel() + 12)
                     m._pill:SetFrameLevel(m:GetFrameLevel() + 2)
@@ -3615,6 +3844,11 @@ do
         if root and root:IsShown() then CollectSlots(root, out, false) end
         return out
     end
+    function Take.PageSnap()
+        local slots = Take.Snap(PageSlots())
+        for _, s in ipairs(Spells.PageSlots()) do slots[#slots + 1] = s end
+        return slots
+    end
 
     -- A row that asks before it writes (cmpAsks: a confirmation popup) or
     -- that undo never records (noUndo) cannot share an undo step: with
@@ -3698,6 +3932,7 @@ do
         local cur = Pack(pcall(it.get))
         if not cur then return false end
         if it.ovr then return SameDeep(cur[1], it.val[1]) and SameDeep(cur[2], it.val[2]) end
+        if it.spell then return SamePacked(cur, it.val) end
         if it.acc then return not AccDiffers(it.acc, cur, it.val) end
         return SamePacked(cur, it.val) and cur[1] ~= nil
     end
@@ -3821,7 +4056,7 @@ do
         if #live == 0 then return 0 end
         EllesmereUI._settingsChanged = true
         local Notify = EllesmereUI._NotifySettingWrite
-        local one = #live == 1 and not elements and #ovr == 0 and type(live[1].val[1]) ~= "table"
+        local one = #live == 1 and not elements and #ovr == 0 and type(live[1].val[1]) ~= "table" and not live[1].spell
         if one then
             local it = live[1]
             EllesmereUI._UndoWrite(it.frame, it.get, it.set, it.kind, it.fmt, function()
@@ -3926,7 +4161,7 @@ do
         C_Timer.After(0, function()
             if not S.active or quiet then return end
             local more = 0
-            for k in pairs(TakeableKeys(Take.Snap(PageSlots()))) do
+            for k in pairs(TakeableKeys(Take.PageSnap())) do
                 if not before[k] then more = more + 1 end
             end
             Notice(taken, more)
@@ -3937,7 +4172,8 @@ do
     -- confirmation (a row that asks itself skips it); confirm reads again.
     local function BadgeItems(region)
         if Blocked() then return nil end
-        local slots = MarkAsks(Take.Snap({ region }))
+        local slots = MarkAsks(region._cmpSpellKey ~= nil and Spells.Slots(region._cmpSpellBar, region._cmpSpellKey)
+            or Take.Snap({ region }))
         if not slots[1] or Takeable(slots) == 0 then return nil end
         local items = {}
         for _, it in ipairs(slots[1].items) do
@@ -3949,7 +4185,7 @@ do
         local items, slot = BadgeItems(region)
         -- the region is a pool frame: it must still show the clicked row
         if not items or (title and slot.title ~= title) then return end
-        local before = TakeableKeys(Take.Snap(PageSlots()))
+        local before = TakeableKeys(Take.PageSnap())
         local n, rebuild, wrote = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
         if wrote then After(before, n, rebuild, n == 0 and #items == 1 and items[1].asks) end
     end
@@ -4438,7 +4674,7 @@ do
 
     function Take.OpenDialog()
         if Blocked() or IsExcludedPage() then return end
-        local slots = MarkAsks(Take.Snap(PageSlots()))
+        local slots = MarkAsks(Take.PageSnap())
         dlg = dlg or BuildDialog()
         dlg._ticked, dlg._nImport, dlg._ovKeys = {}, 0, {}
         -- Keys first, in slot order (Confirm finds them again in that order);
@@ -4448,7 +4684,7 @@ do
         for _, s in ipairs(slots) do
             local sec = SectionOf(s.frame) or s.title
             for _, it in ipairs(s.items) do
-                local e = { sec = sec, it = it, key = Key(s, it, seen) }
+                local e = { sec = sec, it = it, key = Key(s, it, seen), note = s.note }
                 -- a removal: B holds nothing for it (it.rm); importable ones carry no raw
                 local kind = it.ovr and ((it.rm or (not it.reason and it.raw == nil)) and "rm" or "ov") or "base"
                 local list = lists[kind]
@@ -4469,7 +4705,7 @@ do
                 if e.sec ~= last then
                     last = e.sec
                     n = n + 1
-                    Dress(Line(n), y, HEAD_H, e.sec, nil, nil, kind and "sub")
+                    Dress(Line(n), y, HEAD_H, e.sec, nil, nil, kind and "sub", e.note)
                     y = y + HEAD_H
                 end
                 n = n + 1
@@ -4542,7 +4778,7 @@ do
             return
         end
         if Blocked() then dlg._close(); return end
-        local slots = MarkAsks(Take.Snap(PageSlots()))
+        local slots = MarkAsks(Take.PageSnap())
         local before = TakeableKeys(slots)
         local items, seen = {}, {}
         for _, s in ipairs(slots) do
