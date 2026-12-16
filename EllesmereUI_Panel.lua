@@ -2150,6 +2150,12 @@ local function BuildSidebar()
                     p._w2 = (fs:GetUnboundedStringWidth() or 0) + 0.5
                 end
                 fs:SetText(text)
+                -- the centred advance ends in the last digit's spacing, so the
+                -- digits sat a pixel left of the circle's centre
+                local nudge = PanelPP.mult or 1
+                fs:ClearAllPoints()
+                fs:SetPoint("TOPLEFT", p._top, "TOPLEFT", nudge, 0)
+                fs:SetPoint("BOTTOMRIGHT", p._top, "BOTTOMRIGHT", nudge, 0)
                 local w = fs:GetUnboundedStringWidth() or 0
                 p:SetPillWidth(w <= p._w2 and h or (w + h * 0.7))
             end

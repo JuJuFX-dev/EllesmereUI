@@ -1843,9 +1843,8 @@ local function EnsureBanner()
             take._brd:SetColor(1, 1, 1, math.max(c and c[12 + o] or 0, 0.4))
         end
     end
-    -- the slot badges' circle and type (16/10 left the count off centre),
     -- kept inside the strip's height: above it the pill was cut off
-    take._n = EllesmereUI.MakeCountPill(take, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
+    take._n = EllesmereUI.MakeCountPill(take, 16, 10, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
     take._n:SetPoint("CENTER", take, "TOPRIGHT", 0, -6)
     take._n:SetFrameLevel(take:GetFrameLevel() + 5)
     take._n:Hide()
@@ -3026,7 +3025,8 @@ do
         m._edge = EllesmereUI.PanelPP.CreateBorder(m, CMP_R, CMP_G, CMP_B, 1, 2, "OVERLAY", 7)
         local D = EllesmereUI.COMPARE_COUNT_D or 20
         local pill = EllesmereUI.MakeCountPill(m, D, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
-        pill:SetPoint("CENTER", m, "TOPRIGHT", -2, -2)
+        -- top flush with the slot: above it the preview header clips
+        pill:SetPoint("TOP", m, "TOPRIGHT", -2, 0)
         pill:SetFrameLevel(m:GetFrameLevel() + 2)
         pill:SetMouseClickEnabled(false)
         pill:SetMouseMotionEnabled(true)
