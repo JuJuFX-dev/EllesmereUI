@@ -3598,25 +3598,14 @@ do
         end
         return v
     end
-    -- Links left on an index no bar holds now (a deleted bar's): cleared
-    -- before a new bar takes it, in both roles, with their size extras.
+    -- Links of an index no bar holds now (a deleted bar's): its own anchor and
+    -- size matches go before a new bar takes it. Links onto it stay: they
+    -- follow whatever bar holds that index in each spec (EUI_CDM_BuffBarStore.lua).
     function Spells.TbbClearLinks(key)
         local db = EllesmereUIDB
         if type(db) ~= "table" then return end
-        local an = db.unlockAnchors
-        if type(an) == "table" then
-            an[key] = nil
-            for c, info in pairs(an) do if type(info) == "table" and info.target == key then an[c] = nil end end
-        end
-        for _, s in ipairs({ "unlockWidthMatch", "unlockHeightMatch" }) do
-            local m, ex = db[s], db[s .. "Extra"]
-            if type(m) == "table" then
-                m[key] = nil
-                for c, t in pairs(m) do
-                    if t == key then m[c] = nil; if type(ex) == "table" then ex[c] = nil end end
-                end
-            end
-            if type(ex) == "table" then ex[key] = nil end
+        for _, s in ipairs({ "unlockAnchors", "unlockWidthMatch", "unlockHeightMatch", "unlockWidthMatchExtra", "unlockHeightMatchExtra" }) do
+            if type(db[s]) == "table" then db[s][key] = nil end
         end
     end
     -- Adds B's bar bi to A unless A has its key by now (placement read again).
