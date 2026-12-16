@@ -4715,22 +4715,28 @@ do
         local strip = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
         local function C255(c) return math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5) end
         local function Hex(c) return string.format("|cff%02x%02x%02x", C255(c)) end
-        local function Line(name, a, b, ac, bc)
-            return strip(name) .. ":  " .. strip(a) .. "  |T" .. EllesmereUI.MEDIA_PATH
+        -- a colour value gets its swatch before the hex, as in the page dialog
+        local function Sw(r, g, b)
+            if not r then return "" end
+            return "|TInterface\\Buttons\\WHITE8X8:10:10:0:0:8:8:0:8:0:8:"
+                .. string.format("%d:%d:%d", C255({ r, g, b })) .. "|t "
+        end
+        local function Line(name, a, b, ac, bc, it)
+            return strip(name) .. ":  " .. Sw(it.aR, it.aG, it.aB) .. strip(a) .. "  |T" .. EllesmereUI.MEDIA_PATH
                 .. "icons\\eui-arrow-long-right.png:11:11:0:-4:20:20:0:20:0:20:"
-                .. string.format("%d:%d:%d", C255(ac)) .. "|t  " .. Hex(bc) .. strip(b) .. "|r"
+                .. string.format("%d:%d:%d", C255(ac)) .. "|t  " .. Sw(it.bR, it.bG, it.bB) .. Hex(bc) .. strip(b) .. "|r"
         end
         local G, gold, red, cmp = S.ovName or "?", Take.GOLD, Take.RED, { CMP_R, CMP_G, CMP_B }
         local base, ov, rm, noUndo = {}, {}, {}, false
         for _, it in ipairs(items) do
             if it.noUndo then noUndo = true end
             if not it.ovr then
-                base[#base + 1] = Line(it.part, it.a, it.b, { 0.55, 0.55, 0.55 }, cmp)
+                base[#base + 1] = Line(it.part, it.a, it.b, { 0.55, 0.55, 0.55 }, cmp, it)
             elseif it.raw == nil then
-                rm[#rm + 1] = Line(it.basePart, it.a, L("Base value"), red, { 1, 1, 1 }) .. "\n"
+                rm[#rm + 1] = Line(it.basePart, it.a, L("Base value"), red, { 1, 1, 1 }, { aR = it.aR, aG = it.aG, aB = it.aB }) .. "\n"
                     .. Lf("Remove the override '%1$s' from '%2$s'?", G, strip(it.basePart))
             else
-                ov[#ov + 1] = Line(it.basePart, it.a, it.b, gold, cmp)
+                ov[#ov + 1] = Line(it.basePart, it.a, it.b, gold, cmp, it)
             end
         end
         local parts = {}
