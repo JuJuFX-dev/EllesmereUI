@@ -1246,6 +1246,9 @@ do
                 end
             end
         end
+        -- a removed last override leaves only the default: drop it as a revert
+        -- does, or the slot stays gold until the next bank
+        if raw == nil then PruneRedundantValues() end
         RebuildFKeyIndex()
         RequestGoldWalk()
         return true
