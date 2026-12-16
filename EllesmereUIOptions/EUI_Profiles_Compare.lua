@@ -2518,7 +2518,7 @@ local function MenuExtras(folder, page)
     local r = S.rows[folder] and S.rows[folder][page]
     if not (r and r.onlyB and #r.onlyB > 0) then return nil end
     local out, note = {}, Lf("only in %1$s", ShortName(S.bName))
-    for i, e in ipairs(r.onlyB) do out[i] = { text = e.text, note = note } end
+    for i, e in ipairs(r.onlyB) do out[i] = { text = e.text, note = note, key = e.key } end
     return out
 end
 
@@ -3715,7 +3715,7 @@ do
                     tips[#tips + 1] = Lf("'%1$s' comes ungrouped: '%2$s' holds the bars of its group in another arrangement", label, S.aName or "?")
                 end
                 slot.items[#slot.items + 1] = { part = label, a = "-", b = Lf("only in %1$s", ShortName(S.bName)),
-                    spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
+                    tbbKey = k, spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
                     get = function() return Has(k) end,
                     -- runs only with true (undo's record passes false)
                     set = function(v) if v == true then Spells.TbbAdd(bi, k) end end,
@@ -5227,7 +5227,8 @@ do
         return f
     end
 
-    function Take.OpenDialog()
+    -- only: { [bar key] = true } (Tracking Bars, CompareImportEntry): only those bars ticked
+    function Take.OpenDialog(only)
         if Blocked(true) or IsExcludedPage() then return end
         local slots = MarkAsks(Take.PageSnap())
         dlg = dlg or BuildDialog()
@@ -5247,7 +5248,7 @@ do
                 if kind == "ov" then dlg._ovKeys[e.key] = true end
                 if not it.reason then
                     -- removing one of A's overrides is never ticked for the user
-                    if kind ~= "rm" then dlg._ticked[e.key] = true end
+                    if kind ~= "rm" and not (only and not only[it.tbbKey]) then dlg._ticked[e.key] = true end
                     dlg._nImport = dlg._nImport + 1
                     if not it.noUndo then undoable = true end
                 end
@@ -5324,6 +5325,28 @@ do
         end
         UpdateCount()
         dlg._dimmer:Show()
+    end
+
+    -- Tracking Bars: an entry only in B, picked in the bar menu (a bar's key,
+    -- or a group's "g:<bar keys>"). test: whether the page dialog imports it;
+    -- else opens that dialog with only its bars ticked.
+    function EllesmereUI.CompareImportEntry(key, test)
+        if type(key) ~= "string" or Blocked(true) or IsExcludedPage() then return false end
+        local want = {}
+        if key:sub(1, 2) == "g:" then
+            for k in key:sub(3):gmatch("[^,]+") do want[k] = true end
+        else
+            want[key] = true
+        end
+        local hit = false
+        for _, s in ipairs(Spells.TbbSlots()) do
+            for _, it in ipairs(s.items) do
+                if want[it.tbbKey] and not it.reason then hit = true end
+            end
+        end
+        if test or not hit then return hit end
+        Take.OpenDialog(want)
+        return true
     end
 
     function Take.Confirm()
