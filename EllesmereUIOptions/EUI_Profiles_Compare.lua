@@ -1088,7 +1088,7 @@ local function EnsureMark(region)
     hit:SetMouseClickEnabled(false)
     local function OpenCard(on)
         if not (on and m._diffs) then
-            if Take.cardDock == region then HideCard() end
+            if Take.cardOwner == region then HideCard() end
             return
         end
         ShowCard(region, m._title, m._diffs, nil, Take.Footer(region, true), Take.CardActs(region, m._diffs, hit))
@@ -1356,6 +1356,7 @@ function Take.CardButton(text)
     return b
 end
 ShowCard = function(owner, title, diffs, header, footer, acts)
+    if Take.cardOnHide then local f = Take.cardOnHide; Take.cardOnHide = nil; f() end
     if not card then
         card = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
         card:SetFrameStrata("TOOLTIP")
@@ -1571,6 +1572,7 @@ ShowCard = function(owner, title, diffs, header, footer, acts)
     card:SetClampedToScreen(true)
     card:EnableMouse(acts and true or false)
     Take.cardDock, Take.cardHit = acts and acts.dock or nil, acts and acts.hit or nil
+    Take.cardOwner = owner
     card:Show()
     if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(card) end
     card._rows = rows   -- the cells' texts, for the harness
@@ -1578,7 +1580,8 @@ end
 
 HideCard = function()
     if card then card:Hide() end
-    Take.cardDock, Take.cardHit = nil, nil
+    Take.cardDock, Take.cardHit, Take.cardOwner = nil, nil, nil
+    if Take.cardOnHide then local f = Take.cardOnHide; Take.cardOnHide = nil; f() end
 end
 
 -- Whether the cursor is on the docked card (or one of its buttons).
@@ -3909,23 +3912,43 @@ do
         m:SetAllPoints()
         m:SetFrameLevel(slot:GetFrameLevel() + 12)
         m:EnableMouse(false)
-        -- an underline inside the icon's bottom edge (a full border on every
-        -- differing icon crowded the bar)
+        -- at rest a 2px underline inside the icon's bottom edge; hovered, a
+        -- 1px frame around the icon and the card docked under it (the
+        -- slot's own hover and clicks pass through the gate, as on a row)
         m._edge = m:CreateTexture(nil, "OVERLAY", nil, 7)
         m._edge:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
         PP.Point(m._edge, "BOTTOMLEFT", m, "BOTTOMLEFT", 0, 0)
         PP.Point(m._edge, "BOTTOMRIGHT", m, "BOTTOMRIGHT", 0, 0)
-        PP.Height(m._edge, 3)
-        local pill = EllesmereUI.MakeCornerMark(m, m, EllesmereUI.COMPARE_COUNT_D or 20, { CMP_R, CMP_G, CMP_B, 0.9 })
-        pill:SetFrameLevel(m:GetFrameLevel() + 2)
-        pill:SetMouseClickEnabled(true)
-        pill:SetMouseMotionEnabled(true)
-        pill:SetScript("OnMouseUp", function(_, btn)
-            if btn == "LeftButton" and m._cmpSpellKey ~= nil then Take.Badge(m) end
+        PP.Height(m._edge, 2)
+        local frame = {}
+        for i, pt in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
+                              { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+            local t = m:CreateTexture(nil, "OVERLAY", nil, 7)
+            t:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
+            PP.Point(t, pt[1], m, pt[1], 0, 0)
+            PP.Point(t, pt[2], m, pt[2], 0, 0)
+            if i <= 2 then PP.Height(t, 1) else PP.Width(t, 1) end
+            t:Hide()
+            frame[i] = t
+        end
+        local function Framed(on) for i = 1, 4 do frame[i]:SetShown(on) end end
+        local hit = CreateFrame("Frame", nil, m)
+        hit:SetAllPoints()
+        hit:SetFrameLevel(m:GetFrameLevel() + 1)
+        hit:SetMouseClickEnabled(false)
+        hit:SetScript("OnEnter", function()
+            if not m._diffs then return end
+            ShowCard(m, m._title, m._diffs, nil, Take.Footer(m, true), Take.CardActs(m, m._diffs, hit))
+            Framed(true)
+            Take.cardOnHide = function() Framed(false) end
         end)
-        pill:SetScript("OnEnter", function() if m._diffs then ShowCard(pill, m._title, m._diffs, nil, Take.Footer(m)) end end)
-        pill:SetScript("OnLeave", function() HideCard() end)
-        m._pill = pill
+        hit:SetScript("OnLeave", function()
+            if Take.cardDock == m and Take.CardOver() then return end
+            if Take.cardOwner == m then HideCard() end
+        end)
+        hit:SetPropagateMouseClicks(true)
+        hit:SetPropagateMouseMotion(true)
+        m._hit = hit
         marks[slot] = m
         -- A pooled slot (a rebuild of the header, e.g. after Hold to Peek)
         -- would bury the mark as foreign: it rides on the slot instead.
@@ -3936,7 +3959,10 @@ do
         return m
     end
     function Spells.ClearMarks()
-        for _, m in pairs(marks) do m:Hide(); m._diffs = nil end
+        for _, m in pairs(marks) do
+            if Take.cardOwner == m then HideCard() end
+            m:Hide(); m._diffs = nil
+        end
     end
     function Spells.MarkPreview(barKey)
         Spells.ClearMarks()
@@ -3956,9 +3982,8 @@ do
                     local m = Mark(slot)
                     m._diffs, m._title = e.diffs, e.name
                     m._cmpSpellBar, m._cmpSpellKey = barKey, key
-                    m._pill:SetCount(tostring(#e.diffs))
                     m:SetFrameLevel(slot:GetFrameLevel() + 12)
-                    m._pill:SetFrameLevel(m:GetFrameLevel() + 2)
+                    m._hit:SetFrameLevel(m:GetFrameLevel() + 1)
                     m:Show()
                 end
             end
@@ -5008,7 +5033,8 @@ do
     -- be imported on its own, "Import all" when more than one goes together.
     function Take.CardActs(region, diffs, hit)
         if Blocked() then return nil end
-        local slot = Take.Snap({ region })[1]
+        local spell = region._cmpSpellKey
+        local slot = (spell ~= nil and Spells.Slots(region._cmpSpellBar, spell) or Take.Snap({ region }))[1]
         if not slot then return nil end
         local acts, n = { take = {}, dock = region, hit = hit }, 0
         for i, d in ipairs(diffs) do
