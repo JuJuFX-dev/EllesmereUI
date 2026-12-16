@@ -2134,63 +2134,28 @@ local function BuildSidebar()
             end
             return f
         end
-        -- A count: a number is a small dot with the number beside it, in the
-        -- fill's colour (no shape to centre it in: the client draws a string
-        -- up to 1 px off its laid-out spot, which showed in a circle); a word
-        -- ("only in ...") sits in a pill as wide as it. pill._text is the
-        -- font string.
+        -- A count or note: a small dot with the text beside it, in the fill's
+        -- colour (no shape to centre it in: the client draws a string up to
+        -- 1 px off its laid-out spot, which showed in a circle). pill._text
+        -- is the font string.
         function EllesmereUI.MakeCountPill(parent, h, size, fill, textColor, frame)
             local p = EllesmereUI.MakePill(parent, h, nil, nil, frame)
             p:SetFill(fill[1], fill[2], fill[3], fill[4])
-            local fs = MakeFont(p._top, size, nil, textColor[1], textColor[2], textColor[3], textColor[4])
-            fs:SetAllPoints(p._top)
+            -- textColor: kept for the callers' signature; the text takes the fill's colour
+            local fs = MakeFont(p._top, size, nil, fill[1], fill[2], fill[3], 1)
             fs:SetJustifyH("LEFT")
-            fs:SetJustifyV("MIDDLE")
             p._text = fs
-            local dotD, gap = math.max(4, math.floor(h * 0.3 + 0.5)), 4
+            p._pxL.tex:Hide()
+            local dotD, gap = math.max(4, math.floor(h * 0.35 + 0.5)), 4
             local dot = EllesmereUI.MakePill(p._top, dotD)
             dot:SetFill(fill[1], fill[2], fill[3], 1)
             dot:SetPoint("LEFT", p, "LEFT", 0, 0)
-            dot:Hide()
-            -- The text sits on the art's layer, which every fit seats on whole
-            -- screen pixels (the pill frame itself may not be): left-justified
-            -- a whole number of those pixels in, so circle and digits share one
-            -- grid. A centred string is rounded by its width instead.
-            local L = p._pxL
-            L.place = function(k)
-                local px = EllesmereUI.PP and EllesmereUI.PP.perfect
-                k = k or (px and px > 0 and p:GetEffectiveScale() / px)
-                if not (k and k > 0) or p._dot then return end
-                local wpx = math.floor((L._frame:GetWidth() or 0) + 0.5)
-                local n = math.floor((wpx - (p._cw or 0) * k) / 2 + 0.5)
-                fs:ClearAllPoints()
-                fs:SetPoint("TOPLEFT", L._frame, "TOPLEFT", n / k, 0)
-                fs:SetPoint("BOTTOMRIGHT", L._frame, "BOTTOMRIGHT", n / k, 0)
-            end
+            fs:SetPoint("LEFT", dot, "RIGHT", gap, 0)
             function p:SetCount(text)
-                if not p._w2 then
-                    fs:SetText("88")
-                    p._w2 = (fs:GetUnboundedStringWidth() or 0) + 0.5
-                end
                 fs:SetText(text)
                 local w = fs:GetUnboundedStringWidth() or 0
                 p._cw = w
-                p._dot = tostring(text):match("^%d+%+?$") ~= nil
-                if p._dot then
-                    L.tex:Hide()
-                    dot:Show()
-                    fs:SetTextColor(fill[1], fill[2], fill[3], 1)
-                    fs:ClearAllPoints()
-                    fs:SetPoint("LEFT", dot, "RIGHT", gap, 0)
-                    PanelPP.Width(p, dotD + gap + math.ceil(w))
-                    return
-                end
-                L.tex:Show()
-                dot:Hide()
-                fs:SetTextColor(textColor[1], textColor[2], textColor[3], textColor[4])
-                -- the width change refits the layer, which places the text
-                p:SetPillWidth(w <= p._w2 and h or (w + h * 0.7))
-                L.place()
+                PanelPP.Width(p, dotD + gap + math.ceil(w))
             end
             return p
         end
@@ -2252,7 +2217,7 @@ local function BuildSidebar()
             f:SetPoint("TOPRIGHT", target, "TOPRIGHT", 0, 0)
             local col = { fill[1], fill[2], fill[3], fill[4] or 1 }
             local L = EllesmereUI.MakePixelLayer(f, function(L, k)
-                local s = math.max(4, math.floor(d * 0.5 * k + 0.5))
+                local s = math.max(4, math.floor(d * 0.6 * k + 0.5))
                 L.rows = L.rows or {}
                 for i = 1, math.max(s, #L.rows) do
                     local t = L.rows[i]
@@ -2279,7 +2244,7 @@ local function BuildSidebar()
         -- The count pill of the sidebar, tabs and menus: compare-colour text on a soft fill.
         function EllesmereUI.MakeCompareCountPill(parent, frame)
             local c = EllesmereUI.COMPARE_RGB
-            return EllesmereUI.MakeCountPill(parent, EllesmereUI.COMPARE_COUNT_D, 11,
+            return EllesmereUI.MakeCountPill(parent, EllesmereUI.COMPARE_COUNT_D, 12,
                 { c[1], c[2], c[3], 0.2 }, { c[1], c[2], c[3], 1 }, frame)
         end
         local function TabLabel(folder, page)

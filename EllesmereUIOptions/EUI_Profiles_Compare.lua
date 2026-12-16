@@ -2582,6 +2582,11 @@ local function SelectorBadge(btn)
     end
     -- a corner mark inside the button (also where the content header clips)
     b = EllesmereUI.MakeCornerMark(btn, btn, EllesmereUI.COMPARE_COUNT_D or 20, { CMP_R, CMP_G, CMP_B, 0.9 })
+    -- the button framed in the compare colour, as a differing icon is marked
+    local edge = CreateFrame("Frame", nil, b)
+    edge:SetAllPoints(btn)
+    edge:EnableMouse(false)
+    PP.CreateBorder(edge, CMP_R, CMP_G, CMP_B, 0.8, 1, "OVERLAY", 7)
     b:SetFrameLevel(btn:GetFrameLevel() + 6)
     b:SetScript("OnEnter", function()
         b:SetFill(CMP_R, CMP_G, CMP_B, 1)
@@ -2770,7 +2775,7 @@ do
             return
         end
         if not p then
-            p = EllesmereUI.MakeCountPill(tile, EllesmereUI.COMPARE_COUNT_D or 20, 11, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
+            p = EllesmereUI.MakeCountPill(tile, EllesmereUI.COMPARE_COUNT_D or 20, 12, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
             p:SetScript("OnEnter", function()
                 p:SetFill(CMP_R, CMP_G, CMP_B, 1)
                 if p._tip then EllesmereUI.ShowWidgetTooltip(p, p._tip) end
@@ -3773,8 +3778,14 @@ do
         m:SetAllPoints()
         m:SetFrameLevel(slot:GetFrameLevel() + 12)
         m:EnableMouse(false)
-        m._edge = EllesmereUI.PanelPP.CreateBorder(m, CMP_R, CMP_G, CMP_B, 1, 2, "OVERLAY", 7)
-        local pill = EllesmereUI.MakeCornerMark(m, m, 16, { CMP_R, CMP_G, CMP_B, 0.9 })
+        -- an underline inside the icon's bottom edge (a full border on every
+        -- differing icon crowded the bar)
+        m._edge = m:CreateTexture(nil, "OVERLAY", nil, 7)
+        m._edge:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
+        PP.Point(m._edge, "BOTTOMLEFT", m, "BOTTOMLEFT", 0, 0)
+        PP.Point(m._edge, "BOTTOMRIGHT", m, "BOTTOMRIGHT", 0, 0)
+        PP.Height(m._edge, 3)
+        local pill = EllesmereUI.MakeCornerMark(m, m, EllesmereUI.COMPARE_COUNT_D or 20, { CMP_R, CMP_G, CMP_B, 0.9 })
         pill:SetFrameLevel(m:GetFrameLevel() + 2)
         pill:SetMouseClickEnabled(true)
         pill:SetMouseMotionEnabled(true)
