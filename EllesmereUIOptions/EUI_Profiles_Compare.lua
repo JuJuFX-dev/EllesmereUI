@@ -1038,14 +1038,28 @@ local function EnsureMark(region)
             m._stale = nil
             m:SetFrameLevel(region:GetFrameLevel() + 28)
             m._hit:SetFrameLevel(region:GetFrameLevel() + 27)
+            m._hovHost:SetFrameLevel(region:GetFrameLevel())
         end
         return m
     end
     m = CreateFrame("Frame", nil, region)
     m:SetAllPoints()
     m:SetFrameLevel(region:GetFrameLevel() + 28)
-    -- The edge: a 2px teal line inside the slot's left edge; dashed when
-    -- nothing of the slot can be imported (Take.MarkDashes after the walk).
+    -- Hovered, the slot is lightly tinted: on a frame of its own at the
+    -- slot's level (under its controls), since a texture of the slot itself
+    -- is the pool's to reset and hand out again when the page is rebuilt.
+    local hovHost = CreateFrame("Frame", nil, region)
+    hovHost:SetAllPoints()
+    hovHost:SetFrameLevel(region:GetFrameLevel())
+    hovHost:EnableMouse(false)
+    hovHost:Hide()
+    local hov = hovHost:CreateTexture(nil, "BACKGROUND", nil, 7)
+    hov:SetAllPoints()
+    hov:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.06)
+    m._hovHost = hovHost
+    -- The edge: a 2px teal line inside the slot's left edge; dashed grey
+    -- (4 on, 3 off) when nothing of the slot can be imported
+    -- (Take.MarkDashes after the walk).
     local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
     bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
@@ -1054,7 +1068,7 @@ local function EnsureMark(region)
     local dash = {}
     for i = 1, 6 do
         local t = m:CreateTexture(nil, "OVERLAY", nil, 6)
-        t:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
+        t:SetColorTexture(0x6f / 255, 0x80 / 255, 0x7a / 255, 1)
         PP.Point(t, "TOPLEFT", m, "TOPLEFT", 3, -5 - (i - 1) * 7)
         PP.Size(t, 2, 4)
         t:Hide()
@@ -1083,6 +1097,8 @@ local function EnsureMark(region)
         local acts = Take.CardActs(region, m._diffs, hit) or { dock = region, hit = hit }
         acts.exact = true
         ShowCard(region, m._title, m._diffs, nil, Take.Footer(region, true), acts)
+        hovHost:Show()
+        Take.cardOnHide = function() hovHost:Hide() end
     end
     -- hovered: the cursor is on the slot. foreign: a list already open as the
     -- cursor came in (another slot's). holding: this slot's list keeps it.
@@ -1117,10 +1133,12 @@ local function EnsureMark(region)
     if Pool and Pool.Gen and Pool.Gen(region) then
         Pool.Attach(region, m, "_euiCmpMark", function(h)
             h._stale = true
+            if h._hovHost then h._hovHost:Hide() end
             if h._setDashed then h._setDashed(false) end
             if h._struck then h._struck = nil; StrikeSlot(region, false) end
         end)
         Pool.Attach(region, hit, nil, function() end)
+        Pool.Attach(region, hovHost, nil, function() end)
     end
     return m
 end
@@ -1198,6 +1216,7 @@ local function HideMark(region)
     if m then
         m:Hide()
         m._hit:Hide()
+        m._hovHost:Hide()
         m._openCard(false)
         m._diffs = nil
         if m._struck then m._struck = nil; StrikeSlot(region, false) end
@@ -1361,7 +1380,9 @@ do
     local NAME_RGB = { 0xcf / 255, 0xd5 / 255, 0xd8 / 255 }
     local ARROW_RGB = { 0x56 / 255, 0x62 / 255, 0x5e / 255 }
     local f, sep
-    local lines, foots, conts = {}, {}, {}
+    local lines, foots, conts, locks = {}, {}, {}, {}
+    local LOCK_W, LOCK_H = 9, 12
+    local LOCK_RGB = { 0xa7 / 255, 0xb0 / 255, 0xb4 / 255 }
     local CONT = 15   -- a list's further lines under its row
 
     local function Fade(self, elapsed)
@@ -1640,14 +1661,30 @@ do
             sep:Show()
             local y, textW = h + 1 + PAD, w - 2 * PAD - (allW > 0 and allW + GAP or 0)
             for i = 1, nFoot do
-                local fs = Foot(i)
-                fs:SetText(footer[i][1])
-                fs:SetTextColor(footer[i][2] or 1, footer[i][3] or 1, footer[i][4] or 1, 1)
+                local fs, e = Foot(i), footer[i]
+                -- a reason (nothing to import): grey, after a lock
+                local ind = e.lock and (LOCK_W + 5) or 0
+                local lk = locks[i]
+                if e.lock and not lk then
+                    lk = f:CreateTexture(nil, "ARTWORK")
+                    lk:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-lock-locked.png")
+                    lk:SetVertexColor(LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3], 1)
+                    PP.Size(lk, LOCK_W, LOCK_H)
+                    locks[i] = lk
+                end
+                if lk then
+                    lk:ClearAllPoints()
+                    PP.Point(lk, "TOPLEFT", f, "TOPLEFT", PAD, -y)
+                    lk:SetShown(e.lock and true or false)
+                end
+                fs:SetText(e[1])
+                if e.lock then fs:SetTextColor(LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3], 1)
+                else fs:SetTextColor(e[2] or 1, e[3] or 1, e[4] or 1, 1) end
                 fs:ClearAllPoints()
-                fs:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -y)
-                fs:SetWidth(math.max(1, textW))
+                fs:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ind, -y)
+                fs:SetWidth(math.max(1, textW - ind))
                 fs:Show()
-                y = y + (fs:GetStringHeight() or 14) + 3
+                y = y + math.max(fs:GetStringHeight() or 14, e.lock and LOCK_H or 0) + 3
             end
             local textH = nFoot > 0 and (y - 3 - (h + 1 + PAD)) or 0
             local footH = math.max(textH, allW > 0 and (Take.BTN_H + 4) or 0)
@@ -1664,6 +1701,7 @@ do
             h = h + 2
         end
         for i = nFoot + 1, #foots do foots[i]:Hide() end
+        for i = 1, #locks do if i > nFoot or not footer[i].lock then locks[i]:Hide() end end
         if allW == 0 and cardAll then cardAll:Hide(); cardAll._fn = nil end
         f:SetSize(w, h)
         f:ClearAllPoints()
@@ -1881,7 +1919,9 @@ ShowCard = function(owner, title, diffs, header, footer, acts)
     for i = nSet + 1, #cardSeps do cardSeps[i]:Hide() end
     card:SetSize(w, h)
     card:ClearAllPoints()
-    card:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
+    -- acts.up (the selector's card): above its owner
+    if acts and acts.up then card:SetPoint("BOTTOMRIGHT", owner, "TOPRIGHT", 0, 4)
+    else card:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4) end
     card:SetClampedToScreen(true)
     card:EnableMouse(false)
     Take.cardDock, Take.cardHit = nil, nil
@@ -2160,23 +2200,22 @@ local function UpdatePreviewHint()
     previewHint:Show()
 end
 
--- A profile pill: the name cut to NAME_MAX_W (full name in the tooltip),
--- a small dot while the page shows this profile.
+-- A profile's name in the strip: a 2px stroke left of it (A in the accent,
+-- B in the compare colour, B's text too), cut to NAME_MAX_W (full name in
+-- the tooltip); the profile the page does not show is dimmed.
 local function SetProfilePill(p, name, shown)
     p._name = name or "?"
     p._text:SetWidth(0)
     p._text:SetText(p._name)
     local w = math.min(p._text:GetStringWidth() or 0, NAME_MAX_W)
     p._text:SetWidth(w)
-    p._dot:SetShown(shown)
-    p._text:ClearAllPoints()
-    p._text:SetPoint("LEFT", p, "LEFT", shown and 22 or 12, 0)
-    p:SetPillWidth(w + (shown and 34 or 24))
+    PP.Width(p, w + 8)
+    p._shown = shown and true or nil
     local r, g, b = AccentRGB()
-    if p._isB then r, g, b = CMP_R, CMP_G, CMP_B end
-    p:SetFill(r, g, b, shown and 0.16 or 0.06)
-    p._text:SetTextColor(r, g, b, 1)
-    p._dot:SetFill(r, g, b, 1)
+    p._stroke:SetColorTexture(p._isB and CMP_R or r, p._isB and CMP_G or g, p._isB and CMP_B or b, 1)
+    if p._isB then p._text:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+    else p._text:SetTextColor(1, 1, 1, 1) end
+    p:SetAlpha(shown and 1 or 0.55)
 end
 
 local function UpdateShows()
@@ -2235,17 +2274,19 @@ local function HoverTip(f, textFn)
 end
 
 local function ProfilePill(parent, isB)
-    local p = EllesmereUI.MakePill(parent, 26)
+    local p = CreateFrame("Frame", nil, parent)
+    PP.Height(p, 18)
     p._isB = isB
-    local fs = EllesmereUI.MakeFont(p._top, 13, nil, 1, 1, 1, 0.9)
-    if isB then fs:SetTextColor(CMP_R, CMP_G, CMP_B, 1) end
+    local stroke = p:CreateTexture(nil, "OVERLAY")
+    PP.Point(stroke, "TOPLEFT", p, "TOPLEFT", 0, 0)
+    PP.Point(stroke, "BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
+    PP.Width(stroke, 2)
+    p._stroke = stroke
+    local fs = EllesmereUI.MakeFont(p, 13, nil, 1, 1, 1, 1)
     fs:SetWordWrap(false)
     fs:SetJustifyH("LEFT")
+    fs:SetPoint("LEFT", p, "LEFT", 8, 0)
     p._text = fs
-    local dot = EllesmereUI.MakePill(p._top, 8)
-    PP.Point(dot, "LEFT", p, "LEFT", 10, 0)
-    if isB then dot:SetFill(CMP_R, CMP_G, CMP_B, 1) else dot:SetFill(1, 1, 1, 1) end
-    p._dot = dot
     HoverTip(p, function() return p._name or "" end)
     return p
 end
@@ -2270,15 +2311,15 @@ local function EnsureBanner()
     bannerText:SetText(L("Comparing"))
     HoverTip(box, function()
         return Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?") .. "\n"
-            .. L("Hover a badge for both values; positions show in the sidebar tooltip.")
+            .. L("Hover a marked setting for both values; positions show in the sidebar tooltip.")
     end)
     local pillA = ProfilePill(box, false)
     pillA:SetPoint("LEFT", bannerText, "RIGHT", 12, 0)
-    local vs = EllesmereUI.MakeFont(box, 12, nil, 1, 1, 1, 0.45)
-    vs:SetPoint("LEFT", pillA, "RIGHT", 8, 0)
-    vs:SetText(L("vs"))
+    local vs = EllesmereUI.MakeFont(box, 13, nil, 1, 1, 1, 0.45)
+    vs:SetPoint("LEFT", pillA, "RIGHT", 10, 0)
+    vs:SetText(L("with"))
     local pillB = ProfilePill(box, true)
-    pillB:SetPoint("LEFT", vs, "RIGHT", 8, 0)
+    pillB:SetPoint("LEFT", vs, "RIGHT", 10, 0)
     banner._pillA, banner._pillB = pillA, pillB
 
     local close = BannerButton(box, 90, L("Close"), function() End() end)
@@ -2300,14 +2341,31 @@ local function EnsureBanner()
     end)
     banner._peek = peek
 
-    -- Review the page's differences (Take.OpenDialog, which imports the
-    -- ticked ones): "Review N differences" in the compare colour, the count
-    -- as plain text in the label (UpdateBanner sets it and the width).
-    local take = CreateFrame("Button", nil, box)
-    PP.Size(take, 160, 28)
-    take:SetFrameLevel(box:GetFrameLevel() + 2)
-    local _, tBrd, tLbl = EllesmereUI.MakeStyledButton(take, "", 13, Take.BTN_COLOURS, function() Take.OpenDialog() end)
-    take._brd, take._lbl, take._cmpReview = tBrd, tLbl, true
+    -- Import B's values on this page (Take.OpenDialog): an icon only, the
+    -- strip has no room for a name. White, with the page's difference count;
+    -- dimmed at 0.
+    local take = BannerButton(box, 32, "", function() Take.OpenDialog() end)
+    local ico = take:CreateTexture(nil, "OVERLAY")
+    PP.Size(ico, 16, 16)
+    ico:SetPoint("CENTER")
+    local function Tint(hover)
+        ico:SetVertexColor(1, 1, 1, hover and 1 or 0.9)
+        if take._brd then
+            local c, o = EllesmereUI.WB_COLOURS, hover and 4 or 0
+            take._brd:SetColor(1, 1, 1, math.max(c and c[12 + o] or 0, 0.4))
+        end
+    end
+    -- the page's count beside the icon, inside the button (UpdateBanner
+    -- widens it): no room above the strip, no shape to centre a number in
+    take._n = EllesmereUI.MakeFont(take, 12, nil, CMP_R, CMP_G, CMP_B, 1)
+    take._n:SetPoint("LEFT", ico, "RIGHT", 5, 0)
+    take._n:Hide()
+    take._ico, take._cmpTake = ico, true   -- _cmpTake: the harness finds it
+    take:HookScript("OnEnter", function() Tint(true) end)
+    take:HookScript("OnLeave", function() Tint(false) end)
+    -- the Profiles page's import icon: eui-download.png is drawn at 25 % alpha
+    ico:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\import.png")
+    Tint(false)
     PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
     take:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
@@ -2348,8 +2406,8 @@ local function EnsureBanner()
         if shown then PP.Point(close, "LEFT", tShown and take or peek, "RIGHT", 8, 0)
         else PP.Point(close, "LEFT", pillB, "RIGHT", 18, 0) end
         local function W(f) return f:GetWidth() or 0 end
-        local w = 14 + (bannerText:GetStringWidth() or 0) + 12 + W(pillA) + 8
-            + (vs:GetStringWidth() or 0) + 8 + W(pillB) + 18 + W(close) + 9
+        local w = 14 + (bannerText:GetStringWidth() or 0) + 12 + W(pillA) + 10
+            + (vs:GetStringWidth() or 0) + 10 + W(pillB) + 18 + W(close) + 9
         if shown then w = w + W(only) + 16 + W(peek) + 8 end
         if tShown then w = w + W(take) + 8 end
         box:SetWidth(math.ceil(w))
@@ -2410,7 +2468,7 @@ local function AnchorNames(raw)
     return names
 end
 
--- The strip counts only in its Review button (sidebar and tabs carry the rest); excluded
+-- The strip shows no counts (sidebar, tabs and badges carry them); excluded
 -- pages drop Hold to Peek and Only differences.
 local function UpdateBanner(excluded)
     if not banner then return end
@@ -2421,11 +2479,15 @@ local function UpdateBanner(excluded)
         local take, n = banner._take, S.pageCount or 0
         take:SetShown(not excluded and not ROOT_MODULES[EllesmereUI:GetActiveModule() or ""])
         take:SetAlpha(n > 0 and 1 or 0.45)
-        local text = n == 0 and L("No differences") or n == 1 and L("Review 1 difference")
-            or Lf("Review %1$d differences", n)
-        if take._lbl then
-            take._lbl:SetText(text)
-            PP.Width(take, math.ceil((take._lbl:GetUnboundedStringWidth() or 120) + 24))
+        take._n:SetText(n > 99 and "99+" or tostring(n))
+        take._n:SetShown(n > 0)
+        take._ico:ClearAllPoints()
+        if n > 0 then
+            PP.Point(take._ico, "LEFT", take, "LEFT", 9, 0)
+            PP.Width(take, math.ceil(9 + 16 + 5 + (take._n:GetUnboundedStringWidth() or 0) + 9))
+        else
+            take._ico:SetPoint("CENTER")
+            PP.Width(take, 32)
         end
     end
     if banner.FitBox then banner.FitBox() end
@@ -3048,7 +3110,8 @@ local function SelectorBadge(btn)
         PP.Width(b, math.ceil(fs:GetUnboundedStringWidth() or 60))
     end
     b:SetScript("OnEnter", function()
-        if b._rows then ShowCard(b, b._title, b._rows, { L("Entry"), L("Rows"), L("Only in") }) end
+        -- above the button: under it the card would cover the list it opens
+        if b._rows then ShowCard(b, b._title, b._rows, { L("Entry"), L("Rows"), L("Only in") }, nil, { up = true }) end
     end)
     b:SetScript("OnLeave", function() HideCard() end)
     b:SetMouseClickEnabled(false)
@@ -4229,21 +4292,23 @@ do
         m:SetAllPoints()
         m:SetFrameLevel(slot:GetFrameLevel() + 12)
         m:EnableMouse(false)
-        -- at rest a 2px underline inside the icon's bottom edge; hovered, a
-        -- 1px frame around the icon and the card docked under it (the
-        -- slot's own hover and clicks pass through the gate, as on a row)
+        -- at rest a 2px underline 2px under the icon, shorter than the icon
+        -- (3px in from each side); hovered, a 1px outline 1px outside the
+        -- icon and the card docked under it (the slot's own hover and
+        -- clicks pass through the gate, as on a row)
         m._edge = m:CreateTexture(nil, "OVERLAY", nil, 7)
         m._edge:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
-        PP.Point(m._edge, "BOTTOMLEFT", m, "BOTTOMLEFT", 0, 0)
-        PP.Point(m._edge, "BOTTOMRIGHT", m, "BOTTOMRIGHT", 0, 0)
+        PP.Point(m._edge, "TOPLEFT", m, "BOTTOMLEFT", 3, -2)
+        PP.Point(m._edge, "TOPRIGHT", m, "BOTTOMRIGHT", -3, -2)
         PP.Height(m._edge, 2)
         local frame = {}
-        for i, pt in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
-                              { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+        -- top, bottom, left, right: two corners each, 2px out (1px gap + line)
+        for i, pt in ipairs({ { "TOPLEFT", -2, 2, "TOPRIGHT", 2, 2 }, { "BOTTOMLEFT", -2, -2, "BOTTOMRIGHT", 2, -2 },
+                              { "TOPLEFT", -2, 2, "BOTTOMLEFT", -2, -2 }, { "TOPRIGHT", 2, 2, "BOTTOMRIGHT", 2, -2 } }) do
             local t = m:CreateTexture(nil, "OVERLAY", nil, 7)
             t:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
-            PP.Point(t, pt[1], m, pt[1], 0, 0)
-            PP.Point(t, pt[2], m, pt[2], 0, 0)
+            PP.Point(t, pt[1], m, pt[1], pt[2], pt[3])
+            PP.Point(t, pt[4], m, pt[4], pt[5], pt[6])
             if i <= 2 then PP.Height(t, 1) else PP.Width(t, 1) end
             t:Hide()
             frame[i] = t
@@ -4255,7 +4320,19 @@ do
         hit:SetMouseClickEnabled(false)
         hit:SetScript("OnEnter", function()
             if not m._diffs then return end
-            ShowCard(m, m._title, m._diffs, nil, Take.Footer(m, true), Take.CardActs(m, m._diffs, hit) or { dock = m, hit = hit })
+            -- an icon's card has Import all only, no button per line (a lone
+            -- importable line gets it too; lines that cannot go together
+            -- keep their own buttons)
+            local acts = Take.CardActs(m, m._diffs, hit)
+            if acts then
+                local n = 0
+                for _ in pairs(acts.take) do n = n + 1 end
+                if not acts.all and n == 1 then
+                    acts.all, acts.allN = function() Take.Badge(m, nil, true) end, 1
+                end
+                if acts.all then acts.take = nil end
+            end
+            ShowCard(m, m._title, m._diffs, nil, Take.Footer(m, true), acts or { dock = m, hit = hit })
             Framed(true)
             Take.cardOnHide = function() Framed(false) end
         end)
@@ -5296,7 +5373,7 @@ do
     function Take.Footer(region, noClick)
         if not S.active then return nil end
         local why = Blocked()
-        if why then return { { why, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] } } end
+        if why then return { { why, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], lock = true } } end
         -- a spell's circle in the CDM preview: its slot, as its click reads it
         local spell = region._cmpSpellKey
         local s = MarkAsks(spell ~= nil and Spells.Slots(region._cmpSpellBar, spell) or Take.Snap({ region }))[1]
@@ -5314,7 +5391,7 @@ do
                 local line = named and Lf("%1$s: %2$s", it.part, it.reason) or it.reason
                 if not seen[line] then
                     seen[line] = true
-                    out[#out + 1] = { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] }
+                    out[#out + 1] = { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], lock = true }
                 end
             else
                 any = true
