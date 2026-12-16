@@ -1830,26 +1830,27 @@ local function EnsureBanner()
     banner._peek = peek
 
     -- Import B's values on this page (Take.OpenDialog): an icon only, the
-    -- strip has no room for a name. White (the labels' alpha made the thin
-    -- icon read as disabled), with the page's difference count; dimmed at 0.
+    -- strip has no room for a name. White, with the page's difference count;
+    -- dimmed at 0.
     local take = BannerButton(box, 32, "", function() Take.OpenDialog() end)
     local ico = take:CreateTexture(nil, "OVERLAY")
     PP.Size(ico, 16, 16)
     ico:SetPoint("CENTER")
     local function Tint(hover)
-        ico:SetVertexColor(1, 1, 1, 1)
+        ico:SetVertexColor(1, 1, 1, hover and 1 or 0.9)
         if take._brd then
             local c, o = EllesmereUI.WB_COLOURS, hover and 4 or 0
             take._brd:SetColor(1, 1, 1, math.max(c and c[12 + o] or 0, 0.4))
         end
     end
-    take._n = EllesmereUI.MakeCountPill(take, 14, 9, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
+    take._n = EllesmereUI.MakeCountPill(take, 16, 10, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
     take._n:SetPoint("CENTER", take, "TOPRIGHT", -2, -2)
     take._n:SetFrameLevel(take:GetFrameLevel() + 5)
     take._n:Hide()
     take:HookScript("OnEnter", function() Tint(true) end)
     take:HookScript("OnLeave", function() Tint(false) end)
-    ico:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-download.png")
+    -- the Profiles page's import icon: eui-download.png is drawn at 25 % alpha
+    ico:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\import.png")
     Tint(false)
     PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
     take:HookScript("OnEnter", function(self)
@@ -2261,7 +2262,8 @@ local function RowDiffs(cfg, aRow, bRow)
             if cand and #cand > 0 then
                 local acc = accs[j]
                 local function Text(x, layer)
-                    if not x.has then return "-" end
+                    -- A without an entry yet: the import adds one
+                    if not x.has then return x == xa and L("Not set") or "-" end
                     if x.p then return ChipText(acc, x.p) end
                     local v = layer and layer[cand[1]]
                     return (v == nil or v == EllesmereUI.SPECOV_NIL) and "-" or tostring(v)
@@ -2271,7 +2273,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 local part = PartOf(acc, cfg)
                 diffs = diffs or {}
                 diffs[#diffs + 1] = { part = Lf("%1$s (override '%2$s')", part, S.ovName or "?"),
-                    basePart = part, ovr = true, rm = not xb.has or nil, fks = cand, acc = j, accRef = acc,
+                    basePart = part, ovr = true, rm = not xb.has or nil, aNone = not xa.has or nil, fks = cand, acc = j, accRef = acc,
                     a = ta or "?", aR = ar, aG = ag, aB = ab, b = tb or "?", bR = br, bG = bg, bB = bb }
             end
         end
@@ -3517,7 +3519,7 @@ do
                     it.held = held
                     local src = cfgs[i].cmpItemsSrc
                     if d.ovr then
-                        it.ovr, it.basePart, it.fks, it.rm = true, d.basePart, d.fks, d.rm
+                        it.ovr, it.basePart, it.fks, it.rm, it.aNone = true, d.basePart, d.fks, d.rm, d.aNone
                         it.reason = root or OvReason(d, module, regions[i])
                     else
                         it.reason = root or Reason(d, acc, aRow, held, src)
@@ -3955,38 +3957,40 @@ do
         local items, slot = BadgeItems(region)
         if not items then return end
         if #items == 1 and items[1].asks then return BadgeImport(region) end
+        -- The dialog's lines in small: "<setting>:  A -> B" for each, the
+        -- override ones under a gold head, removals under a red one.
         local strip = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-        local msg = #items == 1 and Lf("Set '%1$s' to the value from '%2$s'?", strip(items[1].part), S.bName or "?")
-            or Lf("Set %1$d settings of '%2$s' to the values from '%3$s'?", #items, strip(slot.title), S.bName or "?")
-        local G, it1 = S.ovName or "?", items[1]
-        if #items == 1 and it1.ovr then
-            -- the dialog's override block in small: its head, the line, what stays
-            local hex = function(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5)) end
-            local gold = Take.GOLD
-            msg = hex(gold) .. Lf("Override '%1$s'", G) .. "|r\n\n"
-            if it1.raw == nil then
-                msg = msg .. Lf("Remove the override '%1$s' from '%2$s'?", G, strip(it1.basePart))
-            else
-                msg = msg .. strip(it1.basePart) .. ":  " .. strip(it1.a) .. "  |T" .. EllesmereUI.MEDIA_PATH
-                    .. "icons\\eui-arrow-long-right.png:11:11:0:-4:20:20:0:20:0:20:"
-                    .. string.format("%d:%d:%d", math.floor(gold[1] * 255 + 0.5), math.floor(gold[2] * 255 + 0.5), math.floor(gold[3] * 255 + 0.5)) .. "|t  "
-                    .. hex({ CMP_R, CMP_G, CMP_B }) .. strip(it1.b) .. "|r\n\n"
-                    .. L("Only the override changes, not the base value.")
-            end
-        else
-            local into = false
-            for _, it in ipairs(items) do
-                if it.ovr and it.raw == nil then
-                    msg = msg .. "\n" .. Lf("Remove the override '%1$s' from '%2$s'?", G, strip(it.basePart))
-                elseif it.ovr and not into then
-                    into = true
-                    msg = msg .. "\n" .. Lf("Into override '%1$s'", G)
-                end
-            end
+        local function C255(c) return math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5) end
+        local function Hex(c) return string.format("|cff%02x%02x%02x", C255(c)) end
+        local function Line(name, a, b, ac, bc)
+            return strip(name) .. ":  " .. strip(a) .. "  |T" .. EllesmereUI.MEDIA_PATH
+                .. "icons\\eui-arrow-long-right.png:11:11:0:-4:20:20:0:20:0:20:"
+                .. string.format("%d:%d:%d", C255(ac)) .. "|t  " .. Hex(bc) .. strip(b) .. "|r"
         end
+        local G, gold, red, cmp = S.ovName or "?", Take.GOLD, Take.RED, { CMP_R, CMP_G, CMP_B }
+        local base, ov, rm, noUndo = {}, {}, {}, false
         for _, it in ipairs(items) do
-            if it.noUndo then msg = msg .. "\n" .. L("This cannot be undone."); break end
+            if it.noUndo then noUndo = true end
+            if not it.ovr then
+                base[#base + 1] = Line(it.part, it.a, it.b, { 0.55, 0.55, 0.55 }, cmp)
+            elseif it.raw == nil then
+                rm[#rm + 1] = Line(it.basePart, it.a, L("Base value"), red, { 1, 1, 1 }) .. "\n"
+                    .. Lf("Remove the override '%1$s' from '%2$s'?", G, strip(it.basePart))
+            else
+                ov[#ov + 1] = Line(it.basePart, it.a, it.b, gold, cmp)
+            end
         end
+        local parts = {}
+        if #base > 0 then parts[#parts + 1] = table.concat(base, "\n") end
+        if #ov > 0 then
+            parts[#parts + 1] = Hex(gold) .. Lf("Override '%1$s'", G) .. "|r\n" .. table.concat(ov, "\n")
+            if #base == 0 and #rm == 0 then parts[#parts + 1] = L("Only the override changes, not the base value.") end
+        end
+        if #rm > 0 then
+            parts[#parts + 1] = Hex(red) .. Lf("Remove from '%1$s'", S.aName or "?") .. "|r\n" .. table.concat(rm, "\n")
+        end
+        if noUndo then parts[#parts + 1] = L("This cannot be undone.") end
+        local msg = table.concat(parts, "\n\n")
         EllesmereUI:ShowConfirmPopup({
             title = Lf("Import from '%1$s'", ShortName(S.bName)),
             message = msg,
@@ -4027,6 +4031,16 @@ do
                 end
             end
         end
+        -- an override line A's group holds nothing for yet: the import adds it
+        for _, it in ipairs(s.items) do
+            if it.ovr and it.aNone and not it.reason then
+                local line, g = Lf("Creates a new override in '%1$s'", S.ovName or "?"), Take.GOLD
+                if not seen[line] then
+                    seen[line] = true
+                    out[#out + 1] = { line, g[1], g[2], g[3] }
+                end
+            end
+        end
         if any then
             table.insert(out, 1, { Lf("Click to import '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
         end
@@ -4047,6 +4061,7 @@ do
     local SW, A_RESERVE = 10, 148   -- swatch size; room of A's value: 130 text + 4 + swatch + 4 before it
     local WARN = { 0.88, 0.63, 0.25 }
     Take.GOLD = EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 }
+    Take.RED = EllesmereUI.STRIKE_TEXT or { 0.90, 0.33, 0.29 }   -- what an import removes
     local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
     local plain = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 
@@ -4089,8 +4104,16 @@ do
         dlg._import._lbl:SetText(Lf("Import %1$d", n))
         dlg._import:SetAlpha(n > 0 and 1 or 0.3)
         dlg._import:EnableMouse(n > 0)
-        dlg._allText:SetText(n > 0 and L("None") or L("All"))
-        dlg._all:SetShown(dlg._nImport > 0)
+        -- the head box: ticked while every importable line but the removals is
+        local all, any = true, false
+        for _, ln in ipairs(dlg._lines) do
+            if ln:IsShown() and ln._key and not ln._rm then
+                any = true
+                if not dlg._ticked[ln._key] then all = false end
+            end
+        end
+        dlg._allApply(any and all, false)
+        dlg._allBtn:SetShown(any)
         -- the usual footer names how many ticked lines go into the override
         if dlg._msgStd then
             local nOv = 0
@@ -4177,6 +4200,17 @@ do
         local headR = EllesmereUI.MakeFont(ln, 10, nil, 0.6, 0.63, 0.65, 1)
         headR:SetPoint("BOTTOMRIGHT", ln, "BOTTOMRIGHT", -6, 3)
         ln._headR = headR
+        -- (i) after a head: its note on hover (the removal block's)
+        local info = CreateFrame("Frame", nil, ln)
+        PP.Size(info, 14, 14)
+        info:SetPoint("LEFT", head, "RIGHT", 6, 0)
+        local ico = info:CreateTexture(nil, "ARTWORK")
+        ico:SetAllPoints()
+        ico:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-info.png")
+        ico:SetVertexColor(0.75, 0.75, 0.75)
+        HoverTip(info, function() return ln._infoTip or "" end)
+        info:Hide()
+        ln._info = info
         ln:SetScript("OnClick", function(self)
             if not self._key then return end
             dlg._ticked[self._key] = (not dlg._ticked[self._key]) or nil
@@ -4206,17 +4240,23 @@ do
         local isHead, gold = it == nil, Take.GOLD
         ln._head:SetShown(isHead)
         ln._headR:SetShown(isHead and right ~= nil)
+        ln._info:Hide()
+        ln._rm = kind == "rm"
         ln._sep:SetShown(not isHead)
         for _, f in ipairs({ ln._name, ln._a, ln._b, ln._arrow }) do f:SetShown(not isHead) end
         ln._box:Hide()
         ln._tag:Hide()
         ln._aSw:Hide(); ln._bSw:Hide()
         if isHead then
-            local c = kind == "ov" and gold or kind == "rm" and WARN or kind == "sub" and { 0.54, 0.54, 0.57 }
+            local c = kind == "ov" and gold or kind == "rm" and Take.RED or kind == "sub" and { 0.54, 0.54, 0.57 }
                 or { CMP_R, CMP_G, CMP_B }
             ln._head:SetTextColor(c[1], c[2], c[3], 1)
             ln._head:SetText(string.upper(esc(text)))
             ln._headR:SetText(esc(right))
+            -- a removal head carries its note behind (i)
+            ln._infoTip = kind == "rm" and right or nil
+            ln._headR:SetShown(right ~= nil and kind ~= "rm")
+            ln._info:SetShown(kind == "rm" and right ~= nil)
             ln:EnableMouse(false)
             ln:Show()
             return
@@ -4306,6 +4346,27 @@ do
         local cs = EllesmereUI.MakeFont(cols, 10, nil, 1, 1, 1, 0.9)
         cs:SetPoint("LEFT", cols, "LEFT", 30, 0)
         cs:SetText(string.upper(L("Settings")))
+        -- the head box ticks every importable line or none; a removal is
+        -- only ever ticked on its own line
+        local allBtn = CreateFrame("Button", nil, cols)
+        PP.Size(allBtn, 26, 24)
+        PP.Point(allBtn, "LEFT", cols, "LEFT", 0, 0)
+        local allBox, _, _, allApply = EllesmereUI.BuildCheckboxControl(allBtn, allBtn:GetFrameLevel() + 1)
+        PP.Point(allBox, "LEFT", allBtn, "LEFT", 4, 0)
+        allBtn:SetScript("OnClick", function()
+            local all = true
+            for _, ln in ipairs(f._lines) do
+                if ln:IsShown() and ln._key and not ln._rm and not f._ticked[ln._key] then all = false end
+            end
+            for _, ln in ipairs(f._lines) do
+                if ln:IsShown() and ln._key and (all or not ln._rm) then
+                    f._ticked[ln._key] = (not all) or nil
+                    ln._apply(not all, false)
+                end
+            end
+            UpdateCount()
+        end)
+        f._allBtn, f._allApply = allBtn, allApply
         f._colA = Take.Pill(cols, false, 18, 10)
         f._colA:SetPoint("RIGHT", cols, "LEFT", COL_A, 0)
         f._colB = Take.Pill(cols, true, 18, 10)
@@ -4323,10 +4384,10 @@ do
         -- the house scrollbar (thumb, smooth wheel)
         f._thumb = EllesmereUI.AttachSmoothScrollbar(sf, { step = ROW_H * 3, child = child })
         f._sf, f._list, f._lines = sf, child, {}
-        -- the override block (gold) and the removal block (warn colour):
-        -- a tinted frame under their lines, one level below them
+        -- the override block (gold) and the removal block (red): a tinted
+        -- frame under their lines, one level below them
         f._boxes = {}
-        for kind, c in pairs({ ov = Take.GOLD, rm = WARN }) do
+        for kind, c in pairs({ ov = Take.GOLD, rm = Take.RED }) do
             local box = CreateFrame("Frame", nil, child)
             box:SetFrameLevel(child:GetFrameLevel())
             local bg = box:CreateTexture(nil, "BACKGROUND")
@@ -4338,11 +4399,6 @@ do
             box:Hide()
             f._boxes[kind] = box
         end
-        local rmNote = EllesmereUI.MakeFont(f._boxes.rm, 11, nil, 0.6, 0.63, 0.65, 1)
-        rmNote:SetJustifyH("LEFT")
-        rmNote:SetWordWrap(true)
-        rmNote:SetWidth(LIST_W - 30 - 12)
-        f._rmNote = rmNote
         local fr = f:CreateTexture(nil, "ARTWORK")
         fr:SetColorTexture(1, 1, 1, 0.1)
         PP.Point(fr, "BOTTOMLEFT", f, "BOTTOMLEFT", 0, 94)
@@ -4358,26 +4414,6 @@ do
         note:SetWidth(LIST_W)
         note:SetJustifyH("LEFT")
         f._note = note
-        -- All / None: a dim text link, ticks every importable setting or none
-        local all = CreateFrame("Button", nil, f)
-        PP.Size(all, 90, 24)
-        PP.Point(all, "BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 14)
-        local allText = EllesmereUI.MakeFont(all, 12, nil, 1, 1, 1, 0.55)
-        allText:SetPoint("LEFT", all, "LEFT", 0, 0)
-        all:SetScript("OnEnter", function() allText:SetTextColor(1, 1, 1, 0.9) end)
-        all:SetScript("OnLeave", function() allText:SetTextColor(1, 1, 1, 0.55) end)
-        all:SetScript("OnClick", function()
-            local any = next(f._ticked) ~= nil
-            wipe(f._ticked)
-            for _, ln in ipairs(f._lines) do
-                if ln:IsShown() and ln._key then
-                    if not any then f._ticked[ln._key] = true end
-                    ln._apply(not any, false)
-                end
-            end
-            UpdateCount()
-        end)
-        f._all, f._allText = all, allText
         local EG = EllesmereUI.ELLESMERE_GREEN or { r = 1, g = 1, b = 1 }
         local import = EllesmereUI.MakePopupButton(f, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, 13,
             EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1, EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1)
@@ -4444,20 +4480,14 @@ do
                 n = n + 1
                 if kind == "ov" then
                     Dress(Line(n), y + 2, HEAD_H, Lf("Override '%1$s'", G), nil, nil, "ov",
-                        L("Written to every spec of the group"))
+                        L("Written to the override group"))
                 else
-                    Dress(Line(n), y + 2, HEAD_H, Lf("Would remove from '%1$s'", S.aName or "?"), nil, nil, "rm")
+                    Dress(Line(n), y + 2, HEAD_H, Lf("Remove from '%1$s'", S.aName or "?"), nil, nil, "rm",
+                        Lf("'%1$s' has no override for this. Not ticked, so nothing is lost by accident. Tick it to remove the override; '%2$s' then uses its base value.",
+                            S.bName or "?", S.aName or "?"))
                 end
                 y = y + 2 + HEAD_H
                 Run(lists[kind], kind)
-                if kind == "rm" then
-                    local note = dlg._rmNote
-                    note:SetText(esc(Lf("'%1$s' has no override for this. Not ticked, so nothing is lost by accident. Tick it to remove the override; '%2$s' then uses its base value.",
-                        S.bName or "?", S.aName or "?")))
-                    note:ClearAllPoints()
-                    PP.Point(note, "TOPLEFT", box, "TOPLEFT", 30, -(y - top + 4))
-                    y = y + 4 + math.ceil(note:GetStringHeight() or 0)
-                end
                 y = y + 6
                 box:ClearAllPoints()
                 PP.Point(box, "TOPLEFT", dlg._list, "TOPLEFT", 0, -top)
