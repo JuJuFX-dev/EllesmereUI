@@ -1037,7 +1037,6 @@ local function EnsureMark(region)
         if m._stale then
             m._stale = nil
             m:SetFrameLevel(region:GetFrameLevel() + 28)
-            m._tintHost:SetFrameLevel(region:GetFrameLevel())
             m._hit:SetFrameLevel(region:GetFrameLevel() + 27)
         end
         return m
@@ -1045,17 +1044,6 @@ local function EnsureMark(region)
     m = CreateFrame("Frame", nil, region)
     m:SetAllPoints()
     m:SetFrameLevel(region:GetFrameLevel() + 28)
-    -- The tint on a frame of its own at the slot's level (under its
-    -- controls): a texture of the slot itself is the pool's to reset and
-    -- hand out again when the page is rebuilt (after a peek).
-    local tintHost = CreateFrame("Frame", nil, region)
-    tintHost:SetAllPoints()
-    tintHost:SetFrameLevel(region:GetFrameLevel())
-    tintHost:EnableMouse(false)
-    local tint = tintHost:CreateTexture(nil, "BACKGROUND", nil, 7)
-    tint:SetAllPoints()
-    tint:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.08)
-    m._tintHost = tintHost
     -- The edge: a 2px teal line inside the slot's left edge; dashed when
     -- nothing of the slot can be imported (Take.MarkDashes after the walk).
     local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
@@ -1120,17 +1108,15 @@ local function EnsureMark(region)
     end)
     hit:SetPropagateMouseClicks(true)
     hit:SetPropagateMouseMotion(true)
-    m._tint, m._hit, m._openCard = tint, hit, OpenCard
+    m._hit, m._openCard = hit, OpenCard
     region._euiCmpMark = m
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(region) then
         Pool.Attach(region, m, "_euiCmpMark", function(h)
             h._stale = true
-            if h._tint then h._tint:Hide() end
             if h._setDashed then h._setDashed(false) end
             if h._struck then h._struck = nil; StrikeSlot(region, false) end
         end)
-        Pool.Attach(region, tintHost, nil, function() end)
         Pool.Attach(region, hit, nil, function() end)
     end
     return m
@@ -1208,8 +1194,6 @@ local function HideMark(region)
     local m = region._euiCmpMark
     if m then
         m:Hide()
-        m._tint:Hide()
-        m._tintHost:Hide()
         m._hit:Hide()
         m._openCard(false)
         m._diffs = nil
