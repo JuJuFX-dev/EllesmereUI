@@ -2141,7 +2141,7 @@ local function BuildSidebar()
             p:SetFill(fill[1], fill[2], fill[3], fill[4])
             local fs = MakeFont(p._top, size, nil, textColor[1], textColor[2], textColor[3], textColor[4])
             fs:SetAllPoints(p._top)
-            fs:SetJustifyH("CENTER")
+            fs:SetJustifyH("LEFT")
             fs:SetJustifyV("MIDDLE")
             p._text = fs
             function p:SetCount(text)
@@ -2150,16 +2150,17 @@ local function BuildSidebar()
                     p._w2 = (fs:GetUnboundedStringWidth() or 0) + 0.5
                 end
                 fs:SetText(text)
-                -- the centred advance ends in the last digit's spacing, so the
-                -- digits sat a pixel left of the circle's centre. The sidebar
-                -- (p._twoOnly) needs it for two characters only: one digit and
-                -- the widened pill sit centred there without it.
-                local nudge = (p._twoOnly and #text ~= 2) and 0 or (PanelPP.mult or 1)
-                fs:ClearAllPoints()
-                fs:SetPoint("TOPLEFT", p._top, "TOPLEFT", nudge, 0)
-                fs:SetPoint("BOTTOMRIGHT", p._top, "BOTTOMRIGHT", nudge, 0)
                 local w = fs:GetUnboundedStringWidth() or 0
                 p:SetPillWidth(w <= p._w2 and h or (w + h * 0.7))
+                -- Left-justified at a whole-pixel offset: a centred string is
+                -- rounded either way by its width, so one fixed nudge suited
+                -- only some counts. The extra half pixel is the last digit's
+                -- trailing spacing, which the advance includes.
+                local m = PanelPP.mult or 1
+                local x = math.floor(((p:GetWidth() or h) - w) / (2 * m) + 1) * m
+                fs:ClearAllPoints()
+                fs:SetPoint("TOPLEFT", p._top, "TOPLEFT", x, 0)
+                fs:SetPoint("BOTTOMRIGHT", p._top, "BOTTOMRIGHT", x, 0)
             end
             return p
         end
@@ -2312,7 +2313,6 @@ local function BuildSidebar()
                 local fs = btn._cmpCount
                 if n > 0 and not fs then
                     fs = EllesmereUI.MakeCompareCountPill(btn)
-                    fs._twoOnly = true
                     btn._cmpCount = fs
                     -- Hover area over the count: motion only, clicks reach the row.
                     local hit = CreateFrame("Frame", nil, btn)
