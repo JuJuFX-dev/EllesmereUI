@@ -3138,9 +3138,11 @@ do
         end
         return e.own, e, ns
     end
-    function Spells.Touch(barKey, rank)
+    -- sync: a write (not its undo), so synced specs follow as after a picker edit
+    function Spells.Touch(barKey, rank, sync)
         local ns = CDM()
         if not ns then return end
+        if sync and ns.MaybePropagateRPT then pcall(ns.MaybePropagateRPT) end
         ns._cdmResGen = (ns._cdmResGen or 0) + 1
         if rank then
             ns._spellOrderDirty = true
@@ -3198,7 +3200,7 @@ do
                         t.cdStateGlowStyle = tp.g and tp.st or nil
                         t.cdStateGlowAlpha = tp.g and tp.al or nil
                         t.cdStateLowerAlpha = lar
-                        Spells.Touch(barKey)
+                        Spells.Touch(barKey, nil, true)
                     end
                 elseif d.stem then
                     local st, toCas = d.stem, InCas(d.stem .. "R")
@@ -3214,7 +3216,7 @@ do
                         local t = Target(barKey, key, toCas)
                         if not t then return end
                         t[st .. "R"], t[st .. "G"], t[st .. "B"], t[st .. "A"] = cr, cg, cb, ca
-                        Spells.Touch(barKey)
+                        Spells.Touch(barKey, nil, true)
                     end
                 else
                     local k = d.k
@@ -3232,7 +3234,7 @@ do
                         if not t then return end
                         t[k] = DC(v)
                         if v == nil and not toCas and (rawget(t, k) == nil) and t[k] ~= nil then t[k] = false end
-                        Spells.Touch(barKey)
+                        Spells.Touch(barKey, nil, true)
                     end
                 end
                 slot.items[#slot.items + 1] = it
@@ -3240,6 +3242,304 @@ do
             slots[#slots + 1] = slot
         end
         return slots
+    end
+
+    -- A bar's spell list (dialog only): the import replaces A's list with B's, as if
+    -- every entry A loses were removed in the picker (RemoveTrackedSpell) and B's
+    -- added (AddTrackedSpell). Side tables: ProfileCompare_CDMImport_Plan.md.
+    Spells.SIDE = { "spellDurations", "customSpellDurations", "customSpellIDs" }
+    function Spells.BarName(isB, key)
+        local p = ModProf(isB)
+        local bars = type(p) == "table" and type(p.cdmBars) == "table" and p.cdmBars.bars
+        for _, bd in ipairs(type(bars) == "table" and bars or {}) do
+            if type(bd) == "table" and bd.key == key then return bd.name or key end
+        end
+        return key
+    end
+    function Spells.BuffName(key)
+        local cd = tonumber(tostring(key):match("^c(%d+)$") or "")
+        local sid = tonumber(tostring(key):match("^s(%d+)$") or "")
+        local CV = _G.C_CooldownViewer
+        if cd and CV and CV.GetCooldownViewerCooldownInfo then
+            local ok, info = pcall(CV.GetCooldownViewerCooldownInfo, cd)
+            sid = ok and type(info) == "table" and info.spellID or nil
+        end
+        local name = sid and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid)
+        return name or tostring(key)
+    end
+    -- { [entry] = barKey } over the other bars of one family (ghost and custom_buff bars excepted)
+    function Spells.Holders(ns, prof, isB, barKey, buff)
+        local out, p = {}, ModProf(isB)
+        local bars = type(p) == "table" and type(p.cdmBars) == "table" and p.cdmBars.bars
+        local bsAll = type(prof) == "table" and type(prof.barSpells) == "table" and prof.barSpells or {}
+        for _, bd in ipairs(type(bars) == "table" and bars or {}) do
+            local k = type(bd) == "table" and bd.key
+            local bs = k and k ~= barKey and not bd.isGhostBar and k ~= ns.GHOST_CD_BAR_KEY
+                and bd.barType ~= "custom_buff" and bsAll[k]
+            if type(bs) == "table" and (ns.IsBarBuffFamily(bd) and true or false) == buff then
+                for _, id in ipairs(type(bs.assignedSpells) == "table" and bs.assignedSpells or {}) do
+                    if out[id] == nil then out[id] = k end
+                end
+            end
+        end
+        return out
+    end
+    -- The bar a default-bar buff key sits on instead (cd claim or hosted marker), or nil.
+    function Spells.HeldBy(ns, prof, isB)
+        local hb, hc = Spells.Holders(ns, prof, isB, "buffs", true), Spells.Holders(ns, prof, isB, "buffs", false)
+        return function(key)
+            local cd = tonumber(tostring(key):match("^c(%d+)$") or "")
+            if cd and ns.CdClaimMarker then
+                local m = ns.CdClaimMarker(cd)
+                if hb[m] or hc[m] then return hb[m] or hc[m] end
+                local CV = _G.C_CooldownViewer
+                local ok, info = pcall(CV and CV.GetCooldownViewerCooldownInfo, cd)
+                local sid = ok and type(info) == "table" and info.spellID
+                if sid then return hb[sid] or (ns.HostedBuffMarker and hc[ns.HostedBuffMarker(sid)]) end
+            end
+            return nil
+        end
+    end
+    -- The default bar's order as it renders: B's own order with the flag, else
+    -- present keys in Blizzard's order (gaps keep their slots, as the reconcile).
+    function Spells.BuffOrder(ns, bs, held)
+        local out = {}
+        for i, k in ipairs(type(bs.buffDisplayOrder) == "table" and bs.buffDisplayOrder or {}) do out[i] = k end
+        if bs._buffDisplayOrderUserModified then return out end
+        local rank, n = {}, 0
+        local ok, pool = pcall(ns.EnumerateCDMViewerSpells, true)
+        for _, e in ipairs(ok and type(pool) == "table" and pool or {}) do
+            local k = type(e.cdID) == "number" and ("c" .. e.cdID) or (type(e.sid) == "number" and ("s" .. e.sid)) or nil
+            if k and rank[k] == nil and not held(k) then n = n + 1; rank[k] = n end
+        end
+        local pres = {}
+        for _, k in ipairs(out) do if rank[k] then pres[#pres + 1] = k end end
+        table.sort(pres, function(x, y) return rank[x] < rank[y] end)
+        local j = 0
+        for i, k in ipairs(out) do if rank[k] then j = j + 1; out[i] = pres[j] end end
+        return out
+    end
+    function Spells.ListSig(ns, list)
+        local t = {}
+        for _, id in ipairs(type(list) == "table" and list or {}) do
+            if id ~= 0 then t[#t + 1] = ns.IsEmptySlotMarker(id) and "E" or tostring(id) end
+        end
+        return table.concat(t, ","), #t
+    end
+    function Spells.ListTouch(barKey)
+        local ns = CDM()
+        if not ns then return end
+        ns._spellOrderDirty = true
+        ns._cdmResGen = (ns._cdmResGen or 0) + 1
+        local fr = rawget(ns, "cdmBarFrames")
+        for _, k in ipairs({ barKey, "buffs", ns.GHOST_CD_BAR_KEY or "__ghost_cd" }) do
+            local f = type(fr) == "table" and fr[k]
+            if type(f) == "table" then f._blizzCache = nil; f._prevVisibleCount = nil end
+        end
+        if ns.IsBarBuffFamily and ns.IsBarBuffFamily(barKey) then ns._cdmBuffOrderDirty = true end
+        for _, fn in ipairs({ "RebuildSpellRouteMap", "UpdateCustomBuffAuraTracking", "QueueReanchor" }) do
+            if ns[fn] then pcall(ns[fn]) end
+        end
+        if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then pcall(ns.RefreshFocusKickProxies, "spell-added") end
+        if ns.RefreshCDMIconSettings then pcall(ns.RefreshCDMIconSettings, barKey) end
+    end
+    -- Writes B's list (src: B's entries in order, bb: B's bar for its side tables) into A's bar.
+    function Spells.WriteList(barKey, src, bb, pb, order, flag)
+        local ns = CDM()
+        local okA, spA = pcall(ns and ns.GetActiveSpecProfiles)
+        local prof = okA and Spec(spA)
+        local all = prof and type(prof.barSpells) == "table" and prof.barSpells
+        local ba = all and all[barKey]
+        if type(ba) ~= "table" then return end
+        local DC = EllesmereUI.Lite.DeepCopy
+        local buff = ns.IsBarBuffFamily(barKey) and true or false
+        local GK = ns.GHOST_CD_BAR_KEY or "__ghost_cd"
+        local ES = ns.IsEmptySlotMarker
+        local function Has(t, v) for i, x in ipairs(type(t) == "table" and t or {}) do if x == v then return i end end end
+        local inB, old = {}, {}
+        for _, id in ipairs(src) do inB[id] = true end
+        for i, id in ipairs(type(ba.assignedSpells) == "table" and ba.assignedSpells or {}) do old[i] = id end
+        local store = ns.GetSpellSettingsStoreForProf(prof, "spellSettingsCD", true)
+        local function Ghost()
+            all[GK] = type(all[GK]) == "table" and all[GK] or { assignedSpells = {} }
+            all[GK].assignedSpells = all[GK].assignedSpells or {}
+            return all[GK].assignedSpells
+        end
+        for _, id in ipairs(old) do
+            if id ~= 0 and (ES(id) or not inB[id]) then
+                local custom = type(ba.customSpellIDs) == "table" and ba.customSpellIDs[id]
+                local hosted = ns.HostedBuffMarkerToSpell(id) or (type(ba.hostedBuffSpellIDs) == "table"
+                    and ba.hostedBuffSpellIDs[id] and not ns.ListHasHostedMarker(old, id))
+                for _, t in ipairs(Spells.SIDE) do if type(ba[t]) == "table" then ba[t][id] = nil end end
+                if type(ba.customSpellGroups) == "table" then
+                    for v, p in pairs(ba.customSpellGroups) do if p == id then ba.customSpellGroups[v] = nil end end
+                end
+                if ES(id) and store then store[id] = nil end
+                if not buff and ns.NoteItemEntryRemoved then pcall(ns.NoteItemEntryRemoved, ba, id) end
+                if not buff and not hosted and not custom and type(id) == "number" and id > 0 then
+                    local g = Ghost()
+                    if not Has(g, id) then g[#g + 1] = id end
+                end
+            end
+        end
+        local list, esNext = {}, nil
+        local bStore = type(pb) == "table" and type(pb.spellSettingsCD) == "table" and pb.spellSettingsCD or {}
+        for _, id in ipairs(src) do
+            local nid = id
+            if ES(id) then
+                -- one scan, then counted down: a fresh id per slot, never reused
+                esNext = esNext and (esNext - 1) or ns.NewEmptySlotMarker()
+                nid = esNext
+                if store and type(bStore[id]) == "table" then store[nid] = DC(bStore[id]) end
+            end
+            list[#list + 1] = nid
+            for _, t in ipairs(Spells.SIDE) do
+                local v = type(bb[t]) == "table" and bb[t][id]
+                if v ~= nil and v ~= false then
+                    ba[t] = type(ba[t]) == "table" and ba[t] or {}
+                    ba[t][nid] = DC(v)
+                elseif type(ba[t]) == "table" then
+                    ba[t][nid] = nil
+                end
+            end
+            if type(ba.removedSpells) == "table" then ba.removedSpells[nid] = nil end
+            if type(ba.nativeItems) == "table" and not Has(old, nid) then ba.nativeItems[nid] = nil end
+            if not buff and type(all[GK]) == "table" then
+                local gi = Has(all[GK].assignedSpells, nid)
+                if gi then table.remove(all[GK].assignedSpells, gi) end
+            end
+        end
+        if type(ba.customSpellGroups) == "table" then
+            for v, p in pairs(ba.customSpellGroups) do if inB[p] then ba.customSpellGroups[v] = nil end end
+        end
+        if type(bb.customSpellGroups) == "table" then
+            for v, p in pairs(bb.customSpellGroups) do
+                if inB[p] then
+                    ba.customSpellGroups = type(ba.customSpellGroups) == "table" and ba.customSpellGroups or {}
+                    ba.customSpellGroups[v] = p
+                end
+            end
+        end
+        ba.assignedSpells = type(ba.assignedSpells) == "table" and ba.assignedSpells or {}
+        local al = ba.assignedSpells
+        for i = #al, 1, -1 do al[i] = nil end
+        for i, id in ipairs(list) do al[i] = id end
+        -- hosted buffs: flags follow the markers (B's empty sentinel table kept)
+        local want, flip = {}, false
+        for _, id in ipairs(list) do
+            local hs = ns.HostedBuffMarkerToSpell(id)
+            if hs then want[hs] = true
+            elseif type(id) == "number" and id > 0 and type(bb.hostedBuffSpellIDs) == "table" and bb.hostedBuffSpellIDs[id] then
+                want[id] = true
+            end
+        end
+        if type(ba.hostedBuffSpellIDs) == "table" then
+            for k in pairs(ba.hostedBuffSpellIDs) do if not want[k] then ba.hostedBuffSpellIDs[k] = nil; flip = true end end
+        end
+        if next(want) or type(bb.hostedBuffSpellIDs) == "table" then
+            ba.hostedBuffSpellIDs = type(ba.hostedBuffSpellIDs) == "table" and ba.hostedBuffSpellIDs or {}
+            for k in pairs(want) do
+                if not ba.hostedBuffSpellIDs[k] then ba.hostedBuffSpellIDs[k] = true; flip = true end
+            end
+        end
+        if flip then ns._cdmResGen = (ns._cdmResGen or 0) + 1 end
+        -- plain Blizzard ids held through the keep/drop passes, as the profile import
+        local keep = prof._importKeep
+        for _, id in ipairs(list) do
+            local function M(t) return type(ba[t]) == "table" and ba[t][id] end
+            if type(id) == "number" and id > 0 and not (M("customSpellIDs") or M("customSpellDurations")
+                or M("spellDurations") or M("customSpellGroups")) then
+                keep = type(keep) == "table" and keep or {}
+                keep[id] = true
+            end
+        end
+        prof._importKeep = keep
+        if order then
+            local o = {}
+            for i, k in ipairs(order) do o[i] = k end
+            ba.buffDisplayOrder = o
+            ba._buffDisplayOrderUserModified = flag and true or nil
+        end
+        Spells.ListTouch(barKey)
+        if ns.MaybePropagateRPT then pcall(ns.MaybePropagateRPT) end
+    end
+    -- The import slot of a bar's list ("Spells"), or nil when the lists render the same.
+    function Spells.ListSlot(barKey)
+        local ns = CDM()
+        if not (ns and S.spellB and ns.GetActiveSpecProfiles and ns.IsEmptySlotMarker and ns.IsBarBuffFamily
+            and ns.HostedBuffMarkerToSpell and ns.GetSpellSettingsStoreForProf) then
+            return nil
+        end
+        if barKey == (ns.GHOST_CD_BAR_KEY or "__ghost_cd") then return nil end
+        local okA, spA = pcall(ns.GetActiveSpecProfiles)
+        local pa, pb = okA and Spec(spA), Spec(S.spellB)
+        local ba = pa and type(pa.barSpells) == "table" and pa.barSpells[barKey]
+        local bb = pb and type(pb.barSpells) == "table" and pb.barSpells[barKey]
+        if type(ba) ~= "table" or type(bb) ~= "table" then return nil end
+        local buff, def = ns.IsBarBuffFamily(barKey) and true or false, barKey == "buffs"
+        local holdA = Spells.Holders(ns, pa, false, barKey, buff)
+        local src, tips, reason, order, flag = {}, {}, nil, nil, nil
+        local heldA, heldB
+        for _, id in ipairs(type(bb.assignedSpells) == "table" and bb.assignedSpells or {}) do
+            if id ~= 0 then
+                if holdA[id] and not def then
+                    local key = EntryKey(ns, id)
+                    reason = reason or Lf("'%1$s' is on bar '%2$s'", type(key) == "string" and Spells.BuffName(key)
+                        or SpellName(key), Spells.BarName(false, holdA[id]))
+                end
+                if not (def and holdA[id]) then src[#src + 1] = id end
+            end
+        end
+        local sigB, nB = Spells.ListSig(ns, src)
+        local nA
+        local function SigA()
+            local okL, spL = pcall(ns.GetActiveSpecProfiles)
+            local pl = okL and Spec(spL)
+            local bl = pl and type(pl.barSpells) == "table" and pl.barSpells[barKey]
+            if type(bl) ~= "table" then return nil end
+            local s, n = Spells.ListSig(ns, bl.assignedSpells)
+            if def then
+                local o = Spells.BuffOrder(ns, bl, Spells.HeldBy(ns, pl, false))
+                s, n = s .. "|" .. table.concat(o, ",") .. "|" .. (bl._buffDisplayOrderUserModified and "1" or "0"), #o
+            end
+            return s, n
+        end
+        local sigA
+        sigA, nA = SigA()
+        if def then
+            heldA, heldB = Spells.HeldBy(ns, pa, false), Spells.HeldBy(ns, pb, true)
+            order = Spells.BuffOrder(ns, bb, heldB)
+            flag = bb._buffDisplayOrderUserModified and true or nil
+            sigB, nB = sigB .. "|" .. table.concat(order, ",") .. "|" .. (flag and "1" or "0"), #order
+            for _, k in ipairs(order) do
+                local on = heldA(k)
+                if on then
+                    tips[#tips + 1] = Lf("'%1$s' is on bar '%2$s' in '%3$s': import that bar too",
+                        Spells.BuffName(k), Spells.BarName(false, on), S.aName or "?")
+                end
+            end
+            for _, k in ipairs(Spells.BuffOrder(ns, ba, heldA)) do
+                local on = not heldA(k) and heldB(k)
+                if on then
+                    tips[#tips + 1] = Lf("'%1$s' is on bar '%2$s' in '%3$s': import that bar too",
+                        Spells.BuffName(k), Spells.BarName(true, on), S.bName or "?")
+                end
+            end
+        end
+        if sigA == nil or sigA == sigB then return nil end
+        if ns.HasRPTSync and ns.HasRPTSync() then
+            tips[#tips + 1] = L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
+        end
+        local slot = { title = L("Spells"), frame = _G.EllesmereUIFrame, items = {},
+            note = L("Replaces the spell list of this bar"), tip = #tips > 0 and table.concat(tips, "\n") or nil }
+        slot.items[1] = { part = L("Spells"), a = Lf("%1$d spells", nA or 0), b = Lf("%1$d spells", nB),
+            spell = true, list = true, frame = slot.frame, kind = "dropdown", reason = reason,
+            val = { n = 1, sigB },
+            get = function() return (SigA()) end,
+            -- runs only with B's list (undo's record and repaint pass other values)
+            set = function(v) if v == sigB then Spells.WriteList(barKey, src, bb, pb, order, flag) end end,
+            after = function() Spells.ListTouch(barKey) end }
+        return slot
     end
     function Spells.PageSlots()
         if EllesmereUI:GetActiveModule() ~= CDM_FOLDER or EllesmereUI:GetActivePage() ~= CDM_PAGE
@@ -3249,7 +3549,10 @@ do
         local PV = EllesmereUI.PageVariants
         local v = PV and PV(CDM_FOLDER, CDM_PAGE)
         local key = v and v.currentKey
-        return key ~= nil and Spells.Slots(key) or {}
+        local slots = key ~= nil and Spells.Slots(key) or {}
+        local ls = key ~= nil and Spells.ListSlot(key)
+        if ls then slots[#slots + 1] = ls end
+        return slots
     end
 
     -- Labels for the tab tooltip: one per spell.
@@ -4729,7 +5032,7 @@ do
         for _, s in ipairs(slots) do
             local sec = SectionOf(s.frame) or s.title
             for _, it in ipairs(s.items) do
-                local e = { sec = sec, it = it, key = Key(s, it, seen), note = s.note }
+                local e = { sec = sec, it = it, key = Key(s, it, seen), note = s.note, tip = s.tip }
                 -- a removal: B holds nothing for it (it.rm); importable ones carry no raw
                 local kind = it.ovr and ((it.rm or (not it.reason and it.raw == nil)) and "rm" or "ov") or "base"
                 local list = lists[kind]
@@ -4750,7 +5053,7 @@ do
                 if e.sec ~= last then
                     last = e.sec
                     n = n + 1
-                    Dress(Line(n), y, HEAD_H, e.sec, nil, nil, kind and "sub", e.note)
+                    Dress(Line(n), y, HEAD_H, e.sec, nil, nil, kind and "sub", e.note, e.tip)
                     y = y + HEAD_H
                 end
                 n = n + 1
