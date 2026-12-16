@@ -3328,10 +3328,21 @@ do
         for i, k in ipairs(out) do if rank[k] then j = j + 1; out[i] = pres[j] end end
         return out
     end
-    function Spells.ListSig(ns, list)
+    -- barKey (a cooldown bar on WoW Forever): a rank reads as its slot's own
+    -- spell, so a list the menu moved to the own spell matches B's rank
+    function Spells.ListSig(ns, list, barKey)
+        local RS = barKey and EllesmereUI.IS_FOREVER and ns.CDMRankName and rawget(ns, "_cdmRankSlot")
+        if RS and ns.IsBarBuffFamily(barKey) then RS = nil end
         local t = {}
         for _, id in ipairs(type(list) == "table" and list or {}) do
-            if id ~= 0 then t[#t + 1] = ns.IsEmptySlotMarker(id) and "E" or tostring(id) end
+            if id ~= 0 then
+                local k = id
+                if RS and type(id) == "number" and id > 0 then
+                    local ok, own = pcall(RS.Find, barKey, id)
+                    if ok and own and ns.CDMRankName(own) ~= nil then k = own end
+                end
+                t[#t + 1] = ns.IsEmptySlotMarker(id) and "E" or tostring(k)
+            end
         end
         return table.concat(t, ","), #t
     end
@@ -3508,14 +3519,14 @@ do
                 if not (def and holdA[id]) then src[#src + 1] = id end
             end
         end
-        local sigB, nB = Spells.ListSig(ns, src)
+        local sigB, nB = Spells.ListSig(ns, src, barKey)
         local nA
         local function SigA()
             local okL, spL = pcall(ns.GetActiveSpecProfiles)
             local pl = okL and Spec(spL)
             local bl = pl and type(pl.barSpells) == "table" and pl.barSpells[barKey]
             if type(bl) ~= "table" then return nil end
-            local s, n = Spells.ListSig(ns, bl.assignedSpells)
+            local s, n = Spells.ListSig(ns, bl.assignedSpells, barKey)
             if def then
                 local o = Spells.BuffOrder(ns, bl, Spells.HeldBy(ns, pl, false))
                 s, n = s .. "|" .. table.concat(o, ",") .. "|" .. (bl._buffDisplayOrderUserModified and "1" or "0"), #o
