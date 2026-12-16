@@ -2997,8 +2997,8 @@ local function MenuNote(folder, page, key)
     local r = S.rows[folder] and S.rows[folder][page]
     local e = r and r.variants and r.variants[key]
     if not e then return nil end
-    -- an entry only in A: a grey note (no edge: DropdownNotePill marks counts)
-    if e.onlyA then return "|cff8a8a92" .. Lf("only in %1$s", ShortName(S.aName)) .. "|r" end
+    -- an entry only in A has no note (concept A); while peeking it is struck
+    if e.onlyA then return nil end
     if e.n > 0 then return tostring(e.n) end
     return nil
 end
@@ -3032,13 +3032,55 @@ local function MenuStrike(folder, page, key)
     return e and e.onlyA and true or false
 end
 
+-- B's entries missing in A, listed after the menu's own: each { text, key,
+-- style }, style(row, lbl, onImport) dresses the menu's row (CompareExtraRow).
 local function MenuExtras(folder, page)
     if not (S.active and S.passDone) then return nil end
     local r = S.rows[folder] and S.rows[folder][page]
     if not (r and r.onlyB and #r.onlyB > 0) then return nil end
-    local out, note = {}, Lf("only in %1$s", ShortName(S.bName))
-    for i, e in ipairs(r.onlyB) do out[i] = { text = e.text, note = note, key = e.key } end
+    local out = {}
+    for i, e in ipairs(r.onlyB) do
+        out[i] = { text = e.text, key = e.key, style = EllesmereUI.CompareExtraRow }
+    end
     return out
+end
+
+-- A menu row for an entry only B has: laid out as the menu's own entries,
+-- its name in the compare colour. onImport (an entry the import can add):
+-- hovered, the row is tinted and shows an Import button at its right end;
+-- the click runs onImport (the caller closes its menu there). On a reused
+-- row (Data Bars keeps its rows) the button is made once.
+function EllesmereUI.CompareExtraRow(row, lbl, onImport)
+    lbl:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
+    lbl:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    local btn = row._cmpImport
+    if not btn and onImport then
+        btn = CreateFrame("Button", nil, row)
+        PP.Size(btn, 56, 16)
+        PP.Point(btn, "RIGHT", row, "RIGHT", -6, 0)
+        btn:SetFrameLevel(row:GetFrameLevel() + 2)
+        EllesmereUI.MakeStyledButton(btn, L("Import"), 11, Take.BTN_COLOURS, function()
+            local fn = row._cmpImportFn
+            if fn then fn() end
+        end)
+        local hl = row:CreateTexture(nil, "ARTWORK")
+        hl:SetAllPoints()
+        hl:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.08)
+        hl:Hide()
+        local function Hover(on)
+            on = on and row._cmpImportFn ~= nil
+            hl:SetShown(on)
+            btn:SetShown(on)
+        end
+        row:EnableMouse(true)
+        row:HookScript("OnEnter", function() Hover(true) end)
+        row:HookScript("OnLeave", function() if not row:IsMouseOver() then Hover(false) end end)
+        btn:HookScript("OnLeave", function() if not row:IsMouseOver() then Hover(false) end end)
+        btn:Hide()
+        row._cmpImport = btn
+    end
+    row._cmpImportFn = onImport
+    if btn and not onImport then btn:Hide() end
 end
 
 local menuButtons = setmetatable({}, { __mode = "k" })
@@ -3101,8 +3143,9 @@ local function SelectorBadge(btn)
     PP.Point(b, "RIGHT", btn, "RIGHT", -30, 0)
     local edge = b:CreateTexture(nil, "OVERLAY", nil, 7)
     edge:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
-    PP.Point(edge, "TOPLEFT", btn, "TOPLEFT", 0, -3)
-    PP.Point(edge, "BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 3)
+    -- inside the field, clear of its border
+    PP.Point(edge, "TOPLEFT", btn, "TOPLEFT", 4, -5)
+    PP.Point(edge, "BOTTOMLEFT", btn, "BOTTOMLEFT", 4, 5)
     PP.Width(edge, 2)
     function b:SetCount(n)
         b._n = n

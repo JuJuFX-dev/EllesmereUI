@@ -710,7 +710,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
             for idx = #bars + 1, #rows do rows[idx]:Hide() end
 
-            -- Compare Profiles: B's bars missing in A, greyed, not selectable.
+            -- Compare Profiles: B's bars missing in A (CompareExtraRow), not selectable.
             local cmpExtras = EllesmereUI.CompareMenuExtras
                 and EllesmereUI.CompareMenuExtras("EllesmereUIDataBars", PAGE_DATABARS) or {}
             menu._cmpRows = menu._cmpRows or {}
@@ -726,18 +726,14 @@ initFrame:SetScript("OnEvent", function(self)
                     lbl:SetWordWrap(false)
                     lbl:SetMaxLines(1)
                     lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
-                    local pill = EllesmereUI.DropdownNotePill(row, e.note)
-                    pill:SetAlpha(0.6)
-                    pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-                    lbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
-                    row._lbl, row._pill = lbl, pill
+                    row._lbl = lbl
                     cmpRows[i] = row
                 end
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, -mH)
                 row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -1, -mH)
                 row._lbl:SetText(e.text or "")
-                row._pill:SetCount(e.note)
+                if e.style then e.style(row, row._lbl) end
                 row:Show()
                 mH = mH + ITEM_H
             end

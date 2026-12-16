@@ -2853,14 +2853,15 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     end
                 end
 
-                -- Compare Profiles: the other profile's bars missing here, greyed, not
-                -- selectable; one the import can add opens the import dialog for it.
+                -- Compare Profiles: the other profile's bars missing here (CompareExtraRow),
+                -- not selectable; one the import can add shows an Import button on hover
+                -- that opens the import dialog for it.
                 local cmpExtras = EllesmereUI.CompareMenuExtras
                     and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", PAGE_BUFF_BARS)
                 local cmpImport = EllesmereUI.CompareImportEntry
                 for _, e in ipairs(cmpExtras or {}) do
                     local imp = cmpImport and e.key and cmpImport(e.key, true)
-                    local row = CreateFrame(imp and "Button" or "Frame", nil, inner)
+                    local row = CreateFrame("Frame", nil, inner)
                     row:SetHeight(ITEM_H)
                     row:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
                     row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
@@ -2872,19 +2873,11 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     lbl:SetWordWrap(false); lbl:SetMaxLines(1)
                     lbl:SetPoint("LEFT", row, "LEFT", 18, 0)
                     lbl:SetText(e.text)
-                    local pill = EllesmereUI.DropdownNotePill(row, e.note)
-                    pill:SetAlpha(0.6)
-                    pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-                    lbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
-                    if imp then
-                        local hl = row:CreateTexture(nil, "ARTWORK")
-                        hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 1); hl:SetAlpha(0)
-                        row:SetScript("OnEnter", function() hl:SetAlpha(hlA) end)
-                        row:SetScript("OnLeave", function() hl:SetAlpha(0) end)
-                        row:SetScript("OnClick", function()
+                    if e.style then
+                        e.style(row, lbl, imp and function()
                             menu:Hide()
                             cmpImport(e.key)
-                        end)
+                        end or nil)
                     end
                     mH = mH + ITEM_H
                 end

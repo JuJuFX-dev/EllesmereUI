@@ -507,8 +507,8 @@ local function DDNotePill(row, text, tip)
         local c = EllesmereUI.COMPARE_RGB
         local edge = pill:CreateTexture(nil, "OVERLAY", nil, 7)
         edge:SetColorTexture(c[1], c[2], c[3], 0.95)
-        edge:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -3)
-        edge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 3)
+        edge:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -5)
+        edge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 5)
         PP.Width(edge, 2)
     end
     pill._tip = tip
@@ -1112,8 +1112,9 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
         end -- divider else
     end -- for order
 
-    -- Optional .extraItems() -> { { text=..., note=... }, ... }: greyed rows after
+    -- Optional .extraItems() -> { { text=..., note=..., style=... }, ... }: rows after
     -- the list that stand for values outside order; never selectable, not menu items.
+    -- style(row, lbl) dresses the row (Compare Profiles); else greyed with a note pill.
     local extras = not _moSearchable and _menuOpts and _menuOpts.extraItems and _menuOpts.extraItems()
     if extras and #extras > 0 then
         for _, e in ipairs(extras) do
@@ -1128,7 +1129,9 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
             lbl:SetJustifyH("LEFT")
             lbl:SetWordWrap(false)
             lbl:SetText(e.text or "")
-            if e.note then
+            if e.style then
+                e.style(row, lbl)
+            elseif e.note then
                 local pill = DDNotePill(row, e.note)
                 pill:SetAlpha(0.6)
                 pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)

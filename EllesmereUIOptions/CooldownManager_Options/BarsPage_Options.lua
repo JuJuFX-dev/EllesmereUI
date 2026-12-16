@@ -1001,7 +1001,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             end -- else (not ghost bar)
             end -- for displayList
 
-            -- Compare Profiles: B's bars missing in A, greyed, not selectable.
+            -- Compare Profiles: B's bars missing in A (CompareExtraRow), not selectable.
             local cmpExtras = EllesmereUI.CompareMenuExtras
                 and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", "CDM Bars")
             for _, e in ipairs(cmpExtras or {}) do
@@ -1017,10 +1017,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 lbl:SetWordWrap(false); lbl:SetMaxLines(1)
                 lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
                 lbl:SetText(e.text)
-                local pill = EllesmereUI.DropdownNotePill(row, e.note)
-                pill:SetAlpha(0.6)
-                pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-                lbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                if e.style then e.style(row, lbl) end
                 mH = mH + ITEM_H
             end
 
