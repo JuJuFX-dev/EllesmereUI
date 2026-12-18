@@ -2191,7 +2191,7 @@ do
             col1 = math.max(col1, math.min(fs:GetStringWidth() or 0, 220) + ind)
             local right
             if row.only then
-                right = NextCell(Lf("only in %1$s", ShortName(row.only)), CMP_R, CMP_G, CMP_B, 1)
+                right = NextCell(Lf("Only in '%1$s'", ShortName(row.only)), CMP_R, CMP_G, CMP_B, 1)
             elseif row.note then
                 right = NextCell(row.note, 1, 1, 1, 0.6)
             elseif row.n and row.sub then
@@ -3404,10 +3404,34 @@ local function SelectorBadge(btn)
     PP.Point(edge, "TOPLEFT", btn, "TOPLEFT", 4, -5)
     PP.Point(edge, "BOTTOMLEFT", btn, "BOTTOMLEFT", 4, 5)
     PP.Width(edge, 2)
+    -- The button's own text ends before the badge ("..."); a button too
+    -- narrow for both keeps only the number. Its right anchor is restored
+    -- when the badge goes (b:Release).
     function b:SetCount(n)
         b._n = n
         fs:SetText(Lf("%1$d differ", n))
-        PP.Width(b, math.ceil(fs:GetUnboundedStringWidth() or 60))
+        local w = fs:GetUnboundedStringWidth() or 60
+        local bw = btn:GetWidth() or 0
+        if bw > 0 and bw - 30 - w - 6 - 12 < 40 then
+            fs:SetText(tostring(n))
+            w = fs:GetUnboundedStringWidth() or 20
+        end
+        PP.Width(b, math.ceil(w))
+        local lbl = FrameText(btn)
+        if lbl and lbl ~= b._lbl then
+            b:Release()
+            for i = 1, lbl:GetNumPoints() do
+                local pt, rel, rp, x, y = lbl:GetPoint(i)
+                if pt == "RIGHT" then b._lblRight = { rel, rp, x, y } end
+            end
+            b._lbl = lbl
+        end
+        if lbl then lbl:SetPoint("RIGHT", b, "LEFT", -6, 0) end
+    end
+    function b:Release()
+        local lbl, r = b._lbl, b._lblRight
+        if lbl and r then lbl:SetPoint("RIGHT", r[1], r[2], r[3], r[4]) end
+        b._lbl, b._lblRight = nil, nil
     end
     b:SetScript("OnEnter", function()
         -- above the button: under it the card would cover the list it opens
@@ -3418,7 +3442,7 @@ local function SelectorBadge(btn)
     btn._euiCmpSel = b
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(btn) then
-        Pool.Attach(btn, b, "_euiCmpSel", function(h) h._stale = true; h._rows = nil end)
+        Pool.Attach(btn, b, "_euiCmpSel", function(h) h._stale = true; h._rows = nil; h:Release() end)
     end
     return b
 end
@@ -3468,8 +3492,7 @@ local function UpdateSelectorBadges()
             for _, e in ipairs(entries or {}) do
                 if e.n and e.n > 0 then
                     n = n + 1
-                    rows[#rows + 1] = { part = e.text, a = e.only and "-" or tostring(e.n), b = e.only or "-",
-                        partGone = e.only ~= nil and e.only == S.aName }
+                    rows[#rows + 1] = { part = e.text, a = e.only and "" or tostring(e.n), b = e.only or "" }
                 end
             end
             if n > 0 then
@@ -3479,6 +3502,7 @@ local function UpdateSelectorBadges()
                 b:Show()
             elseif btn._euiCmpSel then
                 btn._euiCmpSel:Hide()
+                btn._euiCmpSel:Release()
                 btn._euiCmpSel._rows = nil
             end
         elseif btn._euiCmpStruck then
@@ -3536,11 +3560,11 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
         for vk, e in pairs(r.variants) do
             if (e.onlyA or (e.n or 0) > 0) and v.group(vk) == key then
                 rows[#rows + 1] = { part = v.label and v.label(vk) or tostring(vk),
-                    a = e.onlyA and "-" or tostring(e.n), b = e.onlyA and S.aName or "-", partGone = e.onlyA and true or nil }
+                    a = e.onlyA and "" or tostring(e.n), b = e.onlyA and S.aName or "" }
             end
         end
         for _, e in ipairs(r.onlyB or {}) do
-            if v.group(e.key) == key then rows[#rows + 1] = { part = e.text, a = "-", b = S.bName } end
+            if v.group(e.key) == key then rows[#rows + 1] = { part = e.text, a = "", b = S.bName } end
         end
         table.sort(rows, function(x, y) return tostring(x.part) < tostring(y.part) end)
         return #rows, rows
@@ -4534,7 +4558,7 @@ do
                 if Spells.TbbPlace(ns, aBars, aKeys, tb.bars, bKeys, bi) == "note" then
                     tips[#tips + 1] = Lf("'%1$s' comes ungrouped: '%2$s' holds the bars of its group in another arrangement", label, S.aName or "?")
                 end
-                slot.items[#slot.items + 1] = { part = label, a = "-", b = Lf("only in %1$s", ShortName(S.bName)),
+                slot.items[#slot.items + 1] = { part = label, a = L("None"), b = Lf("Only in '%1$s'", ShortName(S.bName)),
                     tbbKey = k, spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
                     get = function() return Has(k) end,
                     -- runs only with true (undo's record passes false)
@@ -4776,7 +4800,7 @@ local function PushCounts(clear)
     if byElem then
         for _, r in ipairs(byElem) do
             unlockList[#unlockList + 1] = r
-            unlockLines[#unlockLines + 1] = r.text .. ": " .. (r.note or Lf("only in %1$s", r.only or "?"))
+            unlockLines[#unlockLines + 1] = r.text .. ": " .. (r.note or Lf("Only in '%1$s'", r.only or "?"))
         end
         unlockN = #byElem
     end
