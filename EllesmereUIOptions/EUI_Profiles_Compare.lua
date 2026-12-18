@@ -1093,10 +1093,28 @@ local function EnsureMark(region)
     end
     function m._setDashed(on, gold)
         local g = gold and (EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 })
-        if g then bar:SetColorTexture(g[1], g[2], g[3], 0.95) else bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95) end
+        -- gold (or grey dashes) at the top running into teal at the bottom,
+        -- as the tint runs left to right
+        if g and CreateColor and bar.SetGradient then
+            bar:SetColorTexture(1, 1, 1, 1)
+            bar:SetGradient("VERTICAL", CreateColor(CMP_R, CMP_G, CMP_B, 0.95), CreateColor(g[1], g[2], g[3], 0.95))
+        elseif g then
+            bar:SetColorTexture(g[1], g[2], g[3], 0.95)
+        elseif CreateColor and bar.SetGradient then
+            bar:SetColorTexture(1, 1, 1, 1)
+            local c = CreateColor(CMP_R, CMP_G, CMP_B, 0.95)
+            bar:SetGradient("VERTICAL", c, c)
+        else
+            bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
+        end
         m._gold = (gold and not on) or nil
         bar:SetShown(not on)
-        for i = 1, #dash do dash[i]:SetShown(on and true or false) end
+        local ge = Take.GREY_EDGE
+        for i = 1, #dash do
+            local t = (i - 1) / (#dash - 1)
+            dash[i]:SetColorTexture(ge[1] + (CMP_R - ge[1]) * t, ge[2] + (CMP_G - ge[2]) * t, ge[3] + (CMP_B - ge[3]) * t, 1)
+            dash[i]:SetShown(on and true or false)
+        end
         m._dashed = on or nil
         m._shade()
     end
@@ -1582,6 +1600,21 @@ do
         -- past MAX_ROWS: the rest is counted (an equal Base line is no
         -- difference) and left to the dialog; a Base line keeps its override
         local moreN = 0
+        -- locked lines go first, from the end, so every line Import all
+        -- counts keeps its place (not one of a Base/override pair)
+        for q = #rows, 1, -1 do
+            if #rows <= MAX_ROWS then break end
+            local r = rows[q]
+            local paired = r.eq or r.d.baseOwn or r.d.base or (rows[q + 1] and rows[q + 1].d.baseOwn == r.d)
+            if r.lock and not r.act and not paired then
+                table.remove(rows, q)
+                moreN = moreN + 1
+            end
+        end
+        if moreN > 0 then
+            anyLock = false
+            for _, r in ipairs(rows) do anyLock = anyLock or r.lock ~= nil end
+        end
         if #rows > MAX_ROWS then
             local cut = MAX_ROWS
             if rows[cut].d.eq or rows[cut + 1].d.baseOwn == rows[cut].d then cut = cut - 1 end
@@ -5003,7 +5036,9 @@ local function Walk()
             HideMark(region)
         end
     end
-    if #markedNow > 0 and not S.peekBuild then Take.MarkDashes(markedNow) end
+    if #markedNow > 0 then
+        if S.peekBuild then Take.PeekDashes(markedNow) else Take.MarkDashes(markedNow) end
+    end
     -- An entry in A only: no marks, it counts as one row (the strip says so).
     if S.onlyInA then pageN, labels = OnlyInA() end
     -- CDM Bars: the shown bar's spells (count and preview icons).
@@ -5906,6 +5941,10 @@ do
     function Take.MarkDashes(regions)
         -- open: true, or "ov" when every line that can be imported is an override line
         local open = {}
+        -- kept by row title (and its occurrence) for Hold to Peek's build,
+        -- which cannot read what A can import (Take.PeekDashes)
+        local kinds, seen = {}, {}
+        Take.peekKinds = kinds
         for _, s in ipairs(Take.Snap(regions)) do
             for _, it in ipairs(s.items) do
                 if not it.reason then
@@ -5915,7 +5954,26 @@ do
         end
         for _, r in ipairs(regions) do
             local m = r._euiCmpMark
-            if m and m._setDashed then m._setDashed(not open[r], open[r] == "ov") end
+            if m and m._setDashed then
+                m._setDashed(not open[r], open[r] == "ov")
+                local t = tostring(m._title)
+                seen[t] = (seen[t] or 0) + 1
+                kinds[t .. "\31" .. seen[t]] = { not open[r], open[r] == "ov" }
+            end
+        end
+    end
+    -- Hold to Peek: B's build of the page takes each row's look from A's
+    -- walk before it (a row only B has stays teal)
+    function Take.PeekDashes(regions)
+        local kinds, seen = Take.peekKinds or {}, {}
+        for _, r in ipairs(regions) do
+            local m = r._euiCmpMark
+            if m and m._setDashed then
+                local t = tostring(m._title)
+                seen[t] = (seen[t] or 0) + 1
+                local k = kinds[t .. "\31" .. seen[t]]
+                m._setDashed(k and k[1] or false, k and k[2] or nil)
+            end
         end
     end
 
@@ -5945,17 +6003,14 @@ do
         return k .. "\31" .. seen[k]
     end
 
-    -- A profile name as a pill in its colour, as on the banner (A: accent,
-    -- B: compare colour); SetPill names it, cut to maxW (full name on hover).
+    -- A profile name as on the strip (ProfilePill): a 2px stroke left of
+    -- it, A's in the accent, B's (and B's text) in the compare colour;
+    -- SetPill names it, cut to maxW (full name on hover).
     function Take.Pill(parent, isB, h, size)
-        local p = EllesmereUI.MakePill(parent, h)
-        p._isB = isB
-        local fs = EllesmereUI.MakeFont(p._top, size, nil, 1, 1, 1, 1)
-        fs:SetWordWrap(false)
-        fs:SetJustifyH("LEFT")
-        fs:SetPoint("LEFT", p, "LEFT", 8, 0)
-        p._text = fs
-        HoverTip(p, function() return p._name or "" end)
+        local p = ProfilePill(parent, isB)
+        PP.Height(p, h)
+        local path, _, flags = p._text:GetFont()
+        if path then p._text:SetFont(path, size, flags or "") end
         return p
     end
     function Take.SetPill(p, name, maxW)
@@ -5964,11 +6019,10 @@ do
         p._text:SetText(esc(p._name))
         local w = math.min(p._text:GetStringWidth() or 0, maxW)
         p._text:SetWidth(w)
+        PP.Width(p, w + 8)
         local r, g, b = AccentRGB()
-        if p._isB then r, g, b = CMP_R, CMP_G, CMP_B end
-        p:SetFill(r, g, b, 0.1)
-        p._text:SetTextColor(r, g, b, 1)
-        p:SetPillWidth(w + 16)
+        p._stroke:SetColorTexture(p._isB and CMP_R or r, p._isB and CMP_G or g, p._isB and CMP_B or b, 1)
+        if p._isB then p._text:SetTextColor(CMP_R, CMP_G, CMP_B, 1) else p._text:SetTextColor(1, 1, 1, 1) end
     end
 
     local function UpdateCount()
@@ -6219,10 +6273,21 @@ do
 
     -- The dialog's height follows its list (listH): head 88, the list, 16 to
     -- the footer, the footer (its text next to the buttons, room kept for its
-    -- longest text so ticking never moves it); at least 260, at most 70 % of
-    -- the screen, past that the list scrolls.
+    -- longest text so ticking never moves it); at least 260, at most the
+    -- settings window less 80 (and 70 % of the screen), past that the list
+    -- scrolls. It runs at the settings window's scale, never wider than it.
     function Take.DlgLayout(listH)
         local f = dlg
+        local mf = EllesmereUI._mainFrame
+        local pes = f:GetParent() and f:GetParent():GetEffectiveScale()
+        local mfH
+        if mf and mf.GetEffectiveScale and pes and pes > 0 then
+            local k = mf:GetEffectiveScale() / pes
+            local mw, mh = mf:GetWidth(), mf:GetHeight()
+            if type(mw) == "number" and mw > 0 then k = k * math.min(1, (mw - 80) / DLG_W) end
+            if k > 0 then f:SetScale(k) end
+            if type(mh) == "number" and mh > 0 then mfH = mh * mf:GetEffectiveScale() / f:GetEffectiveScale() - 80 end
+        end
         local nOv, nRm = 0, 0
         for _ in pairs(f._ovKeys) do nOv = nOv + 1 end
         for _ in pairs(f._rmKeys) do nRm = nRm + 1 end
@@ -6235,6 +6300,7 @@ do
         local footH = math.max(27, textH) + 26
         local es, ues = f:GetEffectiveScale(), UIParent:GetEffectiveScale()
         local maxH = (es and es > 0) and UIParent:GetHeight() * ues / es * 0.7 or 600
+        if mfH and mfH < maxH then maxH = mfH end
         local h = math.max(260, math.min(88 + listH + 16 + footH, maxH))
         PP.Height(f, h)
         if f._brd and f._brd.Fit then f._brd:Fit() end
@@ -6317,7 +6383,7 @@ do
         end)
         f._allBtn, f._allApply, f._allDash = allBtn, allApply, dash
         f._colA = Take.Pill(cols, false, 18, 10)
-        f._colA:SetPoint("RIGHT", cols, "LEFT", COL_A + 8, 0)
+        f._colA:SetPoint("RIGHT", cols, "LEFT", COL_A, 0)
         f._colB = Take.Pill(cols, true, 18, 10)
         f._colB:SetPoint("LEFT", cols, "LEFT", COL_B - 8, 0)
         local hr2 = f:CreateTexture(nil, "ARTWORK")
