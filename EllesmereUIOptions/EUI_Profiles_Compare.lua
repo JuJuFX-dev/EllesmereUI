@@ -1421,8 +1421,12 @@ do
             a = EllesmereUI.MakeFont(f, 11, nil, 1, 1, 1, 1),
             b = EllesmereUI.MakeFont(f, 11, nil, CMP_R, CMP_G, CMP_B, 1),
             arrow = f:CreateTexture(nil, "ARTWORK"),
+            eq = EllesmereUI.MakeFont(f, 11, nil, ARROW_RGB[1], ARROW_RGB[2], ARROW_RGB[3], 1),
             aSw = Swatch(), bSw = Swatch(),
         }
+        ln.eq:SetText("=")
+        ln.eq:SetJustifyH("CENTER")
+        ln.eq:SetWidth(ARROW)
         for _, fs in ipairs({ ln.name, ln.a, ln.b }) do
             fs:SetJustifyH("LEFT")
             fs:SetWordWrap(false)
@@ -1437,6 +1441,7 @@ do
         for _, r in ipairs({ ln.name, ln.a, ln.b, ln.arrow, ln.aSw.brd, ln.aSw.fill, ln.bSw.brd, ln.bSw.fill }) do
             r:SetShown(on)
         end
+        ln.eq:Hide()
         if not on and EllesmereUI.SetStrike then
             EllesmereUI.SetStrike(ln.name, false)
             EllesmereUI.SetStrike(ln.b, false)
@@ -1509,18 +1514,28 @@ do
         local take = acts.take or {}
         local rows, anyBtn = {}, false
         local inHead, incl = acts.inHead or {}, acts.incl or {}
+        local idx, moved = {}, {}
         for i, d in ipairs(diffs) do
+            idx[d] = i
+            if d.baseOwn then moved[d.baseOwn] = true end
+        end
+        local function Add(d, i)
             -- in one profile only (d.only): one cell naming it, no arrow;
             -- a setting its first line's button takes (inHead): no line
-            if not inHead[i] then
-                local n = incl[i]
-                rows[#rows + 1] = { esc(d.part),
-                    esc(d.onlyText or d.aList and table.concat(d.aList, ", ") or d.a),
-                    d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
-                    d = d, act = take[i],
-                    incl = n and (n == 1 and L("includes 1 setting") or Lf("includes %1$d settings", n)) or nil }
-                if take[i] then anyBtn = true end
-            end
+            if i and inHead[i] then return end
+            local n = i and incl[i]
+            rows[#rows + 1] = { esc(d.cardPart or d.part),
+                esc(d.onlyText or d.aList and table.concat(d.aList, ", ") or d.a),
+                d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
+                d = d, act = i and take[i], eq = d.eq,
+                incl = n and (n == 1 and L("includes 1 setting") or Lf("includes %1$d settings", n)) or nil }
+            if i and take[i] then anyBtn = true end
+        end
+        for i, d in ipairs(diffs) do
+            -- an override line: its Base line right over it (Feedback 8)
+            if d.baseOwn then Add(d.baseOwn, idx[d.baseOwn])
+            elseif d.base then Add(d.base) end
+            if not moved[d] then Add(d, i) end
         end
         local btnW = anyBtn and (Take.BTN_W + GAP) or 0
         -- natural widths of A's and B's cells (a colour's swatch before its text)
@@ -1643,10 +1658,14 @@ do
                 if k == 1 then
                     ln.arrow:ClearAllPoints()
                     ln.arrow:SetPoint("LEFT", f, "TOPLEFT", x, yc)
+                    ln.eq:ClearAllPoints()
+                    ln.eq:SetPoint("LEFT", f, "TOPLEFT", x, yc)
                     x = x + ARROW + 6
                 end
             end
-            ln.arrow:SetShown(not d.onlyText)
+            -- an equal Base line (eq): "=" in the arrow's place
+            ln.arrow:SetShown(not d.onlyText and not r.eq)
+            ln.eq:SetShown(r.eq and true or false)
             -- what its button takes along, grey under the values
             if r.incl then
                 nCont = nCont + 1
@@ -2888,8 +2907,23 @@ local function RowDiffs(cfg, aRow, bRow)
                 local ta, ar, ag, ab = Text(xa, S.ovA)
                 local tb, br, bg, bb = Text(xb, S.ovB)
                 local part = parts[j]
+                -- the card's Base line over it: the setting's own line, else
+                -- A's base value on both sides (eq, no button)
+                local pre = #accs > 1 and (part .. ": ") or ""
+                local own, base
+                for _, d in ipairs(diffs or {}) do
+                    if d.acc == j and not d.item and not d.list and not d.ovr then own = d end
+                end
+                if own then
+                    own.cardPart = pre .. L("Base value")
+                else
+                    local t, r, g, b = ChipText(acc, aRow[j])
+                    base = { part = pre .. L("Base value"), a = t or "?", b = t or "?", eq = true,
+                        aR = r, aG = g, aB = b, bR = r, bG = g, bB = b }
+                end
                 diffs = diffs or {}
                 diffs[#diffs + 1] = { part = Lf("%1$s (override '%2$s')", part, S.ovName or "?"),
+                    cardPart = pre .. Lf("Override '%1$s'", S.ovName or "?"), baseOwn = own, base = base,
                     basePart = part, ovr = true, rm = not xb.has or nil, aNone = not xa.has or nil, fks = cand, acc = j, accRef = acc,
                     a = ta or "?", aR = ar, aG = ag, aB = ab, b = tb or "?", bR = br, bG = bg, bB = bb }
             end
