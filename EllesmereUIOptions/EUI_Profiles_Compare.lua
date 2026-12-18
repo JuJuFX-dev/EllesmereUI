@@ -1705,7 +1705,8 @@ do
                 nCont = nCont + 1
                 local hfs = Cont(nCont)
                 hfs:SetText(r.head)
-                hfs:SetTextColor(NAME_RGB[1], NAME_RGB[2], NAME_RGB[3], 1)
+                -- grey as the dialog's section heads: a head, not a line without values
+                hfs:SetTextColor(0x8a / 255, 0x8a / 255, 0x92 / 255, 1)
                 hfs:ClearAllPoints()
                 hfs:SetPoint("LEFT", f, "TOPLEFT", PAD, -(y + HEAD / 2))
                 hfs:SetWidth(math.max(1, w - 2 * PAD))
@@ -2210,7 +2211,9 @@ do
         return t
     end
 
-    function EllesmereUI.ShowCompareList(owner, title, rows)
+    -- opts (optional): head = the left column's head (default "Tab"),
+    -- up = above its owner, right edges flush (the selector's badge)
+    function EllesmereUI.ShowCompareList(owner, title, rows, opts)
         if not list then
             list = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
             list:SetFrameStrata("TOOLTIP")
@@ -2227,7 +2230,7 @@ do
             return fs
         end
         local titleFS = NextCell(title, 1, 1, 1, 1)
-        local headL = NextCell(L("Tab"), 1, 1, 1, 0.45)
+        local headL = NextCell(opts and opts.head or L("Tab"), 1, 1, 1, 0.45)
         local headR = NextCell(L("Rows"), 1, 1, 1, 0.45)
         local D = EllesmereUI.COMPARE_COUNT_D or 20
         local col1, col2 = headL:GetStringWidth() or 0, math.max(D, headR:GetStringWidth() or 0)
@@ -2239,7 +2242,10 @@ do
             col1 = math.max(col1, math.min(fs:GetStringWidth() or 0, 220) + ind)
             local right
             if row.only then
-                right = NextCell(Lf("Only in '%1$s'", ShortName(row.only)), CMP_R, CMP_G, CMP_B, 1)
+                -- the profile's own colour: A the accent, B teal
+                local r, g, b = CMP_R, CMP_G, CMP_B
+                if row.only == S.aName then r, g, b = AccentRGB() end
+                right = NextCell(Lf("Only in '%1$s'", ShortName(row.only)), r, g, b, 1)
             elseif row.note then
                 right = NextCell(row.note, 1, 1, 1, 0.6)
             elseif row.n and row.sub then
@@ -2306,7 +2312,8 @@ do
         for i = ns + 1, #seps do seps[i]:Hide() end
         list:SetSize(w, -y + PAD - 2)
         list:ClearAllPoints()
-        list:SetPoint("TOPLEFT", owner, "TOPRIGHT", 10, 6)
+        if opts and opts.up then list:SetPoint("BOTTOMRIGHT", owner, "TOPRIGHT", 0, 4)
+        else list:SetPoint("TOPLEFT", owner, "TOPRIGHT", 10, 6) end
         list:SetClampedToScreen(true)
         list:Show()
         if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(list) end
@@ -2468,11 +2475,15 @@ local function UpdateOnlyButton()
     PP.Point(btn._knob, "LEFT", btn._track, "LEFT", on and 22 or 2, 0)
 end
 
-local function HoverTip(f, textFn)
+-- left: left-aligned, textFn's second value the footer (smaller, dimmer)
+local function HoverTip(f, textFn, left)
     f:EnableMouse(true)
     if f.SetMouseClickEnabled then f:SetMouseClickEnabled(false) end
     f:SetScript("OnEnter", function(self)
-        if EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, textFn()) end
+        if not EllesmereUI.ShowWidgetTooltip then return end
+        if not left then EllesmereUI.ShowWidgetTooltip(self, textFn()); return end
+        local text, foot = textFn()
+        EllesmereUI.ShowWidgetTooltip(self, text, { justify = "LEFT", footer = foot })
     end)
     f:SetScript("OnLeave", function()
         if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
@@ -3327,10 +3338,27 @@ local function MenuTip(folder, page, key)
     end
     local lines = {}
     for i, n in ipairs(order) do
-        if i > 12 then lines[#lines + 1] = Lf("... and %1$d more", #order - 12); break end
+        if i > 12 then lines[#lines + 1] = Lf("and %1$d more", #order - 12); break end
         lines[#lines + 1] = seen[n] > 1 and (n .. " (" .. seen[n] .. ")") or n
     end
-    return table.concat(lines, "\n")
+    return table.concat(lines, "\n"), e.n
+end
+
+-- "1 entry differs" / "N entries differ" (the selector and group cards' title)
+function Take.Differ(n)
+    return n == 1 and L("1 entry differs") or Lf("%1$d entries differ", n)
+end
+
+-- The menu list as a tooltip: left-aligned, its count (the pill's) in the
+-- footer. Returns a pill tip (function) or nil.
+function Take.MenuTipFn(folder, page, key)
+    local text, n = MenuTip(folder, page, key)
+    if not text then return nil end
+    local foot = n and (n == 1 and L("1 setting differs") or Lf("%1$d settings differ", n)) or nil
+    return function(owner, show)
+        if show then EllesmereUI.ShowWidgetTooltip(owner, text, { justify = "LEFT", footer = foot })
+        else EllesmereUI.HideWidgetTooltip() end
+    end
 end
 
 -- An entry only in A (the active profile) is struck through in the menu
@@ -3505,9 +3533,12 @@ local function SelectorBadge(btn)
     end
     b:SetScript("OnEnter", function()
         -- above the button: under it the card would cover the list it opens
-        if b._rows then ShowCard(b, b._title, b._rows, { L("Entry"), L("Rows"), L("Only in") }, nil, { up = true }) end
+        if b._rows then
+            HideCard()
+            EllesmereUI.ShowCompareList(b, b._title, b._rows, { head = L("Entry"), up = true })
+        end
     end)
-    b:SetScript("OnLeave", function() HideCard() end)
+    b:SetScript("OnLeave", function() EllesmereUI.HideCompareList() end)
     b:SetMouseClickEnabled(false)
     btn._euiCmpSel = b
     local Pool = EllesmereUI._Pool
@@ -3562,13 +3593,13 @@ local function UpdateSelectorBadges()
             for _, e in ipairs(entries or {}) do
                 if e.n and e.n > 0 then
                     n = n + 1
-                    rows[#rows + 1] = { part = e.text, a = e.only and "" or tostring(e.n), b = e.only or "" }
+                    rows[#rows + 1] = { text = e.text, n = not e.only and e.n or nil, only = e.only }
                 end
             end
             if n > 0 then
                 local b = SelectorBadge(btn)
                 b:SetCount(n)
-                b._rows, b._title = rows, Lf("%1$d entries differ", n)
+                b._rows, b._title = rows, Take.Differ(n)
                 b:Show()
             elseif btn._euiCmpSel then
                 btn._euiCmpSel:Hide()
@@ -3594,7 +3625,7 @@ end
 function EllesmereUI.CompareSelectorMenu(ddBtn, folder, page)
     ddBtn._menuOpts = {
         notePill = function(key) return MenuNote(folder, page, key) end,
-        noteTip = function(key) return MenuTip(folder, page, key) end,
+        noteTip = function(key) return Take.MenuTipFn(folder, page, key) end,
         extraItems = function() return MenuExtras(folder, page) end,
         strike = function(key) return MenuStrike(folder, page, key) end,
     }
@@ -3629,14 +3660,14 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
         local rows = {}
         for vk, e in pairs(r.variants) do
             if (e.onlyA or (e.n or 0) > 0) and v.group(vk) == key then
-                rows[#rows + 1] = { part = v.label and v.label(vk) or tostring(vk),
-                    a = e.onlyA and "" or tostring(e.n), b = e.onlyA and S.aName or "" }
+                rows[#rows + 1] = { text = v.label and v.label(vk) or tostring(vk),
+                    n = not e.onlyA and e.n or nil, only = e.onlyA and S.aName or nil }
             end
         end
         for _, e in ipairs(r.onlyB or {}) do
-            if v.group(e.key) == key then rows[#rows + 1] = { part = e.text, a = "", b = S.bName } end
+            if v.group(e.key) == key then rows[#rows + 1] = { text = e.text, only = S.bName } end
         end
-        table.sort(rows, function(x, y) return tostring(x.part) < tostring(y.part) end)
+        table.sort(rows, function(x, y) return tostring(x.text) < tostring(y.text) end)
         return #rows, rows
     end
     local o = menuOpts or {}
@@ -3645,8 +3676,8 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
         local n, rows = Group(key)
         if n == 0 then return nil end
         return function(pill, show)
-            if show then ShowCard(pill, Lf("%1$d entries differ", n), rows, { L("Entry"), L("Rows"), L("Only in") })
-            else HideCard() end
+            if show then HideCard(); EllesmereUI.ShowCompareList(pill, Take.Differ(n), rows, { head = L("Entry") })
+            else EllesmereUI.HideCompareList() end
         end
     end
     if not menuOpts then ddBtn._menuOpts = o end
@@ -3686,7 +3717,8 @@ do
             p = EllesmereUI.MakeCountPill(tile, EllesmereUI.COMPARE_COUNT_D or 20, 12, { CMP_R, CMP_G, CMP_B, 0.9 }, { 0.08, 0.06, 0.02, 1 })
             p:SetScript("OnEnter", function()
                 p:SetFill(CMP_R, CMP_G, CMP_B, 1)
-                if p._tip then EllesmereUI.ShowWidgetTooltip(p, p._tip) end
+                if type(p._tip) == "function" then p._tip(p, true)
+                elseif p._tip then EllesmereUI.ShowWidgetTooltip(p, p._tip) end
             end)
             p:SetScript("OnLeave", function()
                 p:SetFill(CMP_R, CMP_G, CMP_B, 0.9)
@@ -3705,7 +3737,7 @@ do
         p:SetFrameLevel(tile:GetFrameLevel() + 6)
         p:SetCount(tostring(n))
         p._tip = onlyB and Lf("Only in '%1$s'", S.bName or "?")
-            or e.onlyA and Lf("Only in '%1$s'", S.aName or "?") or MenuTip(info.folder, info.page, info.key)
+            or e.onlyA and Lf("Only in '%1$s'", S.aName or "?") or Take.MenuTipFn(info.folder, info.page, info.key)
         p:Show()
     end
     UpdateManagerTiles = function()
@@ -6160,7 +6192,7 @@ do
         ico:SetAllPoints()
         ico:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-info.png")
         ico:SetVertexColor(0.55, 0.57, 0.58)
-        HoverTip(info, function() return ln._infoTip or "" end)
+        HoverTip(info, function() return ln._infoTip or "", ln._infoFoot end, true)
         info:Hide()
         ln._info = info
         ln:SetScript("OnClick", function(self)
@@ -6186,7 +6218,7 @@ do
     -- nil (base settings), "ov" (into A's override), "rm" (removes one of
     -- A's overrides); a head: "ov"/"rm" for a block's own head (right: its
     -- note, tip: a longer one behind (i)), "sub" for a section inside a block.
-    local function Dress(ln, y, h, text, it, key, kind, right, tip)
+    local function Dress(ln, y, h, text, it, key, kind, right, tip, foot)
         ln:ClearAllPoints()
         PP.Point(ln, "TOPLEFT", dlg._list, "TOPLEFT", 0, -y)
         PP.Height(ln, h)
@@ -6207,10 +6239,11 @@ do
             ln._head:SetTextColor(c[1], c[2], c[3], 1)
             ln._head:SetText(string.upper(esc(text)))
             -- a note of several lines (a spell list's moves) keeps its first
-            -- on the head, the whole note behind the (i)
-            local first = right and right:match("^([^\n]*)\n")
+            -- on the head, the others behind the (i)
+            local first, rest
+            if right then first, rest = right:match("^([^\n]*)\n(.*)$") end
             if first then
-                tip = tip and (tip .. "\n\n" .. right) or right
+                tip = tip and (tip .. "\n\n" .. rest) or rest
                 right = first
             end
             ln._headR:SetText(esc(right))
@@ -6218,7 +6251,7 @@ do
             ln._headR:SetWidth(0)
             local hw = (ln._head:GetStringWidth() or 0) + (tip and 18 or 0) + 24
             ln._headR:SetWidth(math.max(40, math.min(ln._headR:GetStringWidth() or 0, LIST_W - 16 - hw)))
-            ln._infoTip = tip
+            ln._infoTip, ln._infoFoot = tip, foot
             ln._headR:SetShown(right ~= nil)
             ln._info:SetShown(tip ~= nil)
             ln:EnableMouse(false)
@@ -6630,9 +6663,9 @@ do
                         L("Written to the override group"))
                 else
                     Dress(Line(n), y + 2, HEAD_H, Lf("Remove from override '%1$s'", G), nil, nil, "rm",
-                        Lf("Not in '%1$s'", S.bName or "?"), Lf("'%1$s' has no override for this.", S.bName or "?") .. "\n\n|cff8a8a91"
-                            .. Lf("Not ticked, so nothing is lost by accident. Tick it to remove the override; '%1$s' then uses its base value.",
-                                S.aName or "?") .. "|r")
+                        Lf("Not in '%1$s'", S.bName or "?"), Lf("'%1$s' has no override for these settings.", S.bName or "?"),
+                        Lf("Tick a setting to remove its override from '%1$s'; the base value applies again. Nothing is removed unless ticked.",
+                            S.aName or "?"))
                 end
                 y = y + 2 + HEAD_H
                 Run(lists[kind], kind)
