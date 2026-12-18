@@ -5226,6 +5226,9 @@ do
                     local src = cfgs[i].cmpItemsSrc
                     if d.ovr then
                         it.ovr, it.basePart, it.fks, it.rm, it.aNone = true, d.basePart, d.fks, d.rm, d.aNone
+                        -- A's base value (the card's Base line): what a removal leaves
+                        local bs = d.baseOwn or d.base
+                        if bs then it.baseA, it.baseR, it.baseG, it.baseB = bs.a, bs.aR, bs.aG, bs.aB end
                         it.reason = root or OvReason(d, module, regions[i])
                     else
                         it.reason = root or Reason(d, acc, aRow, held, src)
@@ -5929,6 +5932,7 @@ do
     local COL_A, COL_ARROW, COL_B = 440, 448, 468   -- x of A's value end, the arrow's left, B's value
     local SW, A_RESERVE = 10, 148   -- swatch size; room of A's value: 130 text + 4 + swatch + 4 before it
     local WARN = { 0.88, 0.63, 0.25 }
+    Take.DLG_TEXT_W = LIST_W - 2 * 125 - 10 - 16   -- the footer's text, left of Cancel and Import
     Take.GOLD = EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 }
     Take.RED = EllesmereUI.STRIKE_TEXT or { 0.90, 0.33, 0.29 }   -- what an import removes
     local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
@@ -5973,38 +5977,51 @@ do
         dlg._import._lbl:SetText(Lf("Import %1$d", n))
         dlg._import:SetAlpha(n > 0 and 1 or 0.3)
         dlg._import:EnableMouse(n > 0)
-        -- the head box: ticked while every importable line but the removals is
-        local all, any = true, false
+        -- the head box: ticked when every line is (removals too), empty when
+        -- none is, else a dash (some ticked)
+        local all, none, any = true, true, false
         for _, ln in ipairs(dlg._lines) do
-            if ln:IsShown() and ln._key and not ln._rm then
+            if ln:IsShown() and ln._key then
                 any = true
-                if not dlg._ticked[ln._key] then all = false end
+                if dlg._ticked[ln._key] then none = false else all = false end
             end
         end
         dlg._allApply(any and all, false)
+        dlg._allDash:SetShown(any and not all and not none)
         dlg._allBtn:SetShown(any)
         -- the usual footer names how many ticked lines go into the override
+        -- and how many overrides go
         if dlg._msgStd then
-            local nOv = 0
-            for k in pairs(dlg._ticked) do if dlg._ovKeys[k] then nOv = nOv + 1 end end
-            local m = L("The ticked settings are imported as one undo step.")
-            if nOv > 0 then
-                local g = Take.GOLD
-                local nm = string.format("|cff%02x%02x%02x%s|r", math.floor(g[1] * 255 + 0.5),
-                    math.floor(g[2] * 255 + 0.5), math.floor(g[3] * 255 + 0.5), S.ovName or "?")
-                m = m .. "\n" .. (nOv == 1 and Lf("1 of them is written to override '%1$s'.", nm)
-                    or Lf("%1$d of them are written to override '%2$s'.", nOv, nm))
+            local nOv, nRm = 0, 0
+            for k in pairs(dlg._ticked) do
+                if dlg._ovKeys[k] then nOv = nOv + 1 elseif dlg._rmKeys[k] then nRm = nRm + 1 end
             end
-            dlg._msg:SetText(m)
+            dlg._msg:SetText(Take.FootText(nOv, nRm))
         end
+    end
+    function Take.FootText(nOv, nRm)
+        local function Hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5),
+            math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5)) end
+        local G = S.ovName or "?"
+        local m = L("The ticked settings are imported as one undo step.")
+        if nOv > 0 then
+            local nm = Hex(Take.GOLD) .. G .. "|r"
+            m = m .. "\n" .. (nOv == 1 and Lf("1 of them is written to override '%1$s'.", nm)
+                or Lf("%1$d of them are written to override '%2$s'.", nOv, nm))
+        end
+        if nRm > 0 then
+            m = m .. "\n" .. Hex(Take.RED) .. (nRm == 1 and Lf("1 override value is removed from '%1$s'.", G)
+                or Lf("%1$d override values are removed from '%2$s'.", nRm, G)) .. "|r"
+        end
+        return m
     end
 
     -- A value cell: its text and, for a colour, a swatch before it.
-    local function ValueCell(ln, key, x, right, text, r, g, b, tr, tg, tb)
+    local function ValueCell(ln, key, x, right, text, r, g, b, tr, tg, tb, tail)
         local fs, sw = ln[key], ln[key .. "Sw"]
         fs:ClearAllPoints()
         sw:ClearAllPoints()
-        fs:SetText(esc(text))
+        fs:SetText(esc(text) .. (tail or ""))
         fs:SetTextColor(tr, tg, tb, 1)
         local w = math.min(fs:GetStringWidth() or 0, 130)
         fs:SetWidth(w + 1)
@@ -6025,9 +6042,22 @@ do
         if ln then return ln end
         ln = CreateFrame("Button", nil, dlg._list)
         PP.Size(ln, LIST_W, ROW_H)
-        local box, _, _, apply = EllesmereUI.BuildCheckboxControl(ln, ln:GetFrameLevel() + 1)
+        local box, _, brd, apply = EllesmereUI.BuildCheckboxControl(ln, ln:GetFrameLevel() + 1)
         PP.Point(box, "LEFT", ln, "LEFT", 4, 0)
-        ln._box, ln._apply = box, apply
+        -- an empty box keeps a light outline (it reads as tickable on the
+        -- tinted blocks too), the accent green while hovered
+        ln._box = box
+        ln._apply = function(on, hov)
+            apply(on, hov)
+            if not on and brd and brd.SetColor then
+                if hov then
+                    local eg = EllesmereUI.ELLESMERE_GREEN or { r = 1, g = 1, b = 1 }
+                    brd:SetColor(eg.r, eg.g, eg.b, 0.9)
+                else
+                    brd:SetColor(1, 1, 1, 0.35)
+                end
+            end
+        end
         local name = EllesmereUI.MakeFont(ln, 12, nil, 1, 1, 1, 0.9)
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
@@ -6067,16 +6097,16 @@ do
         head:SetPoint("BOTTOMLEFT", ln, "BOTTOMLEFT", 4, 3)
         ln._head = head
         local headR = EllesmereUI.MakeFont(ln, 10, nil, 0.6, 0.63, 0.65, 1)
-        headR:SetPoint("BOTTOMRIGHT", ln, "BOTTOMRIGHT", -6, 3)
+        headR:SetPoint("BOTTOMRIGHT", ln, "BOTTOMRIGHT", -6, 4)
         ln._headR = headR
         -- (i) after a head: its note on hover (the removal block's)
         local info = CreateFrame("Frame", nil, ln)
-        PP.Size(info, 14, 14)
+        PP.Size(info, 12, 12)
         info:SetPoint("LEFT", head, "RIGHT", 6, 0)
         local ico = info:CreateTexture(nil, "ARTWORK")
         ico:SetAllPoints()
         ico:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-info.png")
-        ico:SetVertexColor(0.75, 0.75, 0.75)
+        ico:SetVertexColor(0.55, 0.57, 0.58)
         HoverTip(info, function() return ln._infoTip or "" end)
         info:Hide()
         ln._info = info
@@ -6101,9 +6131,11 @@ do
             UpdateCount()
         end)
         ln:SetScript("OnEnter", function(self)
+            if self._key then self._apply(dlg._ticked[self._key] and true or false, true) end
             if self._tip and EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
         end)
-        ln:SetScript("OnLeave", function()
+        ln:SetScript("OnLeave", function(self)
+            if self._key then self._apply(dlg._ticked[self._key] and true or false, false) end
             if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
         end)
         dlg._lines[i] = ln
@@ -6131,8 +6163,7 @@ do
         ln._tag:Hide()
         ln._aSw:Hide(); ln._bSw:Hide()
         if isHead then
-            local c = kind == "ov" and gold or kind == "rm" and Take.RED or kind == "sub" and { 0.54, 0.54, 0.57 }
-                or { CMP_R, CMP_G, CMP_B }
+            local c = kind == "ov" and gold or kind == "rm" and Take.RED or { 0.54, 0.54, 0.57 }
             ln._head:SetTextColor(c[1], c[2], c[3], 1)
             ln._head:SetText(string.upper(esc(text)))
             ln._headR:SetText(esc(right))
@@ -6144,23 +6175,19 @@ do
             return
         end
         ValueCell(ln, "_a", COL_A, true, it.a, it.aR, it.aG, it.aB, 1, 1, 1)
-        if kind == "rm" then
+        if kind == "rm" and it.baseA ~= nil then
+            -- the value A keeps once its override goes: its base value
+            ValueCell(ln, "_b", COL_B, false, it.baseA, it.baseR, it.baseG, it.baseB, 1, 1, 1,
+                " |cff8a8a91" .. esc(L("(base)")) .. "|r")
+        elseif kind == "rm" then
             ValueCell(ln, "_b", COL_B, false, L("Base value"), nil, nil, nil, 1, 1, 1)
         else
             ValueCell(ln, "_b", COL_B, false, it.b, it.bR, it.bG, it.bB, CMP_R, CMP_G, CMP_B)
         end
         -- in a block the block names the override; the tooltip keeps it
         ln._name:SetText(esc(kind and it.basePart or it.part))
-        if kind == "rm" then
-            ln._name:SetTextColor(gold[1], gold[2], gold[3], 0.9)
-        else
-            ln._name:SetTextColor(1, 1, 1, 0.9)
-        end
-        if kind then
-            ln._arrow:SetVertexColor(gold[1], gold[2], gold[3], 0.9)
-        else
-            ln._arrow:SetVertexColor(1, 1, 1, 0.45)
-        end
+        ln._name:SetTextColor(1, 1, 1, 0.9)
+        ln._arrow:SetVertexColor(1, 1, 1, 0.55)
         -- the full name in the tooltip (a long one is cut on the line)
         ln._tip = plain(it.part)
         -- a blocked line keeps 30 px of its reason tag (+ 8 gap) clear of A's value
@@ -6188,6 +6215,37 @@ do
         end
         ln._name:SetWidth(nameW + 1)
         ln:Show()
+    end
+
+    -- The dialog's height follows its list (listH): head 88, the list, 16 to
+    -- the footer, the footer (its text next to the buttons, room kept for its
+    -- longest text so ticking never moves it); at least 260, at most 70 % of
+    -- the screen, past that the list scrolls.
+    function Take.DlgLayout(listH)
+        local f = dlg
+        local nOv, nRm = 0, 0
+        for _ in pairs(f._ovKeys) do nOv = nOv + 1 end
+        for _ in pairs(f._rmKeys) do nRm = nRm + 1 end
+        local keep = f._msg:GetText()
+        if f._msgStd then f._msg:SetText(Take.FootText(nOv, nRm)) end
+        local textH = f._msg:GetStringHeight() or 14
+        f._msg:SetText(keep or "")
+        local nt = f._note:GetText()
+        if nt and nt ~= "" then textH = textH + 4 + (f._note:GetStringHeight() or 14) end
+        local footH = math.max(27, textH) + 26
+        local es, ues = f:GetEffectiveScale(), UIParent:GetEffectiveScale()
+        local maxH = (es and es > 0) and UIParent:GetHeight() * ues / es * 0.7 or 600
+        local h = math.max(260, math.min(88 + listH + 16 + footH, maxH))
+        PP.Height(f, h)
+        if f._brd and f._brd.Fit then f._brd:Fit() end
+        f._footRule:ClearAllPoints()
+        PP.Point(f._footRule, "BOTTOMLEFT", f, "BOTTOMLEFT", 0, footH)
+        f._msg:ClearAllPoints()
+        PP.Point(f._msg, "TOPLEFT", f, "BOTTOMLEFT", PAD, footH - 13 - math.max(0, (27 - textH) / 2))
+        f._sf:ClearAllPoints()
+        PP.Point(f._sf, "TOPLEFT", f, "TOPLEFT", PAD, -88)
+        PP.Point(f._sf, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, footH + 16)
+        if f._thumb then f._thumb() end
     end
 
     local function BuildDialog()
@@ -6235,7 +6293,16 @@ do
         PP.Point(allBtn, "LEFT", cols, "LEFT", 0, 0)
         local allBox, _, _, allApply = EllesmereUI.BuildCheckboxControl(allBtn, allBtn:GetFrameLevel() + 1)
         PP.Point(allBox, "LEFT", allBtn, "LEFT", 4, 0)
+        -- some ticked: a short dash in the empty box
+        local dash = allBox:CreateTexture(nil, "OVERLAY")
+        local eg = EllesmereUI.ELLESMERE_GREEN or { r = 1, g = 1, b = 1 }
+        dash:SetColorTexture(eg.r, eg.g, eg.b, 1)
+        PP.Size(dash, 8, 2)
+        dash:SetPoint("CENTER", allBox, "CENTER", 0, 0)
+        dash:Hide()
         allBtn:SetScript("OnClick", function()
+            -- every importable line ticked: clear all; else tick them (a
+            -- removal stays a choice of its own line)
             local all = true
             for _, ln in ipairs(f._lines) do
                 if ln:IsShown() and ln._key and not ln._rm and not f._ticked[ln._key] then all = false end
@@ -6248,18 +6315,17 @@ do
             end
             UpdateCount()
         end)
-        f._allBtn, f._allApply = allBtn, allApply
+        f._allBtn, f._allApply, f._allDash = allBtn, allApply, dash
         f._colA = Take.Pill(cols, false, 18, 10)
-        f._colA:SetPoint("RIGHT", cols, "LEFT", COL_A, 0)
+        f._colA:SetPoint("RIGHT", cols, "LEFT", COL_A + 8, 0)
         f._colB = Take.Pill(cols, true, 18, 10)
-        f._colB:SetPoint("LEFT", cols, "LEFT", COL_B, 0)
+        f._colB:SetPoint("LEFT", cols, "LEFT", COL_B - 8, 0)
         local hr2 = f:CreateTexture(nil, "ARTWORK")
         hr2:SetColorTexture(1, 1, 1, 0.14)
         PP.Point(hr2, "TOPLEFT", f, "TOPLEFT", PAD, -86)
         PP.Size(hr2, LIST_W, 1)
         local sf = CreateFrame("ScrollFrame", nil, f)
         PP.Point(sf, "TOPLEFT", f, "TOPLEFT", PAD, -88)
-        PP.Point(sf, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, 100)
         local child = CreateFrame("Frame", nil, sf)
         PP.Size(child, LIST_W, 1)
         sf:SetScrollChild(child)
@@ -6274,7 +6340,7 @@ do
             box:SetFrameLevel(child:GetFrameLevel())
             local bg = box:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
-            bg:SetColorTexture(c[1], c[2], c[3], kind == "ov" and 0.05 or 0.03)
+            bg:SetColorTexture(c[1], c[2], c[3], kind == "ov" and 0.05 or 0.015)
             if EllesmereUI.PP and EllesmereUI.PP.CreateBorder then
                 EllesmereUI.PP.CreateBorder(box, c[1], c[2], c[3], 0.6, 1)
             end
@@ -6283,17 +6349,16 @@ do
         end
         local fr = f:CreateTexture(nil, "ARTWORK")
         fr:SetColorTexture(1, 1, 1, 0.1)
-        PP.Point(fr, "BOTTOMLEFT", f, "BOTTOMLEFT", 0, 94)
         PP.Size(fr, DLG_W, 1)
+        f._footRule = fr
         local dim = EllesmereUI.TEXT_DIM or { r = 1, g = 1, b = 1, a = 0.7 }
         local msg = EllesmereUI.MakeFont(f, 11, nil, dim.r, dim.g, dim.b, dim.a)
-        msg:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 66)
-        msg:SetWidth(LIST_W)
+        msg:SetWidth(Take.DLG_TEXT_W)
         msg:SetJustifyH("LEFT")
         f._msg = msg
         local note = EllesmereUI.MakeFont(f, 11, nil, WARN[1], WARN[2], WARN[3], 1)
-        note:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 50)
-        note:SetWidth(LIST_W)
+        note:SetPoint("TOPLEFT", msg, "BOTTOMLEFT", 0, -4)
+        note:SetWidth(Take.DLG_TEXT_W)
         note:SetJustifyH("LEFT")
         f._note = note
         local EG = EllesmereUI.ELLESMERE_GREEN or { r = 1, g = 1, b = 1 }
@@ -6314,7 +6379,7 @@ do
         if Blocked(true) or IsExcludedPage() then return end
         local slots = MarkAsks(Take.PageSnap())
         dlg = dlg or BuildDialog()
-        dlg._ticked, dlg._nImport, dlg._ovKeys = {}, 0, {}
+        dlg._ticked, dlg._nImport, dlg._ovKeys, dlg._rmKeys = {}, 0, {}, {}
         dlg._bundleHead, dlg._bundled = {}, {}
         -- Keys first, in slot order (Confirm finds them again in that order);
         -- then the lines: base settings, A's override, removals from it.
@@ -6338,6 +6403,7 @@ do
                 local list = lists[kind]
                 list[#list + 1] = e
                 if kind == "ov" then dlg._ovKeys[e.key] = true end
+                if kind == "rm" then dlg._rmKeys[e.key] = true end
                 if not it.reason then
                     -- removing one of A's overrides is never ticked for the user
                     if kind ~= "rm" and not (only and not only[it.tbbKey]) then dlg._ticked[e.key] = true end
@@ -6375,13 +6441,15 @@ do
                     Dress(Line(n), y + 2, HEAD_H, Lf("Override '%1$s'", G), nil, nil, "ov",
                         L("Written to the override group"))
                 else
-                    Dress(Line(n), y + 2, HEAD_H, Lf("Remove from '%1$s'", S.aName or "?"), nil, nil, "rm",
-                        L("Removed from the override group"), Lf("'%1$s' has no override for this.", S.bName or "?") .. "\n\n|cff8a8a91"
+                    Dress(Line(n), y + 2, HEAD_H, Lf("Remove from override '%1$s'", G), nil, nil, "rm",
+                        Lf("Not in '%1$s'", ShortName(S.bName)), Lf("'%1$s' has no override for this.", S.bName or "?") .. "\n\n|cff8a8a91"
                             .. Lf("Not ticked, so nothing is lost by accident. Tick it to remove the override; '%1$s' then uses its base value.",
                                 S.aName or "?") .. "|r")
                 end
                 y = y + 2 + HEAD_H
                 Run(lists[kind], kind)
+                -- the block's outline closes it: no rule under its last line
+                dlg._lines[n]._sep:Hide()
                 y = y + 6
                 box:ClearAllPoints()
                 PP.Point(box, "TOPLEFT", dlg._list, "TOPLEFT", 0, -top)
@@ -6415,6 +6483,7 @@ do
         else
             dlg._note:SetText("")
         end
+        Take.DlgLayout(y)
         UpdateCount()
         dlg._dimmer:Show()
     end
