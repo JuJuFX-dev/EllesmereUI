@@ -2358,12 +2358,12 @@ local function BuildSidebar()
                     end)
                     hit:SetMouseClickEnabled(false)
                     btn._cmpHit = hit
-                    -- a 2px compare-colour edge at the row's left side
+                    -- a 2px compare-colour edge 3 px inside the row's left side (clear of the window's rim)
                     local c = EllesmereUI.COMPARE_RGB
                     local edge = btn:CreateTexture(nil, "OVERLAY", nil, 7)
                     edge:SetColorTexture(c[1], c[2], c[3], 0.95)
-                    edge:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, -4)
-                    edge:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 4)
+                    PanelPP.Point(edge, "TOPLEFT", btn, "TOPLEFT", 3, -4)
+                    PanelPP.Point(edge, "BOTTOMLEFT", btn, "BOTTOMLEFT", 3, 4)
                     PanelPP.Width(edge, 2)
                     btn._cmpEdge = edge
                 end
