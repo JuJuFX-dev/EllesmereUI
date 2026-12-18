@@ -1513,6 +1513,17 @@ do
         sep = f:CreateTexture(nil, "ARTWORK")
         sep:SetColorTexture(0x17 / 255, 0x30 / 255, 0x2a / 255, 1)
         f:SetScript("OnLeave", function() if Take.cardGate then Take.cardGate() end end)
+        -- A click anywhere off the card (a cog, another control) closes it,
+        -- as Blizzard's colour picker does: listened to only while shown.
+        f:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+        f:SetScript("OnHide", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+        f:SetScript("OnEvent", function(self)
+            if self._leaving then return end
+            local inside
+            if DoesAncestryIncludeAny and GetMouseFoci then inside = DoesAncestryIncludeAny(self, GetMouseFoci())
+            else inside = self:IsMouseOver() end
+            if not inside then HideCard() end
+        end)
         f:Hide()
         Take.dock = f
     end
