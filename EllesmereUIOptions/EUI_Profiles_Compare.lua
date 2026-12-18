@@ -1571,23 +1571,19 @@ do
         local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
         local take = acts.take or {}
         local rows, anyBtn = {}, false
-        local inHead, incl, locked = acts.inHead or {}, acts.incl or {}, acts.locked or {}
+        local locked = acts.locked or {}
         local idx, moved, anyLock = {}, {}, false
         for i, d in ipairs(diffs) do
             idx[d] = i
             if d.baseOwn then moved[d.baseOwn] = true end
         end
         local function Add(d, i)
-            -- in one profile only (d.only): one cell naming it, no arrow;
-            -- a setting its first line's button takes (inHead): no line
-            if i and inHead[i] then return end
-            local n = i and incl[i]
+            -- in one profile only (d.only): one cell naming it, no arrow
             local lock = i and locked[i] or nil
             rows[#rows + 1] = { esc(d.cardPart or d.part),
                 esc(d.onlyText or d.aList and table.concat(d.aList, ", ") or d.a),
                 d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
-                d = d, act = i and take[i], eq = d.eq, lock = lock,
-                incl = n and (n == 1 and L("includes 1 setting") or Lf("includes %1$d settings", n)) or nil }
+                d = d, act = i and take[i], eq = d.eq, lock = lock }
             if i and take[i] then anyBtn = true end
             if lock then anyLock = true end
         end
@@ -1792,18 +1788,6 @@ do
             -- an equal Base line (eq): "=" in the arrow's place
             ln.arrow:SetShown(not d.onlyText and not r.eq)
             ln.eq:SetShown(r.eq and true or false)
-            -- what its button takes along, grey under the values
-            if r.incl then
-                nCont = nCont + 1
-                local cfs = Cont(nCont)
-                cfs:SetText(r.incl)
-                cfs:SetTextColor(LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3], 1)
-                cfs:ClearAllPoints()
-                cfs:SetPoint("LEFT", f, "TOPLEFT", xv, yc - (more + 1) * CONT)
-                cfs:SetWidth(math.max(1, valW))
-                cfs:Show()
-                more = more + 1
-            end
             -- the card strikes nothing: B's missing value reads None / Default
             if EllesmereUI.SetStrike then
                 EllesmereUI.SetStrike(ln.b, false)
@@ -3034,31 +3018,36 @@ local function RowDiffs(cfg, aRow, bRow)
             end
         end
         diffs = out
-        -- a list that reads as the row's own value line (a slot holding one
-        -- element: its dropdown and its boxes both "Raid Marker -> None") is
-        -- left out; the value's import sets the same
+        -- A slot's box list (a Nameplates slot: its content dropdown and
+        -- the cog's element boxes, the dropdown's value one of the boxes in
+        -- either profile) is its whole content: the list's line takes the
+        -- dropdown's place, first, one import; a list that reads as the
+        -- row's own value line goes the same way
         local own = diffs[1]
         if own and own.acc == 1 and not own.list and not own.item then
-            for k = #diffs, 2, -1 do
+            local va, vb = aRow[1] and aRow[1][1], bRow[1] and bRow[1][1]
+            for k = 2, #diffs do
                 local d = diffs[k]
-                if d.list and d.a == own.a and d.b == own.b then table.remove(diffs, k) end
+                local same = d.list and d.a == own.a and d.b == own.b
+                for _, j in ipairs(d.list or {}) do
+                    local ck = accs[j].cmpKey
+                    if ck ~= nil and (ck == va or ck == vb) then same = true end
+                end
+                if same then
+                    table.remove(diffs, k)
+                    diffs[1] = d
+                    break
+                end
             end
         end
     end
     -- A slot only B fills (cmpGone content unset in A, Hold to Peek's build
-    -- shows it): one difference, its content, as A's view counts it.
+    -- shows it): one difference, its content (or its box list), as A's view
+    -- counts it.
     local d1, acc1 = diffs and diffs[1], accs[1]
-    if d1 and d1.acc == 1 and #diffs > 1 and acc1.cmpGone then
+    if d1 and (d1.acc == 1 or d1.list) and #diffs > 1 and acc1.cmpGone then
         local av, bv = aRow[1][1], bRow[1][1]
         if (av == nil or GoneIn(acc1, av)) and bv ~= nil and not GoneIn(acc1, bv) then diffs = { d1 } end
-    end
-    -- The row's own value differs and B shows settings A hides (a slot A
-    -- leaves empty): they go with the first line's import (inBundle).
-    if d1 and d1.acc == 1 and not d1.item then
-        for k = 2, #diffs do
-            local d = diffs[k]
-            if d.acc and aRow[d.acc].hid and not bRow[d.acc].hid then d.inBundle = 1 end
-        end
     end
     -- Override lines (Ov): after the settings, one per setting whose keys
     -- the override group holds differently; B's conditional on its value.
@@ -5205,8 +5194,8 @@ do
         if held then return held end
         if d.bGone then return Lf("Only in '%1$s'", S.aName or "?") end
         local p = aRow[d.acc]
-        -- hidden in A: taken only with its row's own value (inBundle)
-        if aRow.off or not p or (p[1] == nil and not (d.inBundle and p.hid)) then
+        -- a setting A only hides (its slot holds another element) imports on its own
+        if aRow.off or not p or (p[1] == nil and not p.hid) then
             return Lf("Only in '%1$s'", S.bName or "?")
         end
         if acc.cmpGate and not (aRow.gate and aRow.gate[d.acc]) then return L("Not shown in this profile") end
@@ -5252,7 +5241,7 @@ do
                     local acc = d.accRef
                     local it = { part = d.part, a = d.a, b = d.b, frame = regions[i],
                         aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB,
-                        bCond = d.bCond, onlyA = d.only == "a" or nil, inBundle = d.inBundle }
+                        bCond = d.bCond, onlyA = d.only == "a" or nil }
                     local held = not d.ovr and not d.list and HeldBy(regions[i], d.item and itemsAcc or acc) or nil
                     -- a list: any of its differing boxes held
                     for _, j in ipairs(not d.ovr and d.list or {}) do
@@ -5353,11 +5342,6 @@ do
                             if not it.reason and not it.ovr then it.reason, it.val = gold, nil end
                         end
                     end
-                end
-                -- a bundled setting is taken with its row's value only
-                local head = slot.items[1]
-                for _, it in ipairs(slot.items) do
-                    if it.inBundle and not it.reason and head.reason then it.reason, it.val = head.reason, nil end
                 end
                 slots[#slots + 1] = slot
             end
@@ -5903,24 +5887,15 @@ do
         local spell = region._cmpSpellKey
         local slot = (spell ~= nil and Spells.Slots(region._cmpSpellBar, spell) or Take.Snap({ region }))[1]
         if not slot then return nil end
-        local acts, n = { take = {}, dock = region, hit = hit, inHead = {}, incl = {} }, 0
-        -- settings bundled with the first line (inBundle): no button and no
-        -- card line of their own, its button takes them (incl: how many)
-        for k, it in ipairs(slot.items) do
-            local d = diffs[k]
-            if d and it.part == d.part and d.inBundle and not it.reason and slot.items[1] and not slot.items[1].reason then
-                acts.inHead[k] = 1
-                acts.incl[1] = (acts.incl[1] or 0) + 1
-            end
-        end
+        local acts, n = { take = {}, dock = region, hit = hit }, 0
         -- a line with a reason (not one only A has): grey, a lock at its end
         acts.locked = {}
         for i, d in ipairs(diffs) do
             local it = slot.items[i]
-            if it and it.part == d.part and not it.reason and not acts.inHead[i] then
+            if it and it.part == d.part and not it.reason then
                 n = n + 1
                 acts.take[i] = function()
-                    Take.Badge(region, function(_, k) return k == i or acts.inHead[k] == i end, true)
+                    Take.Badge(region, function(_, k) return k == i end, true)
                 end
             elseif it and it.part == d.part and it.reason and not it.onlyA then
                 acts.locked[i] = true
@@ -5929,7 +5904,7 @@ do
         if n == 0 then return acts end
         local together = 0
         for k, it in ipairs(MarkAsks({ slot })[1].items) do
-            if not it.reason and not acts.inHead[k] then together = together + 1 end
+            if not it.reason then together = together + 1 end
         end
         if together > 1 then
             acts.all, acts.allN = function() Take.Badge(region, nil, true) end, together
@@ -6175,19 +6150,6 @@ do
             local on = not dlg._ticked[self._key]
             dlg._ticked[self._key] = on or nil
             self._apply(on, true)
-            -- a bundled setting acts only with its slot's value (it is
-            -- hidden in A without it): ticked, it ticks the slot's line;
-            -- that line unticked takes its bundled settings along
-            local function Set(k, v)
-                dlg._ticked[k] = v or nil
-                for _, l in ipairs(dlg._lines) do
-                    if l._key == k and l:IsShown() then l._apply(v, true) end
-                end
-            end
-            if on and dlg._bundleHead[self._key] then Set(dlg._bundleHead[self._key], true) end
-            if not on then
-                for _, k in ipairs(dlg._bundled[self._key] or {}) do Set(k, false) end
-            end
             UpdateCount()
         end)
         ln:SetScript("OnEnter", function(self)
@@ -6543,24 +6505,14 @@ do
         local slots = MarkAsks(Take.PageSnap())
         dlg = dlg or BuildDialog()
         dlg._ticked, dlg._nImport, dlg._ovKeys, dlg._rmKeys = {}, 0, {}, {}
-        dlg._bundleHead, dlg._bundled = {}, {}
         -- Keys first, in slot order (Confirm finds them again in that order);
         -- then the lines: base settings, A's override, removals from it.
         local seen, undoable = {}, false
         local lists = { base = {}, ov = {}, rm = {} }
         for _, s in ipairs(slots) do
             local sec = SectionOf(s.frame) or s.title
-            local headKey
-            for k, it in ipairs(s.items) do
+            for _, it in ipairs(s.items) do
                 local e = { sec = sec, it = it, key = Key(s, it, seen), note = s.note, tip = s.tip }
-                if k == 1 then headKey = e.key end
-                -- a bundled setting (inBundle) goes with its slot's own line
-                if k > 1 and it.inBundle and not it.reason then
-                    dlg._bundleHead[e.key] = headKey
-                    local b = dlg._bundled[headKey] or {}
-                    b[#b + 1] = e.key
-                    dlg._bundled[headKey] = b
-                end
                 -- a removal: B holds nothing for it (it.rm); importable ones carry no raw
                 local kind = it.ovr and ((it.rm or (not it.reason and it.raw == nil)) and "rm" or "ov") or "base"
                 local list = lists[kind]
