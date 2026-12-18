@@ -1135,7 +1135,7 @@ local function EnsureMark(region)
         -- docked also with nothing to import (its footer says why), as wide as the row's half
         local acts = Take.CardActs(region, m._diffs, hit) or { dock = region, hit = hit }
         acts.exact = true
-        ShowCard(region, m._title, m._diffs, nil, Take.Footer(region, true), acts)
+        ShowCard(region, m._title, m._diffs, nil, Take.Footer(region, true, acts.locked), acts)
         m._shade(true)
         Take.cardOnHide = function() m._shade(false) end
     end
@@ -1577,6 +1577,28 @@ do
         return t and t[1] and t or nil
     end
 
+    -- The card's lines, locked ones last (stable): a Base line and its
+    -- override line move as one; a group is locked when it has a lock and
+    -- no button.
+    function Take.LockedLast(rows)
+        local first, last = {}, {}
+        local q = 1
+        while q <= #rows do
+            local r, nx = rows[q], rows[q + 1]
+            local e = (nx and (nx.d.baseOwn == r.d or nx.d.base == r.d)) and q + 1 or q
+            local lock, act = false, false
+            for k = q, e do
+                lock = lock or rows[k].lock ~= nil
+                act = act or rows[k].act ~= nil
+            end
+            local to = (lock and not act) and last or first
+            for k = q, e do to[#to + 1] = rows[k] end
+            q = e + 1
+        end
+        for _, r in ipairs(last) do first[#first + 1] = r end
+        return first
+    end
+
     function Take.ShowDock(owner, diffs, footer, acts)
         if not f then Build() end
         local acR, acG, acB = AccentRGB()
@@ -1592,10 +1614,20 @@ do
         local function Add(d, i)
             -- in one profile only (d.only): one cell naming it, no arrow
             local lock = i and locked[i] or nil
-            rows[#rows + 1] = { esc(d.cardPart or d.part),
+            local r = { esc(d.cardPart or d.part),
                 esc(d.onlyText or d.aList and table.concat(d.aList, ", ") or d.a),
                 d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
-                d = d, act = i and take[i], eq = d.eq, lock = lock }
+                d = d, act = i and take[i], eq = d.eq, lock = lock, bR = d.bR, bG = d.bG, bB = d.bB }
+            local bs = d.rm and (d.baseOwn or d.base)
+            if lock == Lf("Only in '%1$s'", S.aName or "?") and d.bGone and not d.onlyText then
+                -- locked as only in A (B has none): that in B's place, no arrow
+                r[3], r.bOnly, r.bR = esc(Lf("Only in '%1$s'", ShortName(S.aName))), true, nil
+            elseif d.ovr and d.rm then
+                -- B holds no override: its import leaves A's base value (as the dialog)
+                r[3] = bs and (esc(bs.a) .. " |cff8a8a91" .. esc(L("(base)")) .. "|r") or esc(L("Base value"))
+                r.rmB, r.bR, r.bG, r.bB = true, bs and bs.aR, bs and bs.aG, bs and bs.aB
+            end
+            rows[#rows + 1] = r
             if i and take[i] then anyBtn = true end
             if lock then anyLock = true end
         end
@@ -1605,6 +1637,7 @@ do
             elseif d.base then Add(d.base) end
             if not moved[d] then Add(d, i) end
         end
+        rows = Take.LockedLast(rows)
         -- past MAX_ROWS: the rest is counted (an equal Base line is no
         -- difference) and left to the dialog; a Base line keeps its override
         local moreN = 0
@@ -1660,9 +1693,9 @@ do
             ln.b:SetWidth(0); ln.b:SetText(r[3])
             local d = r.d
             local aw = (ln.a:GetUnboundedStringWidth() or 0) + (not d.onlyText and d.aR and (SWATCH + 4) or 0)
-            local bw = (ln.b:GetUnboundedStringWidth() or 0) + (d.bR and (SWATCH + 4) or 0)
+            local bw = (ln.b:GetUnboundedStringWidth() or 0) + (r.bR and (SWATCH + 4) or 0)
             nat[i] = { aw, bw }
-            valMax = math.max(valMax, aw + bw + ARROW + 12)
+            valMax = math.max(valMax, aw + bw + (r.bOnly and 6 or ARROW + 12))
         end
         local cardAll = Take.cardAll
         local allW = 0
@@ -1751,14 +1784,14 @@ do
             local x = xv
             for k = 1, 2 do
                 local fs, sw = k == 1 and ln.a or ln.b, k == 1 and ln.aSw or ln.bSw
-                local cr = not d.onlyText and (k == 1 and d.aR or k == 2 and d.bR)
+                local cr = not d.onlyText and (k == 1 and d.aR or k == 2 and r.bR)
                 local cw = k == 1 and aw or bw
                 local ind = cr and (SWATCH + 4) or 0
                 if cr then
                     sw.brd:ClearAllPoints()
                     sw.brd:SetPoint("LEFT", f, "TOPLEFT", x, yc)
                     if k == 1 then sw.fill:SetColorTexture(d.aR, d.aG, d.aB, 1)
-                    else sw.fill:SetColorTexture(d.bR, d.bG, d.bB, 1) end
+                    else sw.fill:SetColorTexture(r.bR, r.bG, r.bB, 1) end
                 else
                     sw.brd:Hide(); sw.fill:Hide()
                 end
@@ -1770,6 +1803,7 @@ do
                 local t = TintOf(d, k == 2)
                 local cr2, cg2, cb2
                 if d.only == "a" or r.lock then cr2, cg2, cb2 = LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3]
+                elseif k == 2 and r.rmB then cr2, cg2, cb2 = 1, 1, 1
                 elseif d.only == "b" then cr2, cg2, cb2 = CMP_R, CMP_G, CMP_B
                 elseif t then cr2, cg2, cb2 = t[1], t[2], t[3]
                 elseif k == 1 and d.ovr then cr2, cg2, cb2 = gold[1], gold[2], gold[3]
@@ -1795,11 +1829,11 @@ do
                     ln.arrow:SetPoint("LEFT", f, "TOPLEFT", x, yc)
                     ln.eq:ClearAllPoints()
                     ln.eq:SetPoint("LEFT", f, "TOPLEFT", x, yc)
-                    x = x + ARROW + 6
+                    x = x + (r.bOnly and 0 or ARROW + 6)
                 end
             end
             -- an equal Base line (eq): "=" in the arrow's place
-            ln.arrow:SetShown(not d.onlyText and not r.eq)
+            ln.arrow:SetShown(not d.onlyText and not r.eq and not r.bOnly)
             ln.eq:SetShown(r.eq and true or false)
             -- the card strikes nothing: B's missing value reads None / Default
             if EllesmereUI.SetStrike then
@@ -4774,7 +4808,7 @@ do
                 end
                 if acts.all then acts.take = nil end
             end
-            ShowCard(m, m._title, m._diffs, nil, Take.Footer(m, true), acts or { dock = m, hit = hit })
+            ShowCard(m, m._title, m._diffs, nil, Take.Footer(m, true, acts and acts.locked), acts or { dock = m, hit = hit })
             Framed(true)
             Take.cardOnHide = function() Framed(false) end
         end)
@@ -5854,7 +5888,9 @@ do
     -- The card's footer: the click's effect first, then each difference it
     -- leaves and why.
     -- noClick: the docked card, whose buttons say what a click imports
-    function Take.Footer(region, noClick)
+    -- locked: the card's locked lines (CardActs); with any, a lock line
+    -- counts its settings instead of naming them (the lines show the names)
+    function Take.Footer(region, noClick, locked)
         if not S.active then return nil end
         local why = Blocked()
         if why then return { { why, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], lock = true } } end
@@ -5891,7 +5927,13 @@ do
         end
         for _, g in ipairs(gList) do
             local line = g.reason
-            if g.named then
+            if g.named and locked and next(locked) ~= nil then
+                local n = 0
+                for _, g2 in ipairs(gList) do
+                    if g2.named and g2.reason == g.reason then n = n + #g2.names end
+                end
+                line = n == 1 and Lf("1 setting: %1$s", g.reason) or Lf("%1$d settings: %2$s", n, g.reason)
+            elseif g.named then
                 local nm = g.names
                 local list = #nm > 4 and Lf("%1$s and %2$d more", table.concat(nm, ", ", 1, 3), #nm - 3)
                     or table.concat(nm, ", ")
@@ -5931,6 +5973,7 @@ do
 
     -- A docked card's imports (ShowCard's acts): a button per line that can
     -- be imported on its own, "Import all" when more than one goes together.
+    -- acts.locked[i]: the reason of a line that cannot be imported
     function Take.CardActs(region, diffs, hit)
         if Blocked() then return nil end
         local spell = region._cmpSpellKey
@@ -5947,16 +5990,19 @@ do
                     Take.Badge(region, function(_, k) return k == i end, true)
                 end
             elseif it and it.part == d.part and it.reason and not it.onlyA then
-                acts.locked[i] = true
+                acts.locked[i] = it.reason
             end
         end
         if n == 0 then return acts end
+        -- removing one of A's overrides stays out of Import all (the dialog
+        -- never ticks it either); its line keeps its own button
+        local function Keep(it) return not (it.ovr and (it.rm or (not it.reason and it.raw == nil))) end
         local together = 0
         for k, it in ipairs(MarkAsks({ slot })[1].items) do
-            if not it.reason then together = together + 1 end
+            if not it.reason and Keep(it) then together = together + 1 end
         end
         if together > 1 then
-            acts.all, acts.allN = function() Take.Badge(region, nil, true) end, together
+            acts.all, acts.allN = function() Take.Badge(region, Keep, true) end, together
         end
         return acts
     end
