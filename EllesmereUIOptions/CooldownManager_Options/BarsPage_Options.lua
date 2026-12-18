@@ -1024,6 +1024,15 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 lbl:SetWordWrap(false); lbl:SetMaxLines(1)
                 lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
                 lbl:SetText(e.text)
+                -- beside reorderable bars: a dimmed grip, not draggable
+                if reorderable then
+                    local grip = row:CreateFontString(nil, "OVERLAY")
+                    grip:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                    grip:SetPoint("CENTER", row, "LEFT", 12, 0)
+                    grip:SetText("=")
+                    grip:SetTextColor(1, 1, 1, 0.1)
+                    lbl:SetPoint("LEFT", row, "LEFT", 24, 0)
+                end
                 if e.style then e.style(row, lbl) end
                 mH = mH + ITEM_H
             end

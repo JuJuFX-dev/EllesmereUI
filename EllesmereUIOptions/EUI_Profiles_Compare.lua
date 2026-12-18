@@ -3243,8 +3243,8 @@ local function MenuNote(folder, page, key)
     local r = S.rows[folder] and S.rows[folder][page]
     local e = r and r.variants and r.variants[key]
     if not e then return nil end
-    -- an entry only in A has no note (concept A); while peeking it is struck
-    if e.onlyA then return nil end
+    -- an entry only in A: a dim note naming A (struck as well while peeking)
+    if e.onlyA then return Lf("Only in '%1$s'", ShortName(S.aName)) end
     if e.n > 0 then return tostring(e.n) end
     return nil
 end
@@ -3298,7 +3298,17 @@ end
 -- row (Data Bars keeps its rows) the button is made once.
 function EllesmereUI.CompareExtraRow(row, lbl, onImport)
     lbl:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
-    lbl:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    -- "Only in '<B>'" in a muted compare colour at the row's end
+    local note = row._cmpOnly
+    if not note then
+        note = EllesmereUI.MakeFont(row, 11, nil, CMP_R, CMP_G, CMP_B, 0.6)
+        note:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+        note:SetWordWrap(false)
+        row._cmpOnly = note
+    end
+    note:SetText(Lf("Only in '%1$s'", ShortName(S.bName)))
+    note:Show()
+    lbl:SetPoint("RIGHT", note, "LEFT", -6, 0)
     local btn = row._cmpImport
     if not btn and onImport then
         btn = CreateFrame("Button", nil, row)
@@ -3317,6 +3327,7 @@ function EllesmereUI.CompareExtraRow(row, lbl, onImport)
             on = on and row._cmpImportFn ~= nil
             hl:SetShown(on)
             btn:SetShown(on)
+            note:SetShown(not on)
         end
         row:EnableMouse(true)
         row:HookScript("OnEnter", function() Hover(true) end)

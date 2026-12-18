@@ -507,17 +507,30 @@ local function DDNotePill(row, text, tip)
         local k = mf:GetEffectiveScale() / rs
         if math.abs(k - 1) > 0.01 then pill:SetScale(k) end
     end
-    pill:SetCount(text)
-    -- A count (a number, not an "only in" note): a 2px compare-colour edge at
-    -- the row's left side, on the pill's frame so it goes with the pill.
-    if tonumber(text) then
-        local c = EllesmereUI.COMPARE_RGB
-        local edge = pill:CreateTexture(nil, "OVERLAY", nil, 7)
-        edge:SetColorTexture(c[1], c[2], c[3], 0.95)
-        edge:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -5)
-        edge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 5)
-        PP.Width(edge, 2)
+    -- A count (a number): the compare pill and a 2px compare-colour edge at
+    -- the row's left side, on the pill's frame so it goes with the pill. Any
+    -- other note ("Only in 'A'"): plain dim text. Restyled on every SetCount
+    -- (a menu that keeps its rows sets another note later).
+    local c = EllesmereUI.COMPARE_RGB
+    local edge = pill:CreateTexture(nil, "OVERLAY", nil, 7)
+    edge:SetColorTexture(c[1], c[2], c[3], 0.95)
+    edge:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -5)
+    edge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 5)
+    PP.Width(edge, 2)
+    local setCount = pill.SetCount
+    function pill:SetCount(t)
+        setCount(self, t)
+        local count = tonumber(t) ~= nil
+        edge:SetShown(count)
+        if count then
+            self:SetFill(c[1], c[2], c[3], 0.2)
+            self._text:SetTextColor(c[1], c[2], c[3], 1)
+        else
+            self:SetFill(0, 0, 0, 0)
+            self._text:SetTextColor(TEXT_DIM_R, TEXT_DIM_G, TEXT_DIM_B, 0.6)
+        end
     end
+    pill:SetCount(text)
     pill._tip = tip
     pill:SetMouseClickEnabled(false)
     pill:SetMouseMotionEnabled(true)

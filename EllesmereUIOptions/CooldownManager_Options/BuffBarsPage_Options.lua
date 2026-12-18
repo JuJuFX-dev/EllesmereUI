@@ -2871,7 +2871,15 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
                     lbl:SetJustifyH("LEFT")
                     lbl:SetWordWrap(false); lbl:SetMaxLines(1)
-                    lbl:SetPoint("LEFT", row, "LEFT", 18, 0)
+                    -- an empty box the size of a bar's icon, outlined in the compare colour
+                    local box = CreateFrame("Frame", nil, row)
+                    box:SetSize(ITEM_H - 8, ITEM_H - 8)
+                    box:SetPoint("LEFT", row, "LEFT", 10, 0)
+                    local cc = EllesmereUI.COMPARE_RGB
+                    if cc and EllesmereUI.PP and EllesmereUI.PP.CreateBorder then
+                        EllesmereUI.PP.CreateBorder(box, cc[1], cc[2], cc[3], 1, 1)
+                    end
+                    lbl:SetPoint("LEFT", box, "RIGHT", 6, 0)
                     lbl:SetText(e.text)
                     if e.style then
                         e.style(row, lbl, imp and function()
