@@ -1508,13 +1508,19 @@ do
         local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
         local take = acts.take or {}
         local rows, anyBtn = {}, false
+        local inHead, incl = acts.inHead or {}, acts.incl or {}
         for i, d in ipairs(diffs) do
-            -- in one profile only (d.only): one cell naming it, no arrow
-            rows[i] = { esc(d.part),
-                esc(d.onlyText or d.aList and table.concat(d.aList, ", ") or d.a),
-                d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
-                d = d, act = take[i] }
-            if take[i] then anyBtn = true end
+            -- in one profile only (d.only): one cell naming it, no arrow;
+            -- a setting its first line's button takes (inHead): no line
+            if not inHead[i] then
+                local n = incl[i]
+                rows[#rows + 1] = { esc(d.part),
+                    esc(d.onlyText or d.aList and table.concat(d.aList, ", ") or d.a),
+                    d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
+                    d = d, act = take[i],
+                    incl = n and (n == 1 and L("includes 1 setting") or Lf("includes %1$d settings", n)) or nil }
+                if take[i] then anyBtn = true end
+            end
         end
         local btnW = anyBtn and (Take.BTN_W + GAP) or 0
         -- natural widths of A's and B's cells (a colour's swatch before its text)
@@ -1641,6 +1647,18 @@ do
                 end
             end
             ln.arrow:SetShown(not d.onlyText)
+            -- what its button takes along, grey under the values
+            if r.incl then
+                nCont = nCont + 1
+                local cfs = Cont(nCont)
+                cfs:SetText(r.incl)
+                cfs:SetTextColor(LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3], 1)
+                cfs:ClearAllPoints()
+                cfs:SetPoint("LEFT", f, "TOPLEFT", xv, yc - (more + 1) * CONT)
+                cfs:SetWidth(math.max(1, valW))
+                cfs:Show()
+                more = more + 1
+            end
             -- the card strikes nothing: B's missing value reads None / Default
             if EllesmereUI.SetStrike then
                 EllesmereUI.SetStrike(ln.b, false)
@@ -2682,7 +2700,8 @@ local function ReadCfgs(cfgs, folder, tr)
             local acc = accs[j]
             local okS, shown = true, not rowOff
             if acc.cmpShown and not rowOff then okS, shown = pcall(acc.cmpShown) end
-            row[j] = (okS and shown == false) and { n = 1 } or ReadAccessor(acc)
+            -- hid: a setting this profile does not show (RowDiffs' bundle)
+            row[j] = (okS and shown == false) and { n = 1, hid = true } or ReadAccessor(acc)
             if acc.cmpGate then
                 local ok, on = pcall(acc.cmpGate)
                 row.gate = row.gate or {}
@@ -2790,6 +2809,14 @@ local function RowDiffs(cfg, aRow, bRow)
     if d1 and d1.acc == 1 and #diffs > 1 and acc1.cmpGone then
         local av, bv = aRow[1][1], bRow[1][1]
         if (av == nil or GoneIn(acc1, av)) and bv ~= nil and not GoneIn(acc1, bv) then diffs = { d1 } end
+    end
+    -- The row's own value differs and B shows settings A hides (a slot A
+    -- leaves empty): they go with the first line's import (inBundle).
+    if d1 and d1.acc == 1 and not d1.item then
+        for k = 2, #diffs do
+            local d = diffs[k]
+            if d.acc and aRow[d.acc].hid and not bRow[d.acc].hid then d.inBundle = 1 end
+        end
     end
     -- Override lines (Ov): after the settings, one per setting whose keys
     -- the override group holds differently; B's conditional on its value.
@@ -4865,7 +4892,10 @@ do
         if held then return held end
         if d.bGone then return Lf("Only in '%1$s'", S.aName or "?") end
         local p = aRow[d.acc]
-        if aRow.off or not p or p[1] == nil then return Lf("Only in '%1$s'", S.bName or "?") end
+        -- hidden in A: taken only with its row's own value (inBundle)
+        if aRow.off or not p or (p[1] == nil and not (d.inBundle and p.hid)) then
+            return Lf("Only in '%1$s'", S.bName or "?")
+        end
         if acc.cmpGate and not (aRow.gate and aRow.gate[d.acc]) then return L("Not shown in this profile") end
         return nil
     end
@@ -4909,7 +4939,7 @@ do
                     local acc = d.accRef
                     local it = { part = d.part, a = d.a, b = d.b, frame = regions[i],
                         aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB,
-                        bCond = d.bCond, onlyA = d.only == "a" or nil }
+                        bCond = d.bCond, onlyA = d.only == "a" or nil, inBundle = d.inBundle }
                     local held = not d.ovr and HeldBy(regions[i], d.item and itemsAcc or acc) or nil
                     it.held = held
                     local src = cfgs[i].cmpItemsSrc
@@ -4998,6 +5028,11 @@ do
                             if not it.reason and not it.ovr then it.reason, it.val = gold, nil end
                         end
                     end
+                end
+                -- a bundled setting is taken with its row's value only
+                local head = slot.items[1]
+                for _, it in ipairs(slot.items) do
+                    if it.inBundle and not it.reason and head.reason then it.reason, it.val = head.reason, nil end
                 end
                 slots[#slots + 1] = slot
             end
@@ -5519,20 +5554,29 @@ do
         local spell = region._cmpSpellKey
         local slot = (spell ~= nil and Spells.Slots(region._cmpSpellBar, spell) or Take.Snap({ region }))[1]
         if not slot then return nil end
-        local acts, n = { take = {}, dock = region, hit = hit }, 0
+        local acts, n = { take = {}, dock = region, hit = hit, inHead = {}, incl = {} }, 0
+        -- settings bundled with the first line (inBundle): no button and no
+        -- card line of their own, its button takes them (incl: how many)
+        for k, it in ipairs(slot.items) do
+            local d = diffs[k]
+            if d and it.part == d.part and d.inBundle and not it.reason and slot.items[1] and not slot.items[1].reason then
+                acts.inHead[k] = 1
+                acts.incl[1] = (acts.incl[1] or 0) + 1
+            end
+        end
         for i, d in ipairs(diffs) do
             local it = slot.items[i]
-            if it and it.part == d.part and not it.reason then
+            if it and it.part == d.part and not it.reason and not acts.inHead[i] then
                 n = n + 1
                 acts.take[i] = function()
-                    Take.Badge(region, function(_, k) return k == i end, true)
+                    Take.Badge(region, function(_, k) return k == i or acts.inHead[k] == i end, true)
                 end
             end
         end
         if n == 0 then return nil end
         local together = 0
-        for _, it in ipairs(MarkAsks({ slot })[1].items) do
-            if not it.reason then together = together + 1 end
+        for k, it in ipairs(MarkAsks({ slot })[1].items) do
+            if not it.reason and not acts.inHead[k] then together = together + 1 end
         end
         if together > 1 then
             acts.all, acts.allN = function() Take.Badge(region, nil, true) end, together
