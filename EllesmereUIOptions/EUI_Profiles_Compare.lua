@@ -1326,17 +1326,20 @@ local function CardSep(i)
     return t
 end
 
--- A swatch: a grey 1px frame around the colour.
+-- A swatch rounded like the colour picker's (a rounded outline over the
+-- fill): .brd the frame to place and show, .fill the colour.
+function Take.Swatch(parent, size)
+    local brd = CreateFrame("Frame", nil, parent)
+    PP.Size(brd, size, size)
+    local fill = brd:CreateTexture(nil, "ARTWORK")
+    fill:SetAllPoints()
+    if EllesmereUI.MakeRoundedBorder then EllesmereUI.MakeRoundedBorder(brd, 1, 1, 1, 1, fill) end
+    return { brd = brd, fill = fill }
+end
 local function CardSwatch(i)
     local s = cardSwatches[i]
     if not s then
-        local brd = card:CreateTexture(nil, "ARTWORK", nil, 1)
-        brd:SetColorTexture(0.4, 0.4, 0.4, 1)
-        PP.Size(brd, SWATCH, SWATCH)
-        local fill = card:CreateTexture(nil, "ARTWORK", nil, 2)
-        PP.Point(fill, "TOPLEFT", brd, "TOPLEFT", 1, -1)
-        PP.Point(fill, "BOTTOMRIGHT", brd, "BOTTOMRIGHT", -1, 1)
-        s = { brd = brd, fill = fill }
+        s = Take.Swatch(card, SWATCH)
         cardSwatches[i] = s
     end
     return s
@@ -1409,15 +1412,7 @@ do
         if Take.cardAll then Take.cardAll:EnableMouse(on) end
     end
 
-    local function Swatch()
-        local brd = f:CreateTexture(nil, "ARTWORK", nil, 1)
-        brd:SetColorTexture(0.4, 0.4, 0.4, 1)
-        PP.Size(brd, SWATCH, SWATCH)
-        local fill = f:CreateTexture(nil, "ARTWORK", nil, 2)
-        PP.Point(fill, "TOPLEFT", brd, "TOPLEFT", 1, -1)
-        PP.Point(fill, "BOTTOMRIGHT", brd, "BOTTOMRIGHT", -1, 1)
-        return { brd = brd, fill = fill }
-    end
+    local function Swatch() return Take.Swatch(f, SWATCH) end
     local function Line(i)
         local ln = lines[i]
         if ln then return ln end
@@ -5915,15 +5910,9 @@ do
             fs:SetWordWrap(false)
             fs:SetJustifyH(k == "_a" and "RIGHT" or "LEFT")
             ln[k] = fs
-            local sw = CreateFrame("Frame", nil, ln)
-            PP.Size(sw, SW, SW)
-            local brd = sw:CreateTexture(nil, "ARTWORK", nil, 1)
-            brd:SetAllPoints()
-            brd:SetColorTexture(0.4, 0.4, 0.4, 1)
-            local fill = sw:CreateTexture(nil, "ARTWORK", nil, 2)
-            PP.Point(fill, "TOPLEFT", sw, "TOPLEFT", 1, -1)
-            PP.Point(fill, "BOTTOMRIGHT", sw, "BOTTOMRIGHT", -1, 1)
-            sw._fill = fill
+            local s = Take.Swatch(ln, SW)
+            local sw = s.brd
+            sw._fill = s.fill
             ln[k .. "Sw"] = sw
         end
         local arrow = ln:CreateTexture(nil, "ARTWORK")
