@@ -6071,10 +6071,11 @@ do
         fs:SetTextColor(tr, tg, tb, 1)
         local swW = r and (SW + 4) or 0
         local w = math.max(0, math.min(fs:GetStringWidth() or 0, (right and Take.VAL_A or Take.VAL_B) - swW))
-        fs:SetWidth(w + 1)
+        -- a few px of slack: a measured width can come out short of the drawn text
+        fs:SetWidth(w + 4)
         if right then
             fs:SetPoint("RIGHT", ln, "LEFT", x, 0)
-            if r then sw:SetPoint("RIGHT", fs, "LEFT", -4, 0) end
+            if r then sw:SetPoint("RIGHT", ln, "LEFT", x - w - 4, 0) end
         else
             if r then sw:SetPoint("LEFT", ln, "LEFT", x, 0) end
             fs:SetPoint("LEFT", ln, "LEFT", x + swW, 0)
@@ -6145,6 +6146,7 @@ do
         ln._head = head
         local headR = EllesmereUI.MakeFont(ln, 11, nil, 0.6, 0.63, 0.65, 1)
         headR:SetPoint("BOTTOMRIGHT", ln, "BOTTOMRIGHT", -6, 4)
+        headR:SetWordWrap(false)
         ln._headR = headR
         -- (i) after a head: its note on hover (the removal block's)
         local info = CreateFrame("Frame", nil, ln)
@@ -6200,6 +6202,13 @@ do
             local c = kind == "ov" and gold or kind == "rm" and Take.RED or { 0.54, 0.54, 0.57 }
             ln._head:SetTextColor(c[1], c[2], c[3], 1)
             ln._head:SetText(string.upper(esc(text)))
+            -- a note of several lines (a spell list's moves) keeps its first
+            -- on the head, the whole note behind the (i)
+            local first = right and right:match("^([^\n]*)\n")
+            if first then
+                tip = tip and (tip .. "\n\n" .. right) or right
+                right = first
+            end
             ln._headR:SetText(esc(right))
             ln._infoTip = tip
             ln._headR:SetShown(right ~= nil)
@@ -6245,10 +6254,10 @@ do
         else
             ln._key = key
             ln._box:Show()
-            ln._apply(true, false)
+            ln._apply(dlg._ticked[key] and true or false, false)
             ln:EnableMouse(true)
         end
-        ln._name:SetWidth(nameW + 1)
+        ln._name:SetWidth(math.max(1, math.min(nameW + 4, room0 - (it.reason and 38 or 0))))
         ln:Show()
     end
 
@@ -6265,6 +6274,9 @@ do
     -- first (down to 40 %), then the values. GUTTER stays clear on the
     -- right for the scrollbar. entries: { it, kind } as OpenDialog lists them.
     function Take.DlgCols(entries)
+        -- measured at the scale the dialog shows at (a font measures
+        -- differently at another one: names came out a few px short)
+        Take.DlgScale()
         local m, mt = dlg._meas, dlg._measTag
         local function Wd(fs, s)
             fs:SetText(esc(s))
@@ -6322,14 +6334,25 @@ do
     -- settings window less 80 (and 70 % of the screen), past that the list
     -- scrolls and its lines end before the scrollbar. It runs at the
     -- settings window's scale; its width comes from Take.DlgCols.
+    -- The settings window's scale; the dialog centred on the window (a
+    -- scaled window no longer sits at the screen's centre).
+    function Take.DlgScale()
+        local f, win = dlg, Take.DlgWindow()
+        local pes = f:GetParent() and f:GetParent():GetEffectiveScale()
+        if not (win and win.GetEffectiveScale and pes and pes > 0) then return end
+        local k = win:GetEffectiveScale() / pes
+        if k > 0 then f:SetScale(k) end
+        if win.IsShown and win:IsShown() then
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", win, "CENTER", 0, 0)
+        end
+    end
     function Take.DlgLayout(listH)
         local f = dlg
         local win = Take.DlgWindow()
-        local pes = f:GetParent() and f:GetParent():GetEffectiveScale()
+        Take.DlgScale()
         local winH
-        if win and win.GetEffectiveScale and pes and pes > 0 then
-            local k = win:GetEffectiveScale() / pes
-            if k > 0 then f:SetScale(k) end
+        if win and win.GetEffectiveScale then
             local wh = win:GetHeight()
             if type(wh) == "number" and wh > 0 then winH = wh * win:GetEffectiveScale() / f:GetEffectiveScale() - 80 end
         end

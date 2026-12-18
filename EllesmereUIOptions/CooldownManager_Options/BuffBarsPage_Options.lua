@@ -2936,7 +2936,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             hLbl:SetJustifyH("LEFT")
                             hLbl:SetWordWrap(false); hLbl:SetMaxLines(1)
                             hLbl:SetPoint("LEFT", head, "LEFT", 10, 0)
-                            hLbl:SetText(e.group)
+                            hLbl:SetText(EllesmereUI.Lf("%1$s (group)", e.group))
                             if e.style then
                                 e.style(head, hLbl, imp and function()
                                     menu:Hide()
