@@ -500,6 +500,13 @@ end
 local function DDNotePill(row, text, tip)
     local pill = EllesmereUI.MakeCompareCountPill(row, CreateFrame("Frame", nil, row))
     pill:SetFrameLevel(row:GetFrameLevel() + 1)
+    -- A list outside the panel (the CDM bar menu on UIParent) runs at another
+    -- scale: the pill takes the panel's, so edge and count read as in its lists.
+    local mf, rs = EllesmereUI._mainFrame, row:GetEffectiveScale()
+    if mf and rs > 0 then
+        local k = mf:GetEffectiveScale() / rs
+        if math.abs(k - 1) > 0.01 then pill:SetScale(k) end
+    end
     pill:SetCount(text)
     -- A count (a number, not an "only in" note): a 2px compare-colour edge at
     -- the row's left side, on the pill's frame so it goes with the pill.

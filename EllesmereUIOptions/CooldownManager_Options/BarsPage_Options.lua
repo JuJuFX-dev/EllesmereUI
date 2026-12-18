@@ -750,7 +750,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 iHl:SetAlpha(idx == optState.selectedCDMBarIndex and selA or 0)
 
                 -- Delete + Rename buttons for custom bars
-                local delBtn, editBtn
+                local delBtn, editBtn, gripRef
                 if isCustom then
                     delBtn = CreateFrame("Button", nil, item)
                     delBtn:SetSize(ICON_SZ, ICON_SZ)
@@ -786,6 +786,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                         local gripBtn = CreateFrame("Button", nil, item)
                         gripBtn:SetSize(16, ITEM_H)
                         gripBtn:SetPoint("LEFT", item, "LEFT", 4, 0)
+                        gripRef = gripBtn
                         gripBtn:SetFrameLevel(item:GetFrameLevel() + 2)
                         local grip = gripBtn:CreateFontString(nil, "OVERLAY")
                         grip:SetFont(FONT_PATH, 10, GetCDMOptOutline())
@@ -968,6 +969,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                         and EllesmereUI.CompareMenuTip("EllesmereUICooldownManager", "CDM Bars", b.key))
                     pill:SetPoint("RIGHT", editBtn or item, editBtn and "LEFT" or "RIGHT", editBtn and -4 or -8, 0)
                     iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                    -- a count draws an edge at the row's left: grip and name
+                    -- move right, so the edge keeps clear of the "="
+                    if gripRef and tonumber(cmpNote) then
+                        gripRef:SetPoint("LEFT", item, "LEFT", 10, 0)
+                        iLbl:SetPoint("LEFT", item, "LEFT", 30, 0)
+                    end
                 end
                 -- A bar only in the active profile: struck through (red, faded).
                 local cmpStrike = EllesmereUI.CompareMenuStrike
