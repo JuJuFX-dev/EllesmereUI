@@ -4088,6 +4088,26 @@ do
                 n = n + 1
             end
         end
+        -- a spell that changed place (ListDiff, as the list row): a Position
+        -- line, never counted (the list row is). Not on the default buff bar,
+        -- whose preview follows its display order.
+        if barKey ~= "buffs" and barKey ~= (ns.GHOST_CD_BAR_KEY or "__ghost_cd") then
+            local function Tok(side)
+                local t = {}
+                for i, k in ipairs(side.order) do t[i] = side.eff[k].empty and "E" or tostring(k) end
+                return t
+            end
+            for _, mv in ipairs(Spells.ListDiff(Tok(A), Tok(B)).moved) do
+                local key = A.order[mv.a]
+                local r, d = res[key], { part = L("Position"), a = tostring(mv.a), b = tostring(mv.b), pos = true }
+                if r and r.diffs and not r.onlyA then
+                    r.diffs[#r.diffs + 1], r.moved = d, mv
+                elseif not r then
+                    res[key] = { name = SpellName(key), diffs = { d }, ea = A.eff[key], eb = B.eff[key], ord = mv.a,
+                        moved = mv, movedOnly = true }
+                end
+            end
+        end
         return res, n
     end
 
@@ -4147,7 +4167,7 @@ do
         if not res then return slots end
         local keys = {}
         for key, r in pairs(res) do
-            if r.ea and (only == nil or key == only) then keys[#keys + 1] = key end
+            if r.ea and not r.movedOnly and (only == nil or key == only) then keys[#keys + 1] = key end
         end
         table.sort(keys, function(x, y) return res[x].ord < res[y].ord end)
         local DC = EllesmereUI.Lite.DeepCopy
@@ -4171,6 +4191,7 @@ do
                     or (type(eb.cas) == "table" and eb.cas[k] ~= nil))
             end
             for _, d in ipairs(r.diffs) do
+                if d.pos then break end   -- the Position line (last): the list row imports it
                 local it = { part = d.part, a = d.a, b = d.b, aR = d.aR, aG = d.aG, aB = d.aB,
                     bR = d.bR, bG = d.bG, bB = d.bB, spell = true, frame = slot.frame, kind = "dropdown",
                     after = function() Spells.Touch(barKey, ea.rank ~= nil) end }
@@ -4318,7 +4339,7 @@ do
     function Spells.ListSig(ns, list, barKey)
         local RS = barKey and EllesmereUI.IS_FOREVER and ns.CDMRankName and rawget(ns, "_cdmRankSlot")
         if RS and ns.IsBarBuffFamily(barKey) then RS = nil end
-        local t = {}
+        local t, ids = {}, {}
         for _, id in ipairs(type(list) == "table" and list or {}) do
             if id ~= 0 then
                 local k = id
@@ -4327,9 +4348,68 @@ do
                     if ok and own and ns.CDMRankName(own) ~= nil then k = own end
                 end
                 t[#t + 1] = ns.IsEmptySlotMarker(id) and "E" or tostring(k)
+                ids[#t] = id
             end
         end
-        return table.concat(t, ","), #t
+        return table.concat(t, ","), #t, t, ids
+    end
+    -- How token list b differs from a: plus/minus by count ("E" included), add
+    -- (b's indices) and rem (a's indices) without "E", and moved: common real
+    -- entries outside the longest common subsequence, { a = pos in a, b = pos
+    -- in b } by b's order. An empty slot ("E") is never moved.
+    function Spells.ListDiff(a, b)
+        local function Count(t) local c = {} for _, x in ipairs(t) do c[x] = (c[x] or 0) + 1 end return c end
+        local ca, cb = Count(a), Count(b)
+        local out = { plus = 0, minus = 0, add = {}, rem = {}, moved = {} }
+        local ra, rb = {}, {}
+        for i, x in ipairs(a) do
+            if (cb[x] or 0) > 0 then
+                cb[x] = cb[x] - 1
+                if x ~= "E" then ra[#ra + 1] = i end
+            else
+                out.minus = out.minus + 1
+                if x ~= "E" then out.rem[#out.rem + 1] = i end
+            end
+        end
+        for j, x in ipairs(b) do
+            if (ca[x] or 0) > 0 then
+                ca[x] = ca[x] - 1
+                if x ~= "E" then rb[#rb + 1] = j end
+            else
+                out.plus = out.plus + 1
+                if x ~= "E" then out.add[#out.add + 1] = j end
+            end
+        end
+        local n, m, lcs = #ra, #rb, {}
+        for i = n, 0, -1 do
+            for j = m, 0, -1 do
+                local k = i * (m + 1) + j
+                if i == n or j == m then lcs[k] = 0
+                elseif a[ra[i + 1]] == b[rb[j + 1]] then lcs[k] = lcs[k + m + 2] + 1
+                else lcs[k] = math.max(lcs[k + m + 1], lcs[k + 1]) end
+            end
+        end
+        local inA, inB, i, j = {}, {}, 0, 0
+        while i < n and j < m do
+            local k = i * (m + 1) + j
+            if a[ra[i + 1]] == b[rb[j + 1]] then inA[i + 1], inB[j + 1] = true, true; i, j = i + 1, j + 1
+            elseif lcs[k + m + 1] >= lcs[k + 1] then i = i + 1
+            else j = j + 1 end
+        end
+        local used = {}
+        for jj = 1, m do
+            if not inB[jj] then
+                local x = b[rb[jj]]
+                for ii = 1, n do
+                    if not inA[ii] and not used[ii] and a[ra[ii]] == x then
+                        used[ii] = true
+                        out.moved[#out.moved + 1] = { a = ra[ii], b = rb[jj] }
+                        break
+                    end
+                end
+            end
+        end
+        return out
     end
     function Spells.ListTouch(barKey)
         local ns = CDM()
@@ -4475,7 +4555,8 @@ do
         Spells.ListTouch(barKey)
         if ns.MaybePropagateRPT then pcall(ns.MaybePropagateRPT) end
     end
-    -- The import slot of a bar's list ("Spells"), or nil when the lists render the same.
+    -- The import slot of a bar's list ("Spells", "Spell order" or "Spells and
+    -- order"), or nil when the lists render the same.
     function Spells.ListSlot(barKey)
         local ns = CDM()
         if not (ns and S.spellB and ns.GetActiveSpecProfiles and ns.IsEmptySlotMarker and ns.IsBarBuffFamily
@@ -4504,22 +4585,23 @@ do
                 if not (def and holdA[id]) then src[#src + 1] = id end
             end
         end
-        local sigB, nB = Spells.ListSig(ns, src, barKey)
+        local sigB, nB, tB, idB = Spells.ListSig(ns, src, barKey)
         local nA
         local function SigA()
             local okL, spL = pcall(ns.GetActiveSpecProfiles)
             local pl = okL and Spec(spL)
             local bl = pl and type(pl.barSpells) == "table" and pl.barSpells[barKey]
             if type(bl) ~= "table" then return nil end
-            local s, n = Spells.ListSig(ns, bl.assignedSpells, barKey)
+            local s, n, t, ids = Spells.ListSig(ns, bl.assignedSpells, barKey)
+            local o
             if def then
-                local o = Spells.BuffOrder(ns, bl, Spells.HeldBy(ns, pl, false))
+                o = Spells.BuffOrder(ns, bl, Spells.HeldBy(ns, pl, false))
                 s, n = s .. "|" .. table.concat(o, ",") .. "|" .. (bl._buffDisplayOrderUserModified and "1" or "0"), #o
             end
-            return s, n
+            return s, n, t, ids, o, bl._buffDisplayOrderUserModified and true or nil
         end
-        local sigA
-        sigA, nA = SigA()
+        local sigA, tA, idA, oA, fA
+        sigA, nA, tA, idA, oA, fA = SigA()
         if def then
             heldA, heldB = Spells.HeldBy(ns, pa, false), Spells.HeldBy(ns, pb, true)
             order = Spells.BuffOrder(ns, bb, heldB)
@@ -4544,9 +4626,52 @@ do
         if ns.HasRPTSync and ns.HasRPTSync() then
             tips[#tips + 1] = L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
         end
-        local slot = { title = L("Spells"), frame = _G.EllesmereUIFrame, items = {},
-            note = L("Replaces the spell list of this bar") .. (#moves > 0 and ("\n" .. table.concat(moves, "\n")) or ""), tip = #tips > 0 and table.concat(tips, "\n") or nil }
-        slot.items[1] = { part = L("Spells"), a = Lf("%1$d spells", nA or 0), b = Lf("%1$d spells", nB),
+        -- what differs: other spells (+/-), their order (moved), or on the
+        -- default bar its order flag alone; lines after the bar moves
+        local function Name(id) local key = EntryKey(ns, id); return type(key) == "string" and Spells.BuffName(key) or SpellName(key) end
+        local adds, rems, movs = {}, {}, {}
+        local plus, minus, nMoved, same = 0, 0, 0, true
+        local function Absorb(d, a, b, nameA, nameB)
+            plus, minus, nMoved = plus + d.plus, minus + d.minus, nMoved + #d.moved
+            same = same and table.concat(a, ",") == table.concat(b, ",")
+            for _, j in ipairs(d.add) do
+                local nm = nameB(j)
+                if nm then adds[#adds + 1] = Lf("'%1$s' is added", nm) end
+            end
+            for _, i in ipairs(d.rem) do rems[#rems + 1] = Lf("'%1$s' is removed from this bar", nameA(i)) end
+            for _, mv in ipairs(d.moved) do
+                movs[#movs + 1] = Lf("'%1$s' moves from slot %2$d to slot %3$d", nameB(mv.b, true), mv.a, mv.b)
+            end
+        end
+        Absorb(Spells.ListDiff(tA, tB), tA, tB, function(i) return Name(idA[i]) end,
+            function(j, any) return (any or not holdA[idB[j]]) and Name(idB[j]) or nil end)
+        if def then
+            Absorb(Spells.ListDiff(oA, order), oA, order, function(i) return Spells.BuffName(oA[i]) end,
+                function(j) return Spells.BuffName(order[j]) end)
+        end
+        local content = plus + minus > 0
+        local title, aText, bText = L("Spells"), Lf("%1$d spells", nA or 0), nil
+        if def and not content and same then
+            title, aText, bText = L("Spell order"), fA and L("Custom order") or L("Default order"),
+                flag and L("Custom order") or L("Default order")
+        elseif not content then
+            title, bText = L("Spell order"), Lf("%1$d moved", nMoved)
+        elseif nMoved == 0 then
+            bText = Lf("%1$d spells (+%2$d, -%3$d)", nB, plus, minus)
+        else
+            title, bText = L("Spells and order"), Lf("%1$d spells (+%2$d, -%3$d, %4$d moved)", nB, plus, minus, nMoved)
+        end
+        local lines = {}
+        for _, set in ipairs({ moves, adds, rems, movs }) do for _, l in ipairs(set) do lines[#lines + 1] = l end end
+        if #lines > 8 then
+            local more = #lines - 8
+            for i = #lines, 9, -1 do lines[i] = nil end
+            lines[9] = Lf("and %1$d more", more)
+        end
+        local head = content and L("Replaces the spell list of this bar") or L("Sets the spell order of this bar")
+        local slot = { title = title, frame = _G.EllesmereUIFrame, items = {},
+            note = head .. (#lines > 0 and ("\n" .. table.concat(lines, "\n")) or ""), tip = #tips > 0 and table.concat(tips, "\n") or nil }
+        slot.items[1] = { part = title, a = aText, b = bText,
             spell = true, list = true, frame = slot.frame, kind = "dropdown", reason = reason,
             val = { n = 1, sigB },
             get = function() return (SigA()) end,
@@ -4719,15 +4844,19 @@ do
         local res, n = Spells.Bar(key)
         local labels = {}
         for _, e in pairs(res or {}) do
-            labels[#labels + 1] = Lf("Spell: %1$s", e.name)
-                .. (e.onlyB and ("  " .. Lf("(only in '%1$s')", S.bName or "?")) or "")
+            if not e.movedOnly then
+                labels[#labels + 1] = Lf("Spell: %1$s", e.name)
+                    .. (e.onlyB and ("  " .. Lf("(only in '%1$s')", S.bName or "?")) or "")
+            end
         end
         table.sort(labels)
         n = res and n or 0
-        -- the bar's spell list (order and members): a dialog line, one count
-        if Spells.ListSlot(key) then
+        -- the bar's spell list (order and members): a dialog line, one count;
+        -- a spell that only moved counts in it, not on its own
+        local ls = Spells.ListSlot(key)
+        if ls then
             n = n + 1
-            labels[#labels + 1] = L("Spells")
+            labels[#labels + 1] = ls.title
         end
         if n == 0 then return 0, nil end
         return n, labels
@@ -4764,6 +4893,14 @@ do
         -- preview's own scale (UIParent's, not the panel's): m._seat.
         m._edge = m:CreateTexture(nil, "OVERLAY", nil, 7)
         m._edge:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
+        -- a spell that only changed place (m._dashed): the same line in 3 dashes
+        m._dash = {}
+        for i = 1, 3 do
+            local t = m:CreateTexture(nil, "OVERLAY", nil, 7)
+            t:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
+            t:Hide()
+            m._dash[i] = t
+        end
         local frame = {}
         -- top, bottom, left, right: two corners each, 2px out (1px gap + line)
         local FRAME_PTS = { { "TOPLEFT", -2, 2, "TOPRIGHT", 2, 2 }, { "BOTTOMLEFT", -2, -2, "BOTTOMRIGHT", 2, -2 },
@@ -4781,6 +4918,22 @@ do
             m._edge:SetPoint("TOPLEFT", m, "BOTTOMLEFT", 2 * px, -2 * px)
             m._edge:SetPoint("TOPRIGHT", m, "BOTTOMRIGHT", -2 * px, -2 * px)
             m._edge:SetHeight(2 * px)
+            m._edge:SetShown(not m._dashed)
+            -- dash, gap, dash, gap, dash over the line's length, whole pixels
+            local w = (m:GetWidth() or 0) - 4 * px
+            local seg = w > 0 and math.max(px, math.floor(w / 5 / px) * px) or 4 * px
+            for i, t in ipairs(m._dash) do
+                t:ClearAllPoints()
+                if i == 3 then
+                    t:SetPoint("TOPRIGHT", m, "BOTTOMRIGHT", -2 * px, -2 * px)
+                elseif i == 2 then
+                    t:SetPoint("TOP", m, "BOTTOM", 0, -2 * px)
+                else
+                    t:SetPoint("TOPLEFT", m, "BOTTOMLEFT", 2 * px, -2 * px)
+                end
+                t:SetSize(seg, 2 * px)
+                t:SetShown(m._dashed == true)
+            end
             for i, pt in ipairs(FRAME_PTS) do
                 local t = frame[i]
                 t:ClearAllPoints()
@@ -4850,7 +5003,7 @@ do
                 local e = key ~= nil and res[key]
                 if e and e.diffs then
                     local m = Mark(slot)
-                    m._diffs, m._title = e.diffs, e.name
+                    m._diffs, m._title, m._dashed = e.diffs, e.name, e.movedOnly or nil
                     m._cmpSpellBar, m._cmpSpellKey = barKey, key
                     m:SetFrameLevel(slot:GetFrameLevel() + 12)
                     m._hit:SetFrameLevel(m:GetFrameLevel() + 1)
@@ -5897,9 +6050,17 @@ do
         -- a spell's circle in the CDM preview: its slot, as its click reads it
         local spell = region._cmpSpellKey
         local s = MarkAsks(spell ~= nil and Spells.Slots(region._cmpSpellBar, spell) or Take.Snap({ region }))[1]
+        -- a spell that changed place: grey, the list row imports its position
+        local function Moved()
+            local res = spell ~= nil and Spells.Bar(region._cmpSpellBar)
+            if not (res and res[spell] and res[spell].moved) then return nil end
+            local ls = Spells.ListSlot(region._cmpSpellBar)
+            return { Lf("Imported with '%1$s'", ls and ls.title or L("Spell order")), GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] }
+        end
         if not s and spell ~= nil then
             local res = Spells.Bar(region._cmpSpellBar)
             local r = res and res[spell]
+            if r and r.movedOnly then return { Moved() } end
             -- only in A: the card's line says so; only in B: the card has no other line
             return r and r.onlyB and { { Lf("Only in '%1$s'", S.bName or "?"), CMP_R, CMP_G, CMP_B } } or nil
         end
@@ -5968,6 +6129,7 @@ do
         if any and not noClick then
             table.insert(out, 1, { Lf("Click to import '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
         end
+        out[#out + 1] = Moved()
         return out
     end
 
