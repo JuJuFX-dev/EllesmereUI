@@ -178,6 +178,21 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         return label
     end
     ns._TBBCompareLabel = TBBBarLabel
+    -- A bar's icon (its popular buff's, its spell's, else the question mark):
+    -- the menu rows and B's bars in the compare menu.
+    local function TBBBarIcon(b)
+        if b.popularKey and ns.TBB_POPULAR_BUFFS then
+            for _, pe in ipairs(ns.TBB_POPULAR_BUFFS) do
+                if pe.key == b.popularKey then return pe.icon end
+            end
+        end
+        if b.spellID and b.spellID > 0 then
+            local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(b.spellID)
+            if tex then return tex end
+        end
+        return 134400
+    end
+    ns._TBBBarIcon = TBBBarIcon
     local function TBBIndexOf(key)
         local bars = ns.GetTrackedBuffBars().bars or {}
         for i, k in ipairs(TBBKeys(bars)) do
@@ -219,6 +234,11 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 end
                 local _, b = TBBIndexOf(key)
                 return b and TBBBarLabel(b) or nil
+            end,
+            icon = function(key)
+                if gidOf[key] then return nil end
+                local _, b = TBBIndexOf(key)
+                return b and TBBBarIcon(b) or nil
             end,
         }
     end
@@ -2453,18 +2473,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 end
                 menu:HookScript("OnHide", StopDrag)
 
-                local function BarIconID(b)
-                    if b.popularKey and ns.TBB_POPULAR_BUFFS then
-                        for _, pe in ipairs(ns.TBB_POPULAR_BUFFS) do
-                            if pe.key == b.popularKey then return pe.icon end
-                        end
-                    end
-                    if b.spellID and b.spellID > 0 then
-                        local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(b.spellID)
-                        if tex then return tex end
-                    end
-                    return 134400
-                end
+                local BarIconID = ns._TBBBarIcon
 
                 local function AddHeaderRow(text)
                     if mH > 4 then mH = mH + 4 end
@@ -2871,15 +2880,19 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
                     lbl:SetJustifyH("LEFT")
                     lbl:SetWordWrap(false); lbl:SetMaxLines(1)
-                    -- an empty box the size of a bar's icon, outlined in the compare colour
-                    local box = CreateFrame("Frame", nil, row)
-                    box:SetSize(ITEM_H - 8, ITEM_H - 8)
-                    box:SetPoint("LEFT", row, "LEFT", 10, 0)
-                    local cc = EllesmereUI.COMPARE_RGB
-                    if cc and EllesmereUI.PP and EllesmereUI.PP.CreateBorder then
-                        EllesmereUI.PP.CreateBorder(box, cc[1], cc[2], cc[3], 1, 1)
+                    -- laid out as a bar row (indent 8): B's bar icon, slightly
+                    -- darkened; a group has none, its name in the names' column
+                    local ico = row:CreateTexture(nil, "OVERLAY")
+                    ico:SetSize(ITEM_H - 8, ITEM_H - 8)
+                    ico:SetPoint("LEFT", row, "LEFT", 18, 0)
+                    ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    if e.icon then
+                        ico:SetTexture(e.icon)
+                        ico:SetVertexColor(0.6, 0.6, 0.6)
+                    else
+                        ico:SetAlpha(0)
                     end
-                    lbl:SetPoint("LEFT", box, "RIGHT", 6, 0)
+                    lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
                     lbl:SetText(e.text)
                     if e.style then
                         e.style(row, lbl, imp and function()

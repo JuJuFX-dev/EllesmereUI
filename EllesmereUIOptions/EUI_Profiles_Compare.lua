@@ -1373,11 +1373,12 @@ Take.BTN_FILLED = {
     CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
     4/255, 20/255, 15/255, 1,  4/255, 20/255, 15/255, 1,
 }
+Take.BACK_A = 0.6   -- the docked card's backing under the tooltip look
 function Take.CardButton(text, colours)
     local b = CreateFrame("Button", nil, Take.dock)
     PP.Size(b, Take.BTN_W, Take.BTN_H)
     b:SetFrameLevel(Take.dock:GetFrameLevel() + 2)
-    local _, _, lbl = EllesmereUI.MakeStyledButton(b, text, 11, colours or Take.BTN_COLOURS, function()
+    local _, _, lbl = EllesmereUI.MakeStyledButton(b, text, 12, colours or Take.BTN_COLOURS, function()
         local fn = b._fn
         HideCard()
         if fn then fn() end
@@ -1403,7 +1404,7 @@ do
     local lines, foots, conts, locks = {}, {}, {}, {}
     local LOCK_W, LOCK_H = 9, 12
     local LOCK_RGB = { 0xa7 / 255, 0xb0 / 255, 0xb4 / 255 }
-    local CONT = 15   -- a list's further lines under its row
+    local CONT = 16   -- a list's further lines under its row
 
     local function Fade(self, elapsed)
         local to = self._leaving and 0 or 1
@@ -1428,11 +1429,11 @@ do
         local ln = lines[i]
         if ln then return ln end
         ln = {
-            name = EllesmereUI.MakeFont(f, 11, nil, NAME_RGB[1], NAME_RGB[2], NAME_RGB[3], 1),
-            a = EllesmereUI.MakeFont(f, 11, nil, 1, 1, 1, 1),
-            b = EllesmereUI.MakeFont(f, 11, nil, CMP_R, CMP_G, CMP_B, 1),
+            name = EllesmereUI.MakeFont(f, 12, nil, NAME_RGB[1], NAME_RGB[2], NAME_RGB[3], 1),
+            a = EllesmereUI.MakeFont(f, 12, nil, 1, 1, 1, 1),
+            b = EllesmereUI.MakeFont(f, 12, nil, CMP_R, CMP_G, CMP_B, 1),
             arrow = f:CreateTexture(nil, "ARTWORK"),
-            eq = EllesmereUI.MakeFont(f, 11, nil, ARROW_RGB[1], ARROW_RGB[2], ARROW_RGB[3], 1),
+            eq = EllesmereUI.MakeFont(f, 12, nil, ARROW_RGB[1], ARROW_RGB[2], ARROW_RGB[3], 1),
             aSw = Swatch(), bSw = Swatch(),
         }
         ln.eq:SetText("=")
@@ -1463,7 +1464,7 @@ do
     local function Cont(i)
         local fs = conts[i]
         if not fs then
-            fs = EllesmereUI.MakeFont(f, 11, nil, 1, 1, 1, 1)
+            fs = EllesmereUI.MakeFont(f, 12, nil, 1, 1, 1, 1)
             fs:SetJustifyH("LEFT")
             fs:SetWordWrap(false)
             conts[i] = fs
@@ -1490,7 +1491,7 @@ do
     local function Foot(i)
         local fs = foots[i]
         if not fs then
-            fs = EllesmereUI.MakeFont(f, 11, nil, 1, 1, 1, 1)
+            fs = EllesmereUI.MakeFont(f, 12, nil, 1, 1, 1, 1)
             fs:SetJustifyH("LEFT")
             fs:SetWordWrap(true)
             foots[i] = fs
@@ -1509,7 +1510,11 @@ do
         f._strip:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
         PP.Point(f._strip, "TOPLEFT", f, "TOPLEFT", 0, -1)
         PP.Point(f._strip, "TOPRIGHT", f, "TOPRIGHT", 0, -1)
-        PP.Height(f._strip, 2)
+        PP.Height(f._strip, 1)
+        -- a backing under the look: the card reads over busy rows whatever
+        -- the tooltip opacity (Take.BACK_A over it)
+        f._back = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+        f._back:SetAllPoints()
         sep = f:CreateTexture(nil, "ARTWORK")
         sep:SetColorTexture(0x17 / 255, 0x30 / 255, 0x2a / 255, 1)
         f:SetScript("OnLeave", function() if Take.cardGate then Take.cardGate() end end)
@@ -1860,12 +1865,18 @@ do
         -- painted on every show (a settings change shows on the next card);
         -- the strip's mask spans the card, so its ends follow the corners
         if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(f) end
+        if EllesmereUI.GetTooltipBg then
+            local br, bgc, bb = EllesmereUI.GetTooltipBg()
+            f._back:SetColorTexture(br, bgc, bb, Take.BACK_A)
+        end
         local r = EllesmereUI.TooltipLookRadius and math.floor(EllesmereUI.TooltipLookRadius(f) + 0.5) or 0
         if r ~= f._stripR and EllesmereUI.RoundBody then
-            if f._stripM then f._strip:RemoveMaskTexture(f._stripM); f._stripM = nil end
+            if f._stripM then
+                f._strip:RemoveMaskTexture(f._stripM); f._back:RemoveMaskTexture(f._stripM); f._stripM = nil
+            end
             f._stripR = r
             local m = r > 0 and EllesmereUI.RoundBody(f, f._strip, r)
-            if m then m:ClearAllPoints(); m:SetAllPoints(f); f._stripM = m end
+            if m then m:ClearAllPoints(); m:SetAllPoints(f); f._back:AddMaskTexture(m); f._stripM = m end
         end
         Mouse(true)
         if f:GetAlpha() < 1 then f:SetScript("OnUpdate", Fade) end
@@ -2982,6 +2993,16 @@ local function RowDiffs(cfg, aRow, bRow)
             end
         end
         diffs = out
+        -- a list that reads as the row's own value line (a slot holding one
+        -- element: its dropdown and its boxes both "Raid Marker -> None") is
+        -- left out; the value's import sets the same
+        local own = diffs[1]
+        if own and own.acc == 1 and not own.list and not own.item then
+            for k = #diffs, 2, -1 do
+                local d = diffs[k]
+                if d.list and d.a == own.a and d.b == own.b then table.remove(diffs, k) end
+            end
+        end
     end
     -- A slot only B fills (cmpGone content unset in A, Hold to Peek's build
     -- shows it): one difference, its content, as A's view counts it.
@@ -3163,7 +3184,7 @@ local function OnlyInBEntries(folder, page)
             local text
             if vb.label then text = vb.label(k) else text = tostring(k) end
             if idA[k] ~= idB and text then
-                out[#out + 1] = { key = k, text = text }
+                out[#out + 1] = { key = k, text = text, icon = vb.icon and vb.icon(k) or nil }
             end
         end
     end)
@@ -3286,7 +3307,7 @@ local function MenuExtras(folder, page)
     if not (r and r.onlyB and #r.onlyB > 0) then return nil end
     local out = {}
     for i, e in ipairs(r.onlyB) do
-        out[i] = { text = e.text, key = e.key, style = EllesmereUI.CompareExtraRow }
+        out[i] = { text = e.text, key = e.key, icon = e.icon, style = EllesmereUI.CompareExtraRow }
     end
     return out
 end
@@ -3299,13 +3320,19 @@ end
 function EllesmereUI.CompareExtraRow(row, lbl, onImport)
     lbl:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
     -- "Only in '<B>'" in a muted compare colour at the row's end
+    -- at the size of the menus' counts (12 at the panel's scale: a menu
+    -- on UIParent, the CDM bar menu, runs at another)
     local note = row._cmpOnly
     if not note then
-        note = EllesmereUI.MakeFont(row, 11, nil, CMP_R, CMP_G, CMP_B, 0.6)
+        note = EllesmereUI.MakeFont(row, 12, nil, CMP_R, CMP_G, CMP_B, 0.6)
         note:SetPoint("RIGHT", row, "RIGHT", -10, 0)
         note:SetWordWrap(false)
         row._cmpOnly = note
     end
+    local mf, rs = EllesmereUI._mainFrame, row:GetEffectiveScale()
+    local size = (mf and rs > 0) and 12 * mf:GetEffectiveScale() / rs or 12
+    local path, _, flags = note:GetFont()
+    if path then note:SetFont(path, size, flags or "") end
     note:SetText(Lf("Only in '%1$s'", ShortName(S.bName)))
     note:Show()
     lbl:SetPoint("RIGHT", note, "LEFT", -6, 0)
@@ -4617,25 +4644,36 @@ do
         m:SetFrameLevel(slot:GetFrameLevel() + 12)
         m:EnableMouse(false)
         -- at rest a 2px underline 2px under the icon, shorter than the icon
-        -- (3px in from each side); hovered, a 1px outline 1px outside the
+        -- (2px in from each side); hovered, a 1px outline 1px outside the
         -- icon and the card docked under it (the slot's own hover and
-        -- clicks pass through the gate, as on a row)
+        -- clicks pass through the gate, as on a row). Physical pixels of the
+        -- preview's own scale (UIParent's, not the panel's): m._seat.
         m._edge = m:CreateTexture(nil, "OVERLAY", nil, 7)
         m._edge:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
-        PP.Point(m._edge, "TOPLEFT", m, "BOTTOMLEFT", 3, -2)
-        PP.Point(m._edge, "TOPRIGHT", m, "BOTTOMRIGHT", -3, -2)
-        PP.Height(m._edge, 2)
         local frame = {}
         -- top, bottom, left, right: two corners each, 2px out (1px gap + line)
-        for i, pt in ipairs({ { "TOPLEFT", -2, 2, "TOPRIGHT", 2, 2 }, { "BOTTOMLEFT", -2, -2, "BOTTOMRIGHT", 2, -2 },
-                              { "TOPLEFT", -2, 2, "BOTTOMLEFT", -2, -2 }, { "TOPRIGHT", 2, 2, "BOTTOMRIGHT", 2, -2 } }) do
+        local FRAME_PTS = { { "TOPLEFT", -2, 2, "TOPRIGHT", 2, 2 }, { "BOTTOMLEFT", -2, -2, "BOTTOMRIGHT", 2, -2 },
+                            { "TOPLEFT", -2, 2, "BOTTOMLEFT", -2, -2 }, { "TOPRIGHT", 2, 2, "BOTTOMRIGHT", 2, -2 } }
+        for i = 1, 4 do
             local t = m:CreateTexture(nil, "OVERLAY", nil, 7)
             t:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
-            PP.Point(t, pt[1], m, pt[1], pt[2], pt[3])
-            PP.Point(t, pt[4], m, pt[4], pt[5], pt[6])
-            if i <= 2 then PP.Height(t, 1) else PP.Width(t, 1) end
             t:Hide()
             frame[i] = t
+        end
+        function m._seat()
+            local es, perfect = m:GetEffectiveScale(), EllesmereUI.PP and EllesmereUI.PP.perfect
+            local px = (type(es) == "number" and es > 0 and type(perfect) == "number") and perfect / es or 1
+            m._edge:ClearAllPoints()
+            m._edge:SetPoint("TOPLEFT", m, "BOTTOMLEFT", 2 * px, -2 * px)
+            m._edge:SetPoint("TOPRIGHT", m, "BOTTOMRIGHT", -2 * px, -2 * px)
+            m._edge:SetHeight(2 * px)
+            for i, pt in ipairs(FRAME_PTS) do
+                local t = frame[i]
+                t:ClearAllPoints()
+                t:SetPoint(pt[1], m, pt[1], pt[2] * px, pt[3] * px)
+                t:SetPoint(pt[4], m, pt[4], pt[5] * px, pt[6] * px)
+                if i <= 2 then t:SetHeight(px) else t:SetWidth(px) end
+            end
         end
         local function Framed(on) for i = 1, 4 do frame[i]:SetShown(on) end end
         local hit = CreateFrame("Frame", nil, m)
@@ -4703,6 +4741,7 @@ do
                     m:SetFrameLevel(slot:GetFrameLevel() + 12)
                     m._hit:SetFrameLevel(m:GetFrameLevel() + 1)
                     m:Show()
+                    m._seat()
                 end
             end
         end
