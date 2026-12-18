@@ -1024,6 +1024,7 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
             if pillText then
                 local pill = DDNotePill(item, pillText, _menuOpts.noteTip and _menuOpts.noteTip(key))
                 pill:SetPoint("RIGHT", item._icon or item, item._icon and "LEFT" or "RIGHT", item._icon and -4 or -8, 0)
+                if not item._icon then item._notePill = pill end
                 iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
                 iLbl:SetWordWrap(false)
             end
@@ -1172,6 +1173,11 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
             if it._icon and it._icoClearScroll then
                 it._icon:ClearAllPoints()
                 it._icon:SetPoint("RIGHT", it, "RIGHT", -10, 0)
+            end
+            -- a note pill at the row's end keeps 6 px clear of the track
+            if it._notePill then
+                it._notePill:ClearAllPoints()
+                it._notePill:SetPoint("RIGHT", it, "RIGHT", -14, 0)
             end
         end
 
