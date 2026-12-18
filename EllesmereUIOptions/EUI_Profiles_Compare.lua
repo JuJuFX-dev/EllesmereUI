@@ -1382,6 +1382,7 @@ end
 do
     local PAD, ROW, NAME_W, GAP, ARROW, FADE = 10, 25, 160, 8, 10, 0.15
     local HEAD, IND = 18, 8   -- a shared prefix's head line; its lines' indent
+    local MAX_ROWS = 10       -- more lines: "and N more in Import" (the strip's dialog)
     local NAME_RGB = { 0xcf / 255, 0xd5 / 255, 0xd8 / 255 }
     local ARROW_RGB = { 0x56 / 255, 0x62 / 255, 0x5e / 255 }
     local f, sep
@@ -1543,6 +1544,23 @@ do
             if d.baseOwn then Add(d.baseOwn, idx[d.baseOwn])
             elseif d.base then Add(d.base) end
             if not moved[d] then Add(d, i) end
+        end
+        -- past MAX_ROWS: the rest is counted (an equal Base line is no
+        -- difference) and left to the dialog; a Base line keeps its override
+        local moreN = 0
+        if #rows > MAX_ROWS then
+            local cut = MAX_ROWS
+            if rows[cut].d.eq or rows[cut + 1].d.baseOwn == rows[cut].d then cut = cut - 1 end
+            anyBtn, anyLock = false, false
+            for q = #rows, 1, -1 do
+                if q > cut then
+                    if not rows[q].eq then moreN = moreN + 1 end
+                    rows[q] = nil
+                else
+                    anyBtn = anyBtn or rows[q].act ~= nil
+                    anyLock = anyLock or rows[q].lock ~= nil
+                end
+            end
         end
         local btnW = anyBtn and (Take.BTN_W + GAP) or anyLock and (LOCK_W + GAP) or 0
         -- a prefix two or more lines in a row share ("Right Slot Settings:"):
@@ -1745,6 +1763,18 @@ do
                 b:Show()
             end
             y = y + ROW + more * CONT
+        end
+        f._moreText = moreN > 0 and Lf("and %1$d more in Import", moreN) or nil
+        if f._moreText then
+            nCont = nCont + 1
+            local mfs = Cont(nCont)
+            mfs:SetText(f._moreText)
+            mfs:SetTextColor(LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3], 1)
+            mfs:ClearAllPoints()
+            mfs:SetPoint("LEFT", f, "TOPLEFT", PAD, -(y + HEAD / 2))
+            mfs:SetWidth(math.max(1, w - 2 * PAD))
+            mfs:Show()
+            y = y + HEAD
         end
         for i = #rows + 1, #lines do ShowLine(lines[i], false) end
         for i = nCont + 1, #conts do conts[i]:Hide() end
