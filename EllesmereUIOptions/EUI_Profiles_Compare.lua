@@ -6128,7 +6128,6 @@ do
         end
         local arrow = ln:CreateTexture(nil, "ARTWORK")
         PP.Size(arrow, 12, 12)
-        arrow:SetPoint("LEFT", ln, "LEFT", COL_ARROW, 0)
         arrow:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-arrow-long-right.png")
         ln._arrow = arrow
         -- the reason tag: warn-coloured text in a thin frame after the name
@@ -6240,6 +6239,9 @@ do
         ln._name:SetText(esc(kind and it.basePart or it.part))
         ln._name:SetTextColor(1, 1, 1, 0.9)
         ln._arrow:SetVertexColor(1, 1, 1, 0.55)
+        -- placed on each dress: the columns move with every open's widths
+        ln._arrow:ClearAllPoints()
+        ln._arrow:SetPoint("LEFT", ln, "LEFT", COL_ARROW, 0)
         -- the full name in the tooltip (a long one is cut on the line)
         ln._tip = plain(it.part)
         -- the name ends 16 before A's value; a blocked line keeps 30 px of
