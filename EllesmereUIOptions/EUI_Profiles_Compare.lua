@@ -5951,8 +5951,22 @@ do
         ln._info = info
         ln:SetScript("OnClick", function(self)
             if not self._key then return end
-            dlg._ticked[self._key] = (not dlg._ticked[self._key]) or nil
-            self._apply(dlg._ticked[self._key] and true or false, true)
+            local on = not dlg._ticked[self._key]
+            dlg._ticked[self._key] = on or nil
+            self._apply(on, true)
+            -- a bundled setting acts only with its slot's value (it is
+            -- hidden in A without it): ticked, it ticks the slot's line;
+            -- that line unticked takes its bundled settings along
+            local function Set(k, v)
+                dlg._ticked[k] = v or nil
+                for _, l in ipairs(dlg._lines) do
+                    if l._key == k and l:IsShown() then l._apply(v, true) end
+                end
+            end
+            if on and dlg._bundleHead[self._key] then Set(dlg._bundleHead[self._key], true) end
+            if not on then
+                for _, k in ipairs(dlg._bundled[self._key] or {}) do Set(k, false) end
+            end
             UpdateCount()
         end)
         ln:SetScript("OnEnter", function(self)
@@ -6170,14 +6184,24 @@ do
         local slots = MarkAsks(Take.PageSnap())
         dlg = dlg or BuildDialog()
         dlg._ticked, dlg._nImport, dlg._ovKeys = {}, 0, {}
+        dlg._bundleHead, dlg._bundled = {}, {}
         -- Keys first, in slot order (Confirm finds them again in that order);
         -- then the lines: base settings, A's override, removals from it.
         local seen, undoable = {}, false
         local lists = { base = {}, ov = {}, rm = {} }
         for _, s in ipairs(slots) do
             local sec = SectionOf(s.frame) or s.title
-            for _, it in ipairs(s.items) do
+            local headKey
+            for k, it in ipairs(s.items) do
                 local e = { sec = sec, it = it, key = Key(s, it, seen), note = s.note, tip = s.tip }
+                if k == 1 then headKey = e.key end
+                -- a bundled setting (inBundle) goes with its slot's own line
+                if k > 1 and it.inBundle and not it.reason then
+                    dlg._bundleHead[e.key] = headKey
+                    local b = dlg._bundled[headKey] or {}
+                    b[#b + 1] = e.key
+                    dlg._bundled[headKey] = b
+                end
                 -- a removal: B holds nothing for it (it.rm); importable ones carry no raw
                 local kind = it.ovr and ((it.rm or (not it.reason and it.raw == nil)) and "rm" or "ov") or "base"
                 local list = lists[kind]
