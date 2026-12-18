@@ -1250,9 +1250,20 @@ StrikeSlot = function(region, on)
     region._euiCmpStruck = on and fs or nil
 end
 
+-- The Spec Overrides info badge (EUI_SpecOverrides_Borders.lua, region
+-- _specOvHover, TOPLEFT 3, -3) sits on the compare edge (x 3 to 5): while
+-- the slot is marked it moves right of it, unmarked it is back.
+function Take.SeatOvBadge(region, marked)
+    local b = rawget(region, "_specOvHover")
+    if not (b and b.SetPoint) then return end
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", region, "TOPLEFT", marked and 7 or 3, -3)
+end
+
 local function HideMark(region)
     local m = region._euiCmpMark
     if m then
+        Take.SeatOvBadge(region, false)
         m:Hide()
         m._hit:Hide()
         m._hovHost:Hide()
@@ -1307,6 +1318,7 @@ local function ShowMark(region, title, diffs)
     m._card = CardText(title, diffs)
     m._hit:Show()
     m:Show()
+    Take.SeatOvBadge(region, true)
     m._shade(false)
     m._hovHost:Show()
     -- a slot marked again under the cursor (a refresh) gets no new enter
