@@ -2982,9 +2982,15 @@ local function RowDiffs(cfg, aRow, bRow)
     local diffs
     -- Same-named controls of one row (a style and its colour without names
     -- of their own): the first keeps the name, the others add their type.
-    local parts, used = {}, {}
+    -- Controls from different sections of a cog (cmpSec) all add the section.
+    local parts, used, sec = {}, {}, {}
+    for j = 1, #accs do
+        local p, s = PartOf(accs[j], cfg), accs[j].cmpSec or false
+        if sec[p] == nil then sec[p] = s elseif sec[p] ~= s then sec[p] = true end
+    end
     for j = 1, #accs do
         local p = PartOf(accs[j], cfg)
+        if sec[p] == true and accs[j].cmpSec then p = Lf("%1$s (%2$s)", p, L(accs[j].cmpSec)) end
         if used[p] then
             local base = Lf("%1$s: %2$s", p, L(accs[j].type == "colorpicker" and "Color" or "Value"))
             local n = 1

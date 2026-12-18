@@ -372,6 +372,10 @@ do
             end
             -- the popup row a difference marks (CompareCogRows)
             for i = first, #accs do accs[i].cmpRow = accs[i].cmpRow or host or row end
+            -- the section's title tells same-named rows apart (Compare)
+            if sec and type(sec.title) == "string" then
+                for i = first, #accs do accs[i].cmpSec = accs[i].cmpSec or sec.title end
+            end
             -- a hidden row or section shows nothing: unset in that profile
             local sh, rh = sec and Fn(sec.hidden), Fn(row.hidden)
             if (sh or rh) and #accs >= first then
