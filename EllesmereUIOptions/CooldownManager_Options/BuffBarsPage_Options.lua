@@ -235,6 +235,11 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 local _, b = TBBIndexOf(key)
                 return b and TBBBarLabel(b) or nil
             end,
+            -- a group's own name (label marks it "(group)" for the mixed lists)
+            groupName = function(key)
+                local g = gidOf[key]
+                return g and ((ns.TBBGroupName and ns.TBBGroupName(g)) or (EllesmereUI.L("Group") .. " " .. g)) or nil
+            end,
             icon = function(key)
                 if gidOf[key] then return nil end
                 local _, b = TBBIndexOf(key)
@@ -2846,6 +2851,81 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     end
                 end
 
+                -- Compare Profiles: the other profile's entries missing here
+                -- (CompareExtraRow), not selectable; one the import can add shows an
+                -- Import button on hover that opens the import dialog for it. A group
+                -- is a section of its own (head with its name, its bars under it:
+                -- the other profile's in its colour, this profile's dimmed); its bars
+                -- are not listed again with the other bars below.
+                local cmpExtras = EllesmereUI.CompareMenuExtras
+                    and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", PAGE_BUFF_BARS)
+                local cmpImport = EllesmereUI.CompareImportEntry
+                local cmpInGroup = {}
+                if cmpExtras then
+                    local byKey, aIdx = {}, {}
+                    for _, e in ipairs(cmpExtras) do if e.key then byKey[e.key] = e end end
+                    for i, k in ipairs(ns._TBBCompareKeys(t.bars)) do aIdx[k] = i end
+                    for _, e in ipairs(cmpExtras) do
+                        if e.group and type(e.key) == "string" then
+                            if mH > 4 then mH = mH + 4 end
+                            local imp = cmpImport and cmpImport(e.key, true)
+                            local head = CreateFrame("Frame", nil, inner)
+                            head:SetHeight(22)
+                            head:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                            head:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                            head:SetFrameLevel(menu:GetFrameLevel() + 2)
+                            local hLbl = head:CreateFontString(nil, "OVERLAY")
+                            hLbl:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                            hLbl:SetJustifyH("LEFT")
+                            hLbl:SetWordWrap(false); hLbl:SetMaxLines(1)
+                            hLbl:SetPoint("LEFT", head, "LEFT", 10, 0)
+                            hLbl:SetText(e.group)
+                            if e.style then
+                                e.style(head, hLbl, imp and function()
+                                    menu:Hide()
+                                    cmpImport(e.key)
+                                end or nil)
+                            end
+                            mH = mH + 22
+                            for k in e.key:sub(3):gmatch("[^,]+") do
+                                local be, ai = byKey[k], aIdx[k]
+                                if be or ai then
+                                    local row = CreateFrame("Frame", nil, inner)
+                                    row:SetHeight(ITEM_H)
+                                    row:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                                    row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                                    row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                                    local ico = row:CreateTexture(nil, "OVERLAY")
+                                    ico:SetSize(ITEM_H - 8, ITEM_H - 8)
+                                    ico:SetPoint("LEFT", row, "LEFT", 18, 0)
+                                    ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                                    local lbl = row:CreateFontString(nil, "OVERLAY")
+                                    lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                                    lbl:SetJustifyH("LEFT")
+                                    lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                                    lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
+                                    lbl:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+                                    if be then
+                                        ico:SetTexture(be.icon or 134400)
+                                        ico:SetVertexColor(0.6, 0.6, 0.6)
+                                        local cc = EllesmereUI.COMPARE_RGB or { 1, 1, 1 }
+                                        lbl:SetTextColor(cc[1], cc[2], cc[3], 1)
+                                        lbl:SetText(be.text)
+                                        cmpInGroup[k] = true
+                                    else
+                                        local b = t.bars[ai]
+                                        ico:SetTexture(ns._TBBBarIcon(b))
+                                        lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                                        lbl:SetText(ns._TBBCompareLabel(b))
+                                        row:SetAlpha(0.5)
+                                    end
+                                    mH = mH + ITEM_H
+                                end
+                            end
+                        end
+                    end
+                end
+
                 -- Independent bars (the section is the "make independent" zone)
                 local indepZone = { gid = 0, label = EllesmereUI.L("Independent"), frames = {} }
                 dropZones[#dropZones + 1] = indepZone
@@ -2862,13 +2942,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     end
                 end
 
-                -- Compare Profiles: the other profile's bars missing here (CompareExtraRow),
-                -- not selectable; one the import can add shows an Import button on hover
-                -- that opens the import dialog for it.
-                local cmpExtras = EllesmereUI.CompareMenuExtras
-                    and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", PAGE_BUFF_BARS)
-                local cmpImport = EllesmereUI.CompareImportEntry
+                -- Compare Profiles: the other profile's bars missing here (groups and
+                -- the bars they hold are listed above)
                 for _, e in ipairs(cmpExtras or {}) do
+                  if not e.group and not cmpInGroup[e.key] then
                     local imp = cmpImport and e.key and cmpImport(e.key, true)
                     local row = CreateFrame("Frame", nil, inner)
                     row:SetHeight(ITEM_H)
@@ -2880,18 +2957,13 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
                     lbl:SetJustifyH("LEFT")
                     lbl:SetWordWrap(false); lbl:SetMaxLines(1)
-                    -- laid out as a bar row (indent 8): B's bar icon, slightly
-                    -- darkened; a group has none, its name in the names' column
+                    -- laid out as a bar row (indent 8): B's bar icon, slightly darkened
                     local ico = row:CreateTexture(nil, "OVERLAY")
                     ico:SetSize(ITEM_H - 8, ITEM_H - 8)
                     ico:SetPoint("LEFT", row, "LEFT", 18, 0)
                     ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                    if e.icon then
-                        ico:SetTexture(e.icon)
-                        ico:SetVertexColor(0.6, 0.6, 0.6)
-                    else
-                        ico:SetAlpha(0)
-                    end
+                    ico:SetTexture(e.icon or 134400)
+                    ico:SetVertexColor(0.6, 0.6, 0.6)
                     lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
                     lbl:SetText(e.text)
                     if e.style then
@@ -2901,6 +2973,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                         end or nil)
                     end
                     mH = mH + ITEM_H
+                  end
                 end
 
                 -- Divider + creation actions

@@ -3225,7 +3225,8 @@ local function OnlyInBEntries(folder, page)
             local text
             if vb.label then text = vb.label(k) else text = tostring(k) end
             if idA[k] ~= idB and text then
-                out[#out + 1] = { key = k, text = text, icon = vb.icon and vb.icon(k) or nil }
+                out[#out + 1] = { key = k, text = text, icon = vb.icon and vb.icon(k) or nil,
+                    group = vb.groupName and vb.groupName(k) or nil }
             end
         end
     end)
@@ -3348,7 +3349,7 @@ local function MenuExtras(folder, page)
     if not (r and r.onlyB and #r.onlyB > 0) then return nil end
     local out = {}
     for i, e in ipairs(r.onlyB) do
-        out[i] = { text = e.text, key = e.key, icon = e.icon, style = EllesmereUI.CompareExtraRow }
+        out[i] = { text = e.text, key = e.key, icon = e.icon, group = e.group, style = EllesmereUI.CompareExtraRow }
     end
     return out
 end
