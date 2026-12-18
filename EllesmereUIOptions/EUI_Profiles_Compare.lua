@@ -1058,9 +1058,9 @@ local function EnsureMark(region)
     hov:SetAllPoints()
     hov:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.06)
     m._hovHost = hovHost
-    -- The edge: a 2px teal line inside the slot's left edge; dashed grey
-    -- (4 on, 3 off) when nothing of the slot can be imported
-    -- (Take.MarkDashes after the walk).
+    -- The edge: a 2px teal line inside the slot's left edge (gold when only
+    -- override lines can be imported); dashed grey (4 on, 3 off) when
+    -- nothing of the slot can be imported (Take.MarkDashes after the walk).
     local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
     bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95)
     PP.Point(bar, "TOPLEFT", m, "TOPLEFT", 3, -5)
@@ -1075,7 +1075,10 @@ local function EnsureMark(region)
         t:Hide()
         dash[i] = t
     end
-    function m._setDashed(on)
+    function m._setDashed(on, gold)
+        local g = gold and (EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 })
+        if g then bar:SetColorTexture(g[1], g[2], g[3], 0.95) else bar:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.95) end
+        m._gold = (gold and not on) or nil
         bar:SetShown(not on)
         for i = 1, #dash do dash[i]:SetShown(on and true or false) end
         m._dashed = on or nil
@@ -1442,6 +1445,7 @@ do
             r:SetShown(on)
         end
         ln.eq:Hide()
+        if ln.lock and not on then ln.lock:Hide() end
         if not on and EllesmereUI.SetStrike then
             EllesmereUI.SetStrike(ln.name, false)
             EllesmereUI.SetStrike(ln.b, false)
@@ -1513,8 +1517,8 @@ do
         local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
         local take = acts.take or {}
         local rows, anyBtn = {}, false
-        local inHead, incl = acts.inHead or {}, acts.incl or {}
-        local idx, moved = {}, {}
+        local inHead, incl, locked = acts.inHead or {}, acts.incl or {}, acts.locked or {}
+        local idx, moved, anyLock = {}, {}, false
         for i, d in ipairs(diffs) do
             idx[d] = i
             if d.baseOwn then moved[d.baseOwn] = true end
@@ -1524,12 +1528,14 @@ do
             -- a setting its first line's button takes (inHead): no line
             if i and inHead[i] then return end
             local n = i and incl[i]
+            local lock = i and locked[i] or nil
             rows[#rows + 1] = { esc(d.cardPart or d.part),
                 esc(d.onlyText or d.aList and table.concat(d.aList, ", ") or d.a),
                 d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
-                d = d, act = i and take[i], eq = d.eq,
+                d = d, act = i and take[i], eq = d.eq, lock = lock,
                 incl = n and (n == 1 and L("includes 1 setting") or Lf("includes %1$d settings", n)) or nil }
             if i and take[i] then anyBtn = true end
+            if lock then anyLock = true end
         end
         for i, d in ipairs(diffs) do
             -- an override line: its Base line right over it (Feedback 8)
@@ -1537,7 +1543,7 @@ do
             elseif d.base then Add(d.base) end
             if not moved[d] then Add(d, i) end
         end
-        local btnW = anyBtn and (Take.BTN_W + GAP) or 0
+        local btnW = anyBtn and (Take.BTN_W + GAP) or anyLock and (LOCK_W + GAP) or 0
         -- natural widths of A's and B's cells (a colour's swatch before its text)
         local nat, valMax = {}, 0
         for i, r in ipairs(rows) do
@@ -1588,9 +1594,11 @@ do
             ln.name:ClearAllPoints()
             ln.name:SetPoint("LEFT", f, "TOPLEFT", PAD, yc)
             ln.name:SetWidth(math.min(NAME_W, math.max(1, xv - GAP - PAD)))
-            if d.ovr then
-                local g = EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 }
-                ln.name:SetTextColor(g[1], g[2], g[3], 1)
+            local gold = EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 }
+            if r.lock then
+                ln.name:SetTextColor(LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3], 1)
+            elseif d.ovr then
+                ln.name:SetTextColor(gold[1], gold[2], gold[3], 1)
             else
                 ln.name:SetTextColor(NAME_RGB[1], NAME_RGB[2], NAME_RGB[3], 1)
             end
@@ -1635,9 +1643,10 @@ do
                 fs:SetWidth(math.max(1, cw - ind + 1))
                 local t = TintOf(d, k == 2)
                 local cr2, cg2, cb2
-                if d.only == "a" then cr2, cg2, cb2 = LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3]
+                if d.only == "a" or r.lock then cr2, cg2, cb2 = LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3]
                 elseif d.only == "b" then cr2, cg2, cb2 = CMP_R, CMP_G, CMP_B
                 elseif t then cr2, cg2, cb2 = t[1], t[2], t[3]
+                elseif k == 1 and d.ovr then cr2, cg2, cb2 = gold[1], gold[2], gold[3]
                 elseif k == 1 then cr2, cg2, cb2 = acR, acG, acB
                 else cr2, cg2, cb2 = CMP_R, CMP_G, CMP_B end
                 fs:SetTextColor(cr2, cg2, cb2, 1)
@@ -1682,6 +1691,17 @@ do
             if EllesmereUI.SetStrike then
                 EllesmereUI.SetStrike(ln.b, false)
                 EllesmereUI.SetStrike(ln.name, false)
+            end
+            if r.lock and not ln.lock then
+                ln.lock = f:CreateTexture(nil, "ARTWORK")
+                ln.lock:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-lock-locked.png")
+                ln.lock:SetVertexColor(LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3], 1)
+                PP.Size(ln.lock, LOCK_W, LOCK_H)
+            end
+            if ln.lock then
+                ln.lock:ClearAllPoints()
+                PP.Point(ln.lock, "RIGHT", f, "TOPRIGHT", -PAD, yc)
+                ln.lock:SetShown(r.lock and true or false)
             end
             if r.act then
                 nBtn = nBtn + 1
@@ -5655,6 +5675,8 @@ do
                 acts.incl[1] = (acts.incl[1] or 0) + 1
             end
         end
+        -- a line with a reason (not one only A has): grey, a lock at its end
+        acts.locked = {}
         for i, d in ipairs(diffs) do
             local it = slot.items[i]
             if it and it.part == d.part and not it.reason and not acts.inHead[i] then
@@ -5662,9 +5684,11 @@ do
                 acts.take[i] = function()
                     Take.Badge(region, function(_, k) return k == i or acts.inHead[k] == i end, true)
                 end
+            elseif it and it.part == d.part and it.reason and not it.onlyA then
+                acts.locked[i] = true
             end
         end
-        if n == 0 then return nil end
+        if n == 0 then return acts end
         local together = 0
         for k, it in ipairs(MarkAsks({ slot })[1].items) do
             if not it.reason and not acts.inHead[k] then together = together + 1 end
@@ -5678,15 +5702,18 @@ do
     -- After a walk: a marked slot none of whose settings can be imported
     -- gets a dashed edge.
     function Take.MarkDashes(regions)
+        -- open: true, or "ov" when every line that can be imported is an override line
         local open = {}
         for _, s in ipairs(Take.Snap(regions)) do
             for _, it in ipairs(s.items) do
-                if not it.reason then open[s.frame] = true; break end
+                if not it.reason then
+                    if it.ovr and open[s.frame] ~= true then open[s.frame] = "ov" else open[s.frame] = true end
+                end
             end
         end
         for _, r in ipairs(regions) do
             local m = r._euiCmpMark
-            if m and m._setDashed then m._setDashed(not open[r]) end
+            if m and m._setDashed then m._setDashed(not open[r], open[r] == "ov") end
         end
     end
 
