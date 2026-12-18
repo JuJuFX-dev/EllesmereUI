@@ -2736,6 +2736,19 @@ local function RowDiffs(cfg, aRow, bRow)
     if cfg.cmpBoth and (aRow.off or bRow.off) then return nil end
     local accs = Accessors(cfg)
     local diffs
+    -- Same-named controls of one row (a style and its colour without names
+    -- of their own): the first keeps the name, the others add their type.
+    local parts, used = {}, {}
+    for j = 1, #accs do
+        local p = PartOf(accs[j], cfg)
+        if used[p] then
+            local base = Lf("%1$s: %2$s", p, L(accs[j].type == "colorpicker" and "Color" or "Value"))
+            local n = 1
+            p = base
+            while used[p] do n = n + 1; p = base .. " " .. n end
+        end
+        used[p], parts[j] = true, p
+    end
     for j = 1, #accs do
         local acc = accs[j]
         local differs, sa, sb = false, nil, nil
@@ -2757,7 +2770,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 ta, tb, bGone = table.concat(aList, ", "), table.concat(bList, ", "), false
             end
             diffs[#diffs + 1] = {
-                part = PartOf(acc, cfg),
+                part = parts[j],
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
                 b = tb or "?", bR = br, bG = bg, bB = bb,
                 -- slotGone: the slot's own content (cmpGone) is missing in B,
@@ -2799,7 +2812,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 end
                 local ta, ar, ag, ab = Text(xa, S.ovA)
                 local tb, br, bg, bb = Text(xb, S.ovB)
-                local part = PartOf(acc, cfg)
+                local part = parts[j]
                 diffs = diffs or {}
                 diffs[#diffs + 1] = { part = Lf("%1$s (override '%2$s')", part, S.ovName or "?"),
                     basePart = part, ovr = true, rm = not xb.has or nil, aNone = not xa.has or nil, fks = cand, acc = j, accRef = acc,
@@ -5439,18 +5452,38 @@ do
         end
         if not s then return nil end
         local out, seen, any = {}, {}, false
+        -- Locks with one reason and one name prefix ("Spell Name Settings:")
+        -- share a line: the prefix once, then the names (three and "and N
+        -- more" past four). An element only in A: its card line says so.
+        local groups, gList = {}, {}
         for _, it in ipairs(s.items) do
-            if it.onlyA then
-                -- its card line already names the profile: no lock line
-            elseif it.reason then
+            if it.reason and not it.onlyA then
                 local named = #s.items > 1 or it.part ~= s.title
-                local line = named and Lf("%1$s: %2$s", it.part, it.reason) or it.reason
-                if not seen[line] then
-                    seen[line] = true
-                    out[#out + 1] = { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], lock = true }
+                local pre, rest = it.part:match("^(.-): (.+)$")
+                local gk = (named and "1" or "0") .. "\0" .. it.reason .. "\0" .. (pre or "")
+                local g = groups[gk]
+                if not g then
+                    g = { reason = it.reason, pre = pre, named = named, names = {} }
+                    groups[gk] = g
+                    gList[#gList + 1] = g
                 end
-            else
+                g.names[#g.names + 1] = pre and rest or it.part
+            elseif not it.reason then
                 any = true
+            end
+        end
+        for _, g in ipairs(gList) do
+            local line = g.reason
+            if g.named then
+                local nm = g.names
+                local list = #nm > 4 and Lf("%1$s and %2$d more", table.concat(nm, ", ", 1, 3), #nm - 3)
+                    or table.concat(nm, ", ")
+                if g.pre then list = Lf("%1$s: %2$s", g.pre, list) end
+                line = Lf("%1$s: %2$s", list, g.reason)
+            end
+            if not seen[line] then
+                seen[line] = true
+                out[#out + 1] = { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3], lock = true }
             end
         end
         -- B's column from its applied conditional: an import sets the base
