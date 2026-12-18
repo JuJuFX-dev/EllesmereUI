@@ -2803,6 +2803,54 @@ local function RowDiffs(cfg, aRow, bRow)
             }
         end
     end
+    -- A list's boxes (cmpGroup): one line at its first differing box with
+    -- each side's ticked entries (two lanes: shown first, then "Hide: x");
+    -- its import sets every differing box (list: their accessor indexes).
+    if diffs then
+        local out, done = {}, {}
+        for _, d in ipairs(diffs) do
+            local g = d.accRef and d.accRef.cmpGroup
+            if not g then
+                out[#out + 1] = d
+            elseif not done[g] then
+                done[g] = true
+                local list, canSet, noImp = {}, true, nil
+                for _, x in ipairs(diffs) do
+                    local a = x.accRef
+                    if a and a.cmpGroup == g then
+                        list[#list + 1] = x.acc
+                        if not a.setValue then canSet = false end
+                        noImp = noImp or a.cmpNoImport
+                    end
+                end
+                local function Side(row)
+                    local on, off = {}, {}
+                    for j = 1, #accs do
+                        if accs[j].cmpGroup == g then
+                            local v, name = row[j] and row[j][1], L(accs[j].text or "?")
+                            if v == true or v == "show" then on[#on + 1] = name
+                            elseif v == "hide" then off[#off + 1] = Lf("%1$s: %2$s", L("Hide"), name) end
+                        end
+                    end
+                    for _, s in ipairs(off) do on[#on + 1] = s end
+                    if #on == 0 then on[1] = L("None") end
+                    return on
+                end
+                local aL, bL, first = Side(aRow), Side(bRow), accs[list[1]]
+                local ref = { type = "list", cmpList = true, cmpRow = first.cmpRow, cmpNoImport = noImp,
+                    getValue = function()
+                        local t = {}
+                        for _, j in ipairs(list) do t[j] = accs[j].getValue() end
+                        return t
+                    end,
+                    setValue = canSet and function(t) for j, v in pairs(t) do accs[j].setValue(v) end end or nil }
+                out[#out + 1] = { part = L(first.cmpPre or cfg.text or "Value"), list = list,
+                    a = table.concat(aL, ", "), b = table.concat(bL, ", "), aList = aL, bList = bL,
+                    acc = list[1], accRef = ref }
+            end
+        end
+        diffs = out
+    end
     -- A slot only B fills (cmpGone content unset in A, Hold to Peek's build
     -- shows it): one difference, its content, as A's view counts it.
     local d1, acc1 = diffs and diffs[1], accs[1]
@@ -4940,7 +4988,11 @@ do
                     local it = { part = d.part, a = d.a, b = d.b, frame = regions[i],
                         aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB,
                         bCond = d.bCond, onlyA = d.only == "a" or nil, inBundle = d.inBundle }
-                    local held = not d.ovr and HeldBy(regions[i], d.item and itemsAcc or acc) or nil
+                    local held = not d.ovr and not d.list and HeldBy(regions[i], d.item and itemsAcc or acc) or nil
+                    -- a list: any of its differing boxes held
+                    for _, j in ipairs(not d.ovr and d.list or {}) do
+                        held = held or HeldBy(regions[i], Accessors(cfgs[i])[j])
+                    end
                     it.held = held
                     local src = cfgs[i].cmpItemsSrc
                     if d.ovr then
@@ -4990,6 +5042,11 @@ do
                         local p, v = bRow[d.acc], {}
                         v.n = p.n
                         for k = 1, p.n do v[k] = DeepCopy(p[k]) end
+                        -- a list: B's state of each differing box ({ [index] = value })
+                        if d.list then
+                            v = { n = 1, {} }
+                            for _, j in ipairs(d.list) do v[1][j] = DeepCopy(bRow[j][1]) end
+                        end
                         it.val, it.get, it.set, it.acc = v, acc.getValue, acc.setValue, acc
                         -- what the row's own undo would cover, read before any write
                         local cc = rawget(regions[i], "_captureCfg")

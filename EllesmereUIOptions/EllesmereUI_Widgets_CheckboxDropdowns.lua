@@ -199,13 +199,15 @@ local function CheckAccessors(accs, items, getFn, prefix, setFn)
     if type(items) == "function" then
         local ok, r = pcall(items); items = ok and r or nil
     end
+    -- cmpGroup: the boxes of one list, one card line and one import in Compare
+    local grp = {}
     for _, it in ipairs(type(items) == "table" and items or {}) do
         local k = it.key
         if k ~= nil and not (it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
             local name = type(it.label) == "string" and it.label or tostring(k)
             if it.dual then
                 -- both lanes as one line: Show / Hide / None, tinted like the boxes
-                accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix, cmpList = true,
+                accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix, cmpList = true, cmpGroup = grp,
                     cmpKey = k, cmpDual = true, values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
                     cmpNoImport = it.noImport and true or nil,
                     getValue = function()
@@ -213,7 +215,7 @@ local function CheckAccessors(accs, items, getFn, prefix, setFn)
                         return getFn(k) and "show" or "off"
                     end }
             else
-                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true, cmpKey = k,
+                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true, cmpKey = k, cmpGroup = grp,
                     cmpNoImport = it.noImport and true or nil,
                     getValue = function() return getFn(k) and true or false end,
                     setValue = (setFn and not it.noImport) and function(v) setFn(k, v and true or false) end or nil }
