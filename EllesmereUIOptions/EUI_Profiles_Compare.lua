@@ -6388,7 +6388,10 @@ do
         local es, ues = f:GetEffectiveScale(), UIParent:GetEffectiveScale()
         local maxH = (es and es > 0) and UIParent:GetHeight() * ues / es * 0.7 or 600
         if winH and winH < maxH then maxH = winH end
-        local h = math.max(260, math.min(88 + listH + 16 + footH, maxH))
+        -- 2 spare when it fits: pixel snapping at the dialog's own scale left the
+        -- list a fraction taller than its view, a scrollbar showed over the blocks
+        local need = 88 + listH + 16 + footH
+        local h = math.max(260, need <= maxH and need + 2 or maxH)
         PP.Size(f, DLG_W, h)
         if f._brd and f._brd.Fit then f._brd:Fit() end
         -- the widths of this open
@@ -6402,7 +6405,7 @@ do
         f._colB:ClearAllPoints()
         f._colB:SetPoint("LEFT", f._cols, "LEFT", COL_B - 8, 0)
         -- scrolling: lines, rules and blocks end before the scrollbar
-        local rowW = LIST_W - ((88 + listH + 16 + footH > h) and 10 or 0)
+        local rowW = LIST_W - ((need > h) and 10 or 0)
         PP.Width(f._list, rowW)
         for _, ln in ipairs(f._lines) do
             if ln:IsShown() then PP.Width(ln, rowW); PP.Width(ln._sep, rowW) end
