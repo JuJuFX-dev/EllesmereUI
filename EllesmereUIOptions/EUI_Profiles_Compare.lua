@@ -3979,6 +3979,11 @@ do
     local function SpellName(key)
         local id = type(key) == "number" and key or tonumber(tostring(key):match("^c?(%d+)$") or "")
         local name = id and id > 0 and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        -- the CDM's item entries: -itemID (<= -100), an equipment slot (-13/-14: the item in it)
+        if id and id < 0 and C_Item and C_Item.GetItemNameByID then
+            local item = id <= -100 and -id or (GetInventoryItemID and GetInventoryItemID("player", -id))
+            name = item and C_Item.GetItemNameByID(item)
+        end
         return name or tostring(key)
     end
     Spells.Name = SpellName
@@ -6210,6 +6215,10 @@ do
                 right = first
             end
             ln._headR:SetText(esc(right))
+            -- the note never runs into the head (cut, whole on the (i) or the row's tip)
+            ln._headR:SetWidth(0)
+            local hw = (ln._head:GetStringWidth() or 0) + (tip and 18 or 0) + 24
+            ln._headR:SetWidth(math.max(40, math.min(ln._headR:GetStringWidth() or 0, LIST_W - 16 - hw)))
             ln._infoTip = tip
             ln._headR:SetShown(right ~= nil)
             ln._info:SetShown(tip ~= nil)
@@ -6273,7 +6282,7 @@ do
     -- at most the settings window less 80; short of room the names give
     -- first (down to 40 %), then the values. GUTTER stays clear on the
     -- right for the scrollbar. entries: { it, kind } as OpenDialog lists them.
-    function Take.DlgCols(entries)
+    function Take.DlgCols(entries, heads)
         -- measured at the scale the dialog shows at (a font measures
         -- differently at another one: names came out a few px short)
         Take.DlgScale()
@@ -6295,6 +6304,12 @@ do
                 bsw = it.baseA ~= nil and it.baseR or nil
             end
             bMax = math.max(bMax, Wd(m, bt) + (bsw and SW + 4 or 0))
+        end
+        -- a head and its note on one line: "REMOVE FROM OVERRIDE 'X'" (i) ... "Not in 'B'"
+        local headNeed = 0
+        for _, h in ipairs(heads or {}) do
+            local w = 4 + Wd(mt, string.upper(h[1] or "")) + 18 + 24 + Wd(mt, h[2] or "") + 6 + 10
+            if w > headNeed then headNeed = w end
         end
         m:SetText(""); mt:SetText("")
         aMax, bMax = math.min(math.ceil(aMax) + 1, 240), math.min(math.ceil(bMax) + 1, 240)
@@ -6318,7 +6333,7 @@ do
             over = over - vcut
         end
         if over > 0 then nameMax = math.max(40, nameMax - over) end
-        LIST_W = math.floor(math.max(minList, math.min(maxList, fixed + nameMax + aMax + bMax)))
+        LIST_W = math.floor(math.max(minList, math.min(maxList, math.max(headNeed, fixed + nameMax + aMax + bMax))))
         DLG_W = LIST_W + 2 * PAD
         Take.VAL_A, Take.VAL_B = aMax, bMax
         -- B's column keeps room for its head pill (up to 110); spare width
@@ -6400,6 +6415,9 @@ do
         f._sf:ClearAllPoints()
         PP.Point(f._sf, "TOPLEFT", f, "TOPLEFT", PAD, -88)
         PP.Point(f._sf, "BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD, footH + 16)
+        -- the client keeps the scroll range from the last layout: after a
+        -- new scale or size SetVerticalScroll stopped short of the list's end
+        if f._sf.UpdateScrollChildRect then f._sf:UpdateScrollChildRect() end
         if f._thumb then f._thumb() end
     end
 
@@ -6566,7 +6584,17 @@ do
         for _, kind in ipairs({ "base", "ov", "rm" }) do
             for _, e in ipairs(lists[kind]) do all[#all + 1] = { it = e.it, kind = kind ~= "base" and kind or nil } end
         end
-        Take.DlgCols(all)
+        -- the heads with a note of their own (blocks, a section's first note line)
+        local heads = {}
+        local G0 = S.ovName or "?"
+        if #lists.ov > 0 then heads[#heads + 1] = { Lf("Override '%1$s'", G0), L("Written to the override group") } end
+        if #lists.rm > 0 then heads[#heads + 1] = { Lf("Remove from override '%1$s'", G0), Lf("Not in '%1$s'", S.bName or "?") } end
+        for _, kind in ipairs({ "base", "ov", "rm" }) do
+            for _, e in ipairs(lists[kind]) do
+                if e.note then heads[#heads + 1] = { e.sec or "", (e.note:match("^([^\n]*)")) } end
+            end
+        end
+        Take.DlgCols(all, heads)
         local n, y = 0, 0
         local function Run(list, kind)
             local last
@@ -6597,7 +6625,7 @@ do
                         L("Written to the override group"))
                 else
                     Dress(Line(n), y + 2, HEAD_H, Lf("Remove from override '%1$s'", G), nil, nil, "rm",
-                        Lf("Not in '%1$s'", ShortName(S.bName)), Lf("'%1$s' has no override for this.", S.bName or "?") .. "\n\n|cff8a8a91"
+                        Lf("Not in '%1$s'", S.bName or "?"), Lf("'%1$s' has no override for this.", S.bName or "?") .. "\n\n|cff8a8a91"
                             .. Lf("Not ticked, so nothing is lost by accident. Tick it to remove the override; '%1$s' then uses its base value.",
                                 S.aName or "?") .. "|r")
                 end
