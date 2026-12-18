@@ -5986,10 +5986,13 @@ do
     --  one undo step.
     ---------------------------------------------------------------------------
     local dlg
+    -- DLG_W, LIST_W, the columns and the value widths follow each open (Take.DlgCols)
     local DLG_W, ROW_H, HEAD_H, PAD = 640, 24, 22, 16
     local LIST_W = DLG_W - 2 * PAD
     local COL_A, COL_ARROW, COL_B = 440, 448, 468   -- x of A's value end, the arrow's left, B's value
-    local SW, A_RESERVE = 10, 148   -- swatch size; room of A's value: 130 text + 4 + swatch + 4 before it
+    local SW = 10   -- swatch size
+    Take.VAL_A, Take.VAL_B = 144, 144   -- widest value cell of A and of B (swatch included)
+    Take.GUTTER = 14   -- kept clear right of the values: the scrollbar (4 wide, 2 in) and air
     local WARN = { 0.88, 0.63, 0.25 }
     Take.DLG_TEXT_W = LIST_W - 2 * 125 - 10 - 16   -- the footer's text, left of Cancel and Import
     Take.GOLD = EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 }
@@ -6071,16 +6074,17 @@ do
         return m
     end
 
-    -- A value cell: its text and, for a colour, a swatch before it.
+    -- A value cell: its text and, for a colour, a swatch before it; returns
+    -- the cell's width.
     local function ValueCell(ln, key, x, right, text, r, g, b, tr, tg, tb, tail)
         local fs, sw = ln[key], ln[key .. "Sw"]
         fs:ClearAllPoints()
         sw:ClearAllPoints()
         fs:SetText(esc(text) .. (tail or ""))
         fs:SetTextColor(tr, tg, tb, 1)
-        local w = math.min(fs:GetStringWidth() or 0, 130)
-        fs:SetWidth(w + 1)
         local swW = r and (SW + 4) or 0
+        local w = math.max(0, math.min(fs:GetStringWidth() or 0, (right and Take.VAL_A or Take.VAL_B) - swW))
+        fs:SetWidth(w + 1)
         if right then
             fs:SetPoint("RIGHT", ln, "LEFT", x, 0)
             if r then sw:SetPoint("RIGHT", fs, "LEFT", -4, 0) end
@@ -6090,6 +6094,7 @@ do
         end
         if r then sw._fill:SetColorTexture(r, g, b, 1) end
         sw:SetShown(r ~= nil)
+        return w + swW
     end
 
     local function Line(i)
@@ -6113,13 +6118,13 @@ do
                 end
             end
         end
-        local name = EllesmereUI.MakeFont(ln, 12, nil, 1, 1, 1, 0.9)
+        local name = EllesmereUI.MakeFont(ln, 13, nil, 1, 1, 1, 0.9)
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
         name:SetPoint("LEFT", ln, "LEFT", 30, 0)
         ln._name = name
         for _, k in ipairs({ "_a", "_b" }) do
-            local fs = EllesmereUI.MakeFont(ln, 12, nil, 1, 1, 1, 1)
+            local fs = EllesmereUI.MakeFont(ln, 13, nil, 1, 1, 1, 1)
             fs:SetWordWrap(false)
             fs:SetJustifyH(k == "_a" and "RIGHT" or "LEFT")
             ln[k] = fs
@@ -6135,7 +6140,7 @@ do
         ln._arrow = arrow
         -- the reason tag: warn-coloured text in a thin frame after the name
         local tag = CreateFrame("Frame", nil, ln)
-        local tagText = EllesmereUI.MakeFont(tag, 10, nil, WARN[1], WARN[2], WARN[3], 1)
+        local tagText = EllesmereUI.MakeFont(tag, 11, nil, WARN[1], WARN[2], WARN[3], 1)
         tagText:SetPoint("LEFT", tag, "LEFT", 5, 0)
         tagText:SetWordWrap(false)
         if EllesmereUI.PP and EllesmereUI.PP.CreateBorder then
@@ -6148,10 +6153,10 @@ do
         PP.Point(sep, "BOTTOMLEFT", ln, "BOTTOMLEFT", 0, 0)
         PP.Size(sep, LIST_W, 1)
         ln._sep = sep
-        local head = EllesmereUI.MakeFont(ln, 10, nil, CMP_R, CMP_G, CMP_B, 1)
+        local head = EllesmereUI.MakeFont(ln, 11, nil, CMP_R, CMP_G, CMP_B, 1)
         head:SetPoint("BOTTOMLEFT", ln, "BOTTOMLEFT", 4, 3)
         ln._head = head
-        local headR = EllesmereUI.MakeFont(ln, 10, nil, 0.6, 0.63, 0.65, 1)
+        local headR = EllesmereUI.MakeFont(ln, 11, nil, 0.6, 0.63, 0.65, 1)
         headR:SetPoint("BOTTOMRIGHT", ln, "BOTTOMRIGHT", -6, 4)
         ln._headR = headR
         -- (i) after a head: its note on hover (the removal block's)
@@ -6229,7 +6234,7 @@ do
             ln:Show()
             return
         end
-        ValueCell(ln, "_a", COL_A, true, it.a, it.aR, it.aG, it.aB, 1, 1, 1)
+        local aW = ValueCell(ln, "_a", COL_A, true, it.a, it.aR, it.aG, it.aB, 1, 1, 1)
         if kind == "rm" and it.baseA ~= nil then
             -- the value A keeps once its override goes: its base value
             ValueCell(ln, "_b", COL_B, false, it.baseA, it.baseR, it.baseG, it.baseB, 1, 1, 1,
@@ -6245,15 +6250,16 @@ do
         ln._arrow:SetVertexColor(1, 1, 1, 0.55)
         -- the full name in the tooltip (a long one is cut on the line)
         ln._tip = plain(it.part)
-        -- a blocked line keeps 30 px of its reason tag (+ 8 gap) clear of A's value
-        local nameW = math.min(ln._name:GetStringWidth() or 0,
-            COL_A - 30 - A_RESERVE - (it.reason and 38 or 0))
+        -- the name ends 16 before A's value; a blocked line keeps 30 px of
+        -- its reason tag (+ 8 gap) clear of it
+        local room0 = COL_A - aW - 16 - 30
+        local nameW = math.max(0, math.min(ln._name:GetStringWidth() or 0, room0 - (it.reason and 38 or 0)))
         if it.reason then
             local why = plain(it.reason)
             ln._why = why
             ln._tip = ln._tip .. "\n" .. why
             ln._tag._text:SetText(esc(why))
-            local room = COL_A - 30 - nameW - 8 - A_RESERVE
+            local room = room0 - nameW - 8
             local tw = math.max(30, math.min((ln._tag._text:GetStringWidth() or 0) + 10, room))
             ln._tag._text:SetWidth(tw - 10)
             PP.Size(ln._tag, tw, 16)
@@ -6272,26 +6278,92 @@ do
         ln:Show()
     end
 
+    -- The settings window as the player sees it: its click area (the main
+    -- frame also holds the backdrop's shadow margin, 1500 x 1154 against
+    -- 1300 x 946 seen).
+    function Take.DlgWindow()
+        return EllesmereUI._clickArea or EllesmereUI._mainFrame
+    end
+
+    -- The columns follow this open's widest name (its reason tag included)
+    -- and widest values: the dialog is as wide as they need, at least 640,
+    -- at most the settings window less 80; short of room the names give
+    -- first (down to 40 %), then the values. GUTTER stays clear on the
+    -- right for the scrollbar. entries: { it, kind } as OpenDialog lists them.
+    function Take.DlgCols(entries)
+        local m, mt = dlg._meas, dlg._measTag
+        local function Wd(fs, s)
+            fs:SetText(esc(s))
+            return fs:GetStringWidth() or 0
+        end
+        local nameMax, aMax, bMax = 0, 0, 0
+        for _, e in ipairs(entries) do
+            local it, kind = e.it, e.kind
+            local nw = Wd(m, kind and it.basePart or it.part)
+            if it.reason then nw = nw + 8 + math.min(Wd(mt, plain(it.reason)) + 10, 220) end
+            nameMax = math.max(nameMax, nw)
+            aMax = math.max(aMax, Wd(m, it.a) + (it.aR and SW + 4 or 0))
+            local bt, bsw = it.b, it.bR
+            if kind == "rm" then
+                bt = it.baseA ~= nil and (tostring(it.baseA) .. " " .. L("(base)")) or L("Base value")
+                bsw = it.baseA ~= nil and it.baseR or nil
+            end
+            bMax = math.max(bMax, Wd(m, bt) + (bsw and SW + 4 or 0))
+        end
+        m:SetText(""); mt:SetText("")
+        aMax, bMax = math.min(math.ceil(aMax) + 1, 240), math.min(math.ceil(bMax) + 1, 240)
+        nameMax = math.ceil(nameMax) + 1
+        local G = Take.GUTTER
+        -- box and gap, 16 before A's value, the arrow (28 from A's end to B), the gutter
+        local fixed = 30 + 16 + 28 + G
+        local win = Take.DlgWindow()
+        local ww = win and win.GetWidth and win:GetWidth()
+        local maxList = ((type(ww) == "number" and ww > 0) and ww - 80 or 900) - 2 * PAD
+        local minList = math.min(640 - 2 * PAD, maxList)
+        local over = fixed + nameMax + aMax + bMax - maxList
+        if over > 0 then
+            local cut = math.min(over, math.max(0, nameMax - math.max(120, nameMax * 0.4)))
+            nameMax, over = nameMax - cut, over - cut
+        end
+        if over > 0 then
+            local vcut = math.min(over, math.max(0, aMax + bMax - 160))
+            local sum = aMax + bMax
+            if sum > 0 then aMax, bMax = aMax - vcut * aMax / sum, bMax - vcut * bMax / sum end
+            over = over - vcut
+        end
+        if over > 0 then nameMax = math.max(40, nameMax - over) end
+        LIST_W = math.floor(math.max(minList, math.min(maxList, fixed + nameMax + aMax + bMax)))
+        DLG_W = LIST_W + 2 * PAD
+        Take.VAL_A, Take.VAL_B = aMax, bMax
+        -- B's column keeps room for its head pill (up to 110); spare width
+        -- goes to the names, the values stay right
+        COL_B = LIST_W - G - math.max(bMax, 110)
+        COL_A, COL_ARROW = COL_B - 28, COL_B - 20
+        Take.DLG_TEXT_W = LIST_W - 2 * 125 - 10 - 16
+    end
+
     -- The dialog's height follows its list (listH): head 88, the list, 16 to
     -- the footer, the footer (its text next to the buttons, room kept for its
     -- longest text so ticking never moves it); at least 260, at most the
     -- settings window less 80 (and 70 % of the screen), past that the list
-    -- scrolls. It runs at the settings window's scale, never wider than it.
+    -- scrolls and its lines end before the scrollbar. It runs at the
+    -- settings window's scale; its width comes from Take.DlgCols.
     function Take.DlgLayout(listH)
         local f = dlg
-        local mf = EllesmereUI._mainFrame
+        local win = Take.DlgWindow()
         local pes = f:GetParent() and f:GetParent():GetEffectiveScale()
-        local mfH
-        if mf and mf.GetEffectiveScale and pes and pes > 0 then
-            local k = mf:GetEffectiveScale() / pes
-            local mw, mh = mf:GetWidth(), mf:GetHeight()
-            if type(mw) == "number" and mw > 0 then k = k * math.min(1, (mw - 80) / DLG_W) end
+        local winH
+        if win and win.GetEffectiveScale and pes and pes > 0 then
+            local k = win:GetEffectiveScale() / pes
             if k > 0 then f:SetScale(k) end
-            if type(mh) == "number" and mh > 0 then mfH = mh * mf:GetEffectiveScale() / f:GetEffectiveScale() - 80 end
+            local wh = win:GetHeight()
+            if type(wh) == "number" and wh > 0 then winH = wh * win:GetEffectiveScale() / f:GetEffectiveScale() - 80 end
         end
         local nOv, nRm = 0, 0
         for _ in pairs(f._ovKeys) do nOv = nOv + 1 end
         for _ in pairs(f._rmKeys) do nRm = nRm + 1 end
+        f._msg:SetWidth(Take.DLG_TEXT_W)
+        f._note:SetWidth(Take.DLG_TEXT_W)
         local keep = f._msg:GetText()
         if f._msgStd then f._msg:SetText(Take.FootText(nOv, nRm)) end
         local textH = f._msg:GetStringHeight() or 14
@@ -6301,10 +6373,29 @@ do
         local footH = math.max(27, textH) + 26
         local es, ues = f:GetEffectiveScale(), UIParent:GetEffectiveScale()
         local maxH = (es and es > 0) and UIParent:GetHeight() * ues / es * 0.7 or 600
-        if mfH and mfH < maxH then maxH = mfH end
+        if winH and winH < maxH then maxH = winH end
         local h = math.max(260, math.min(88 + listH + 16 + footH, maxH))
-        PP.Height(f, h)
+        PP.Size(f, DLG_W, h)
         if f._brd and f._brd.Fit then f._brd:Fit() end
+        -- the widths of this open
+        PP.Size(f._hr, DLG_W, 1)
+        PP.Size(f._footRule, DLG_W, 1)
+        PP.Size(f._cols, LIST_W, 24)
+        PP.Size(f._hr2, LIST_W, 1)
+        f._sub:SetWidth(LIST_W)
+        f._colA:ClearAllPoints()
+        f._colA:SetPoint("RIGHT", f._cols, "LEFT", COL_A, 0)
+        f._colB:ClearAllPoints()
+        f._colB:SetPoint("LEFT", f._cols, "LEFT", COL_B - 8, 0)
+        -- scrolling: lines, rules and blocks end before the scrollbar
+        local rowW = LIST_W - ((88 + listH + 16 + footH > h) and 10 or 0)
+        PP.Width(f._list, rowW)
+        for _, ln in ipairs(f._lines) do
+            if ln:IsShown() then PP.Width(ln, rowW); PP.Width(ln._sep, rowW) end
+        end
+        for _, box in pairs(f._boxes) do
+            if box:IsShown() then PP.Width(box, rowW); if box._brd and box._brd.Fit then box._brd:Fit() end end
+        end
         f._footRule:ClearAllPoints()
         PP.Point(f._footRule, "BOTTOMLEFT", f, "BOTTOMLEFT", 0, footH)
         f._msg:ClearAllPoints()
@@ -6326,17 +6417,17 @@ do
         Close = function() dimmer:Hide() end
         f._dimmer, f._close = dimmer, Close
         -- "Import from [B] into [A]": the names as pills in their colours
-        local t1 = EllesmereUI.MakeFont(f, 14, "", 1, 1, 1)
+        local t1 = EllesmereUI.MakeFont(f, 15, "", 1, 1, 1)
         PP.Point(t1, "TOPLEFT", f, "TOPLEFT", PAD, -17)
         t1:SetText(L("Import from"))
-        f._pillB = Take.Pill(f, true, 22, 13)
+        f._pillB = Take.Pill(f, true, 22, 14)
         f._pillB:SetPoint("LEFT", t1, "RIGHT", 8, 0)
-        local t2 = EllesmereUI.MakeFont(f, 14, "", 1, 1, 1)
+        local t2 = EllesmereUI.MakeFont(f, 15, "", 1, 1, 1)
         t2:SetPoint("LEFT", f._pillB, "RIGHT", 8, 0)
         t2:SetText(L("into"))
-        f._pillA = Take.Pill(f, false, 22, 13)
+        f._pillA = Take.Pill(f, false, 22, 14)
         f._pillA:SetPoint("LEFT", t2, "RIGHT", 8, 0)
-        local sub = EllesmereUI.MakeFont(f, 11, nil, 0.54, 0.54, 0.57, 1)
+        local sub = EllesmereUI.MakeFont(f, 12, nil, 0.54, 0.54, 0.57, 1)
         PP.Point(sub, "TOPLEFT", f, "TOPLEFT", PAD, -40)
         sub:SetJustifyH("LEFT")
         sub:SetWordWrap(false)
@@ -6350,9 +6441,10 @@ do
         local cols = CreateFrame("Frame", nil, f)
         PP.Point(cols, "TOPLEFT", f, "TOPLEFT", PAD, -62)
         PP.Size(cols, LIST_W, 24)
-        local cs = EllesmereUI.MakeFont(cols, 10, nil, 0.7, 0.7, 0.72, 1)
+        local cs = EllesmereUI.MakeFont(cols, 11, nil, 0.7, 0.7, 0.72, 1)
         cs:SetPoint("LEFT", cols, "LEFT", 30, 0)
         cs:SetText(string.upper(L("Settings")))
+        f._cols, f._hr, f._hr2 = cols, hr, nil
         -- the head box ticks every importable line or none; a removal is
         -- only ever ticked on its own line
         local allBtn = CreateFrame("Button", nil, cols)
@@ -6383,14 +6475,15 @@ do
             UpdateCount()
         end)
         f._allBtn, f._allApply, f._allDash = allBtn, allApply, dash
-        f._colA = Take.Pill(cols, false, 18, 10)
+        f._colA = Take.Pill(cols, false, 18, 11)
         f._colA:SetPoint("RIGHT", cols, "LEFT", COL_A, 0)
-        f._colB = Take.Pill(cols, true, 18, 10)
+        f._colB = Take.Pill(cols, true, 18, 11)
         f._colB:SetPoint("LEFT", cols, "LEFT", COL_B - 8, 0)
         local hr2 = f:CreateTexture(nil, "ARTWORK")
         hr2:SetColorTexture(1, 1, 1, 0.14)
         PP.Point(hr2, "TOPLEFT", f, "TOPLEFT", PAD, -86)
         PP.Size(hr2, LIST_W, 1)
+        f._hr2 = hr2
         local sf = CreateFrame("ScrollFrame", nil, f)
         PP.Point(sf, "TOPLEFT", f, "TOPLEFT", PAD, -88)
         local child = CreateFrame("Frame", nil, sf)
@@ -6399,6 +6492,9 @@ do
         -- the house scrollbar (thumb, smooth wheel)
         f._thumb = EllesmereUI.AttachSmoothScrollbar(sf, { step = ROW_H * 3, child = child })
         f._sf, f._list, f._lines = sf, child, {}
+        -- Take.DlgCols measures with these: a line's name/value font and its tag's
+        f._meas = EllesmereUI.MakeFont(f, 13, nil, 1, 1, 1, 0)
+        f._measTag = EllesmereUI.MakeFont(f, 11, nil, 1, 1, 1, 0)
         -- the override block (gold) and the removal block (red): a tinted
         -- frame under their lines, one level below them
         f._boxes = {}
@@ -6419,11 +6515,11 @@ do
         PP.Size(fr, DLG_W, 1)
         f._footRule = fr
         local dim = EllesmereUI.TEXT_DIM or { r = 1, g = 1, b = 1, a = 0.7 }
-        local msg = EllesmereUI.MakeFont(f, 11, nil, dim.r, dim.g, dim.b, dim.a)
+        local msg = EllesmereUI.MakeFont(f, 12, nil, dim.r, dim.g, dim.b, dim.a)
         msg:SetWidth(Take.DLG_TEXT_W)
         msg:SetJustifyH("LEFT")
         f._msg = msg
-        local note = EllesmereUI.MakeFont(f, 11, nil, WARN[1], WARN[2], WARN[3], 1)
+        local note = EllesmereUI.MakeFont(f, 12, nil, WARN[1], WARN[2], WARN[3], 1)
         note:SetPoint("TOPLEFT", msg, "BOTTOMLEFT", 0, -4)
         note:SetWidth(Take.DLG_TEXT_W)
         note:SetJustifyH("LEFT")
@@ -6479,6 +6575,11 @@ do
                 end
             end
         end
+        local all = {}
+        for _, kind in ipairs({ "base", "ov", "rm" }) do
+            for _, e in ipairs(lists[kind]) do all[#all + 1] = { it = e.it, kind = kind ~= "base" and kind or nil } end
+        end
+        Take.DlgCols(all)
         local n, y = 0, 0
         local function Run(list, kind)
             local last
@@ -6529,10 +6630,13 @@ do
         dlg._sf:SetVerticalScroll(0)
         if dlg._thumb then dlg._thumb() end
         local page = EllesmereUI:GetActivePage()
-        Take.SetPill(dlg._pillB, S.bName, NAME_MAX_W)
-        Take.SetPill(dlg._pillA, S.aName, NAME_MAX_W)
-        Take.SetPill(dlg._colA, S.aName, 114)
-        Take.SetPill(dlg._colB, S.bName, 114)
+        -- the title's names share the line ("Import from", "into" ~ 120);
+        -- the column pills stay over their values
+        local pw = math.max(NAME_MAX_W, math.floor((LIST_W - 140) / 2))
+        Take.SetPill(dlg._pillB, S.bName, pw)
+        Take.SetPill(dlg._pillA, S.aName, pw)
+        Take.SetPill(dlg._colA, S.aName, math.max(60, math.min(240, COL_A - 120)))
+        Take.SetPill(dlg._colB, S.bName, math.max(60, math.min(240, LIST_W - Take.GUTTER - COL_B)))
         dlg._sub:SetText(page and esc(L(page)) or "")
         dlg._msgStd = false
         if dlg._nImport == 0 then
