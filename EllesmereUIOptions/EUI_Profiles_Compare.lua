@@ -1026,6 +1026,9 @@ do
     end
     -- Opaque, so it covers the end of a long label; outline and text in the
     -- compare colour.
+    Take.TINT = { 0.04, 0.08 }   -- a marked slot's tint: at rest, hovered
+    Take.GREY_EDGE = { 0x6f / 255, 0x80 / 255, 0x7a / 255 }
+    Take.CMP_RGB = { CMP_R, CMP_G, CMP_B }
     Take.BTN_COLOURS = {
         0.05, 0.06, 0.065, 0.96,  0.07, 0.08, 0.085, 0.98,
         CMP_R, CMP_G, CMP_B, 0.55,  CMP_R, CMP_G, CMP_B, 0.95,
@@ -1046,9 +1049,10 @@ local function EnsureMark(region)
     m = CreateFrame("Frame", nil, region)
     m:SetAllPoints()
     m:SetFrameLevel(region:GetFrameLevel() + 28)
-    -- Hovered, the slot is lightly tinted: on a frame of its own at the
-    -- slot's level (under its controls), since a texture of the slot itself
-    -- is the pool's to reset and hand out again when the page is rebuilt.
+    -- A marked slot is lightly tinted (Take.TINT: at rest, hovered), in the
+    -- edge's colour (teal, gold, or grey when nothing can be imported): on a
+    -- frame of its own at the slot's level (under its controls), since a
+    -- texture of the slot itself is the pool's to reset and hand out again.
     local hovHost = CreateFrame("Frame", nil, region)
     hovHost:SetAllPoints()
     hovHost:SetFrameLevel(region:GetFrameLevel())
@@ -1056,8 +1060,12 @@ local function EnsureMark(region)
     hovHost:Hide()
     local hov = hovHost:CreateTexture(nil, "BACKGROUND", nil, 7)
     hov:SetAllPoints()
-    hov:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.06)
     m._hovHost = hovHost
+    function m._shade(hovered)
+        if hovered ~= nil then m._hovered = hovered or nil end
+        local c = m._dashed and Take.GREY_EDGE or m._gold and (EllesmereUI._SPECOV_GOLD or Take.GOLD) or Take.CMP_RGB
+        hov:SetColorTexture(c[1], c[2], c[3], Take.TINT[m._hovered and 2 or 1])
+    end
     -- The edge: a 2px teal line inside the slot's left edge (gold when only
     -- override lines can be imported); dashed grey (4 on, 3 off) when
     -- nothing of the slot can be imported (Take.MarkDashes after the walk).
@@ -1069,7 +1077,7 @@ local function EnsureMark(region)
     local dash = {}
     for i = 1, 6 do
         local t = m:CreateTexture(nil, "OVERLAY", nil, 6)
-        t:SetColorTexture(0x6f / 255, 0x80 / 255, 0x7a / 255, 1)
+        t:SetColorTexture(Take.GREY_EDGE[1], Take.GREY_EDGE[2], Take.GREY_EDGE[3], 1)
         PP.Point(t, "TOPLEFT", m, "TOPLEFT", 3, -5 - (i - 1) * 7)
         PP.Size(t, 2, 4)
         t:Hide()
@@ -1082,6 +1090,7 @@ local function EnsureMark(region)
         bar:SetShown(not on)
         for i = 1, #dash do dash[i]:SetShown(on and true or false) end
         m._dashed = on or nil
+        m._shade()
     end
     -- Hover gate: a motion-only frame over the slot gives its enter and
     -- leave edges; clicks and motion pass through it to the controls beneath
@@ -1101,8 +1110,8 @@ local function EnsureMark(region)
         local acts = Take.CardActs(region, m._diffs, hit) or { dock = region, hit = hit }
         acts.exact = true
         ShowCard(region, m._title, m._diffs, nil, Take.Footer(region, true), acts)
-        hovHost:Show()
-        Take.cardOnHide = function() hovHost:Hide() end
+        m._shade(true)
+        Take.cardOnHide = function() m._shade(false) end
     end
     -- hovered: the cursor is on the slot. foreign: a list already open as the
     -- cursor came in (another slot's). holding: this slot's list keeps it.
@@ -1272,6 +1281,8 @@ local function ShowMark(region, title, diffs)
     m._card = CardText(title, diffs)
     m._hit:Show()
     m:Show()
+    m._shade(false)
+    m._hovHost:Show()
     -- a slot marked again under the cursor (a refresh) gets no new enter
     if m._hit:IsMouseOver() then m._openCard(true) end
     marked[region] = true
