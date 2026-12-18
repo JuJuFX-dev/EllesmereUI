@@ -1497,9 +1497,13 @@ do
         f:SetFrameStrata("TOOLTIP")
         f:SetFrameLevel(200)
         f:SetClampedToScreen(true)
-        local o = EllesmereUI.MakeRoundedCard(f, 1, 0.97, 2, 0x0c / 255, 0x13 / 255, 0x11 / 255)
-        o:SetColor(0x1d / 255, 0x5e / 255, 0x4c / 255, 1)
-        if o.accent then o.accent:SetColorTexture(CMP_R, CMP_G, CMP_B, 1) end
+        -- the house tooltip look (skin, outline, radius) plus the teal strip
+        EllesmereUI.MakeTooltipLook(f)
+        f._strip = f:CreateTexture(nil, "ARTWORK", nil, 7)
+        f._strip:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
+        PP.Point(f._strip, "TOPLEFT", f, "TOPLEFT", 0, -1)
+        PP.Point(f._strip, "TOPRIGHT", f, "TOPRIGHT", 0, -1)
+        PP.Height(f._strip, 2)
         sep = f:CreateTexture(nil, "ARTWORK")
         sep:SetColorTexture(0x17 / 255, 0x30 / 255, 0x2a / 255, 1)
         f:SetScript("OnLeave", function() if Take.cardGate then Take.cardGate() end end)
@@ -1836,6 +1840,16 @@ do
         f:SetPoint("TOPLEFT", acts.dock, "BOTTOMLEFT", 0, 1)
         f._leaving = nil
         if not f:IsShown() then f:SetAlpha(0); f:Show() end
+        -- painted on every show (a settings change shows on the next card);
+        -- the strip's mask spans the card, so its ends follow the corners
+        if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(f) end
+        local r = EllesmereUI.TooltipLookRadius and math.floor(EllesmereUI.TooltipLookRadius(f) + 0.5) or 0
+        if r ~= f._stripR and EllesmereUI.RoundBody then
+            if f._stripM then f._strip:RemoveMaskTexture(f._stripM); f._stripM = nil end
+            f._stripR = r
+            local m = r > 0 and EllesmereUI.RoundBody(f, f._strip, r)
+            if m then m:ClearAllPoints(); m:SetAllPoints(f); f._stripM = m end
+        end
         Mouse(true)
         if f:GetAlpha() < 1 then f:SetScript("OnUpdate", Fade) end
         Take.cardDock, Take.cardHit, Take.cardOwner = acts.dock, acts.hit, owner
