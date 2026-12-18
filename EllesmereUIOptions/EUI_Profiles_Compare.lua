@@ -759,7 +759,8 @@ local function ChipText(acc, p, full)
         if not full and #v > 24 then v = v:sub(1, 23) .. "..." end
         return v
     end
-    if v == nil then return "-" end
+    -- nothing set: what the control shows (an unticked box, an empty choice)
+    if v == nil then return (t == "toggle" or t == "checkbox") and L("Off") or L("None") end
     return "{...}"
 end
 
@@ -1147,7 +1148,7 @@ end
 -- (hidden) pages too, not only the one on screen.
 local marked = setmetatable({}, { __mode = "k" })
 
--- A slot whose every difference is unset ("-") in B exists only in A: while
+-- A slot whose every difference is unset in B exists only in A: while
 -- Hold to Peek shows B, its label and its control's text are struck through
 -- (EllesmereUI.SetStrike). Outside the peek the page shows A, where it exists.
 local function FrameText(c)
@@ -1508,9 +1509,10 @@ do
         local take = acts.take or {}
         local rows, anyBtn = {}, false
         for i, d in ipairs(diffs) do
+            -- in one profile only (d.only): one cell naming it, no arrow
             rows[i] = { esc(d.part),
-                esc(d.aList and table.concat(d.aList, ", ") or d.a),
-                esc(d.bList and table.concat(d.bList, ", ") or d.b),
+                esc(d.onlyText or d.aList and table.concat(d.aList, ", ") or d.a),
+                d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
                 d = d, act = take[i] }
             if take[i] then anyBtn = true end
         end
@@ -1522,7 +1524,7 @@ do
             ln.a:SetWidth(0); ln.a:SetText(r[2])
             ln.b:SetWidth(0); ln.b:SetText(r[3])
             local d = r.d
-            local aw = (ln.a:GetUnboundedStringWidth() or 0) + (d.aR and (SWATCH + 4) or 0)
+            local aw = (ln.a:GetUnboundedStringWidth() or 0) + (not d.onlyText and d.aR and (SWATCH + 4) or 0)
             local bw = (ln.b:GetUnboundedStringWidth() or 0) + (d.bR and (SWATCH + 4) or 0)
             nat[i] = { aw, bw }
             valMax = math.max(valMax, aw + bw + ARROW + 12)
@@ -1575,7 +1577,9 @@ do
             -- longer is cut (both cut at half when neither fits)
             local aw, bw = nat[i][1], nat[i][2]
             local room = math.max(0, valW - ARROW - 12)
-            if aw + bw > room then
+            if d.onlyText then
+                aw, bw = math.min(aw, valW), 0
+            elseif aw + bw > room then
                 local half = room / 2
                 if aw <= half then bw = room - aw
                 elseif bw <= half then aw = room - bw
@@ -1592,7 +1596,7 @@ do
             local x = xv
             for k = 1, 2 do
                 local fs, sw = k == 1 and ln.a or ln.b, k == 1 and ln.aSw or ln.bSw
-                local cr = k == 1 and d.aR or k == 2 and d.bR
+                local cr = not d.onlyText and (k == 1 and d.aR or k == 2 and d.bR)
                 local cw = k == 1 and aw or bw
                 local ind = cr and (SWATCH + 4) or 0
                 if cr then
@@ -1610,7 +1614,9 @@ do
                 fs:SetWidth(math.max(1, cw - ind + 1))
                 local t = TintOf(d, k == 2)
                 local cr2, cg2, cb2
-                if t then cr2, cg2, cb2 = t[1], t[2], t[3]
+                if d.only == "a" then cr2, cg2, cb2 = LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3]
+                elseif d.only == "b" then cr2, cg2, cb2 = CMP_R, CMP_G, CMP_B
+                elseif t then cr2, cg2, cb2 = t[1], t[2], t[3]
                 elseif k == 1 then cr2, cg2, cb2 = acR, acG, acB
                 else cr2, cg2, cb2 = CMP_R, CMP_G, CMP_B end
                 fs:SetTextColor(cr2, cg2, cb2, 1)
@@ -1634,9 +1640,11 @@ do
                     x = x + ARROW + 6
                 end
             end
+            ln.arrow:SetShown(not d.onlyText)
+            -- the card strikes nothing: B's missing value reads None / Default
             if EllesmereUI.SetStrike then
-                EllesmereUI.SetStrike(ln.b, d.bGone and true or false)
-                EllesmereUI.SetStrike(ln.name, d.partGone and true or false)
+                EllesmereUI.SetStrike(ln.b, false)
+                EllesmereUI.SetStrike(ln.name, false)
             end
             if r.act then
                 nBtn = nBtn + 1
@@ -1786,9 +1794,9 @@ ShowCard = function(owner, title, diffs, header, footer, acts)
                     ind = { 0, 0, 0 }, cont = k > 1 or nil }
             end
         else
-            rows[#rows + 1] = { esc(d.part), esc(d.a), esc(d.b), d = d,
-                ind = { 0, d.aR and (SWATCH + 5) or 0, d.bR and (SWATCH + 5) or 0 },
-                gone = d.bGone, partGone = d.partGone, ovr = d.ovr }
+            rows[#rows + 1] = { esc(d.part), esc(d.onlyText or d.a), d.onlyText and "" or esc(d.b), d = d,
+                ind = { 0, not d.onlyText and d.aR and (SWATCH + 5) or 0, d.bR and (SWATCH + 5) or 0 },
+                partGone = d.partGone, ovr = d.ovr }
         end
     end
     -- a value cell's own colour (d.aTint / d.bTint with an rgb), or nil
@@ -1872,11 +1880,11 @@ ShowCard = function(owner, title, diffs, header, footer, acts)
             fs:SetPoint("TOPLEFT", card, "TOPLEFT", x[c] + ind, y)
             if r == 1 then fs:SetWidth(0) else fs:SetWidth(colW[c] - ind + 1) end
             fs:SetShown(rows[r][c] ~= "")
-            if ((rows[r].gone and c == 3) or (rows[r].partGone and c == 1)) and EllesmereUI.SetStrike then
+            if (rows[r].partGone and c == 1) and EllesmereUI.SetStrike then
                 EllesmereUI.SetStrike(fs, true)
             end
             local d = rows[r].d
-            local cr = d and (c == 2 and d.aR or c == 3 and d.bR)
+            local cr = d and not d.onlyText and (c == 2 and d.aR or c == 3 and d.bR)
             if cr then
                 nSw = nSw + 1
                 local s = CardSwatch(nSw)
@@ -2784,10 +2792,10 @@ local function RowDiffs(cfg, aRow, bRow)
             if cand and #cand > 0 then
                 local acc = accs[j]
                 local function Text(x, layer)
-                    if not x.has then return "-" end
+                    if not x.has then return L("None") end
                     if x.p then return ChipText(acc, x.p) end
                     local v = layer and layer[cand[1]]
-                    return (v == nil or v == EllesmereUI.SPECOV_NIL) and "-" or tostring(v)
+                    return (v == nil or v == EllesmereUI.SPECOV_NIL) and L("None") or tostring(v)
                 end
                 local ta, ar, ag, ab = Text(xa, S.ovA)
                 local tb, br, bg, bb = Text(xb, S.ovB)
@@ -2818,10 +2826,13 @@ local function RowDiffs(cfg, aRow, bRow)
             local ar, ag, ab = Hex(ea)
             local br, bg, bb = Hex(eb)
             diffs = diffs or {}
+            -- in one profile only: one card line naming it (only, onlyText)
+            local only = not eb and "a" or not ea and "b" or nil
             diffs[#diffs + 1] = { part = L(e.text or tostring(k)), item = true, key = k,
                 bData = eb and (eb.copy ~= nil and eb.copy or eb.value) or nil,
-                a = ea and (ea.chip or L("On")) or "-", b = eb and (eb.chip or L("On")) or "-",
+                a = ea and (ea.chip or L("On")) or L("None"), b = eb and (eb.chip or L("On")) or L("None"),
                 aR = ar, aG = ag, aB = ab, bR = br, bG = bg, bB = bb,
+                only = only, onlyText = only and Lf("Only in '%1$s'", (only == "a" and S.aName or S.bName) or "?"),
                 bGone = (eb == nil) or nil }
         end
         for _, k in ipairs(ia.order) do One(k) end
@@ -3608,8 +3619,7 @@ do
                     end
                 end
             elseif not SameDeep(a[k], b[k]) then
-                out[#out + 1] = { part = L(Human(k)), a = Text(k, a[k]), b = Text(k, b[k]), k = k,
-                    bGone = a[k] ~= nil and b[k] == nil or nil }
+                out[#out + 1] = { part = L(Human(k)), a = Text(k, a[k]), b = Text(k, b[k]), k = k }
             end
         end
         return out
@@ -3648,7 +3658,8 @@ do
             if eb == nil then
                 if not ea.empty then
                     res[key] = { name = SpellName(key), onlyA = true, ord = i, diffs = { { part = L("Spell"),
-                        a = L("Tracked"), b = "-", bGone = true } } }
+                        a = L("Tracked"), b = L("None"), bGone = true,
+                        only = "a", onlyText = Lf("Only in '%1$s'", S.aName or "?") } } }
                     n = n + 1
                 end
             else
@@ -4885,7 +4896,7 @@ do
                     local acc = d.accRef
                     local it = { part = d.part, a = d.a, b = d.b, frame = regions[i],
                         aR = d.aR, aG = d.aG, aB = d.aB, bR = d.bR, bG = d.bG, bB = d.bB,
-                        bCond = d.bCond }
+                        bCond = d.bCond, onlyA = d.only == "a" or nil }
                     local held = not d.ovr and HeldBy(regions[i], d.item and itemsAcc or acc) or nil
                     it.held = held
                     local src = cfgs[i].cmpItemsSrc
@@ -5423,13 +5434,15 @@ do
         if not s and spell ~= nil then
             local res = Spells.Bar(region._cmpSpellBar)
             local r = res and res[spell]
-            local who = r and (r.onlyB and S.bName or r.onlyA and S.aName)
-            return who and { { Lf("Only in '%1$s'", who), GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] } } or nil
+            -- only in A: the card's line says so; only in B: the card has no other line
+            return r and r.onlyB and { { Lf("Only in '%1$s'", S.bName or "?"), CMP_R, CMP_G, CMP_B } } or nil
         end
         if not s then return nil end
         local out, seen, any = {}, {}, false
         for _, it in ipairs(s.items) do
-            if it.reason then
+            if it.onlyA then
+                -- its card line already names the profile: no lock line
+            elseif it.reason then
                 local named = #s.items > 1 or it.part ~= s.title
                 local line = named and Lf("%1$s: %2$s", it.part, it.reason) or it.reason
                 if not seen[line] then

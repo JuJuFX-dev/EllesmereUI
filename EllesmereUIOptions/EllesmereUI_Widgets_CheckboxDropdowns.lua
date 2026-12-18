@@ -178,7 +178,7 @@ end
 -- items may be a function (read now). Compare never writes: no setter.
 -- One toggle accessor per checkable item into accs (prefix: a cog list's row
 -- label, cmpPre; Compare shows "<prefix>: <item>").
-local DUAL_VALUES = { show = "Show", hide = "Hide", off = "-" }
+local DUAL_VALUES = { show = "Show", hide = "Hide", off = "None" }
 local DUAL_ORDER = { "show", "hide", "off" }
 -- the menu's box colours: Show in the profile's own colour (A the accent,
 -- B Compare's green), Hide in the hide lane's red
@@ -204,7 +204,7 @@ local function CheckAccessors(accs, items, getFn, prefix, setFn)
         if k ~= nil and not (it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
             local name = type(it.label) == "string" and it.label or tostring(k)
             if it.dual then
-                -- both lanes as one line: Show / Hide / -, tinted like the boxes
+                -- both lanes as one line: Show / Hide / None, tinted like the boxes
                 accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix, cmpList = true,
                     cmpKey = k, cmpDual = true, values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
                     cmpNoImport = it.noImport and true or nil,
