@@ -5532,17 +5532,41 @@ do
             n._text = EllesmereUI.MakeFont(n._top, 12, nil, CMP_R, CMP_G, CMP_B, 1)
             n._text:SetPoint("LEFT", n, "LEFT", 10, 0)
             n._text:SetWordWrap(false)
+            HoverTip(n, function() return n._full end)
             banner._takeNote = n
         end
-        local text = taken > 0 and Lf("Imported values from '%1$s'", ShortName(S.bName))
-            or L("Nothing could be imported")
-        if more == 1 then text = text .. "  " .. L("1 more row can be imported now")
-        elseif more > 1 then text = text .. "  " .. Lf("%1$d more rows can be imported now", more) end
-        n._text:SetText(text)
-        n:SetPillWidth((n._text:GetUnboundedStringWidth() or 0) + 20)
+        local function Compose(name)
+            local t = taken > 0 and Lf("Imported values from '%1$s'", name) or L("Nothing could be imported")
+            if more == 1 then t = t .. "  " .. L("1 more row can be imported now")
+            elseif more > 1 then t = t .. "  " .. Lf("%1$d more rows can be imported now", more) end
+            return t
+        end
         n:ClearAllPoints()
         local obh = banner._onlyBHint
-        n:SetPoint("LEFT", (obh and obh:IsShown()) and obh or banner._box, "RIGHT", 10, 0)
+        local anchor = (obh and obh:IsShown()) and obh or banner._box
+        n:SetPoint("LEFT", anchor, "RIGHT", 10, 0)
+        -- Only the room up to the window's edge (12 px margin): B's name gives
+        -- way first ("..."), then the text cuts itself; the tip shows it whole.
+        local br, ar = banner:GetRight(), anchor:GetRight()
+        local room = (br and ar) and (br - ar - 10 - 12 - 20) or math.huge
+        local full = Compose(tostring(S.bName or "?"))
+        local name, text = tostring(S.bName or "?"), full
+        n._text:SetWidth(0)
+        n._text:SetText(text)
+        while taken > 0 and #name > 4 and (n._text:GetUnboundedStringWidth() or 0) > room do
+            name = name:sub(1, -2):gsub("[\192-\255][\128-\191]*$", "")
+            text = Compose(name .. "...")
+            n._text:SetText(text)
+        end
+        local w = n._text:GetUnboundedStringWidth() or 0
+        if w > room then
+            w = math.max(room, 0)
+            n._text:SetWidth(w)
+            text = nil
+        end
+        n._full = text ~= full and full or nil
+        n:EnableMouse(n._full ~= nil)
+        n:SetPillWidth(w + 20)
         n:Show()
         n._gen = (n._gen or 0) + 1
         local gen = n._gen
