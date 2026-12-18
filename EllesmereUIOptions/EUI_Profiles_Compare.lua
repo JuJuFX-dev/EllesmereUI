@@ -1380,7 +1380,8 @@ end
 -- All link does (EllesmereUI_Widgets_ApplyToAll.lua, HOVER_DUR); hovered
 -- again while fading out, it turns back.
 do
-    local PAD, ROW, NAME_W, GAP, ARROW, FADE = 10, 25, 120, 8, 10, 0.15
+    local PAD, ROW, NAME_W, GAP, ARROW, FADE = 10, 25, 160, 8, 10, 0.15
+    local HEAD, IND = 18, 8   -- a shared prefix's head line; its lines' indent
     local NAME_RGB = { 0xcf / 255, 0xd5 / 255, 0xd8 / 255 }
     local ARROW_RGB = { 0x56 / 255, 0x62 / 255, 0x5e / 255 }
     local f, sep
@@ -1544,10 +1545,24 @@ do
             if not moved[d] then Add(d, i) end
         end
         local btnW = anyBtn and (Take.BTN_W + GAP) or anyLock and (LOCK_W + GAP) or 0
-        -- natural widths of A's and B's cells (a colour's swatch before its text)
-        local nat, valMax = {}, 0
+        -- a prefix two or more lines in a row share ("Right Slot Settings:"):
+        -- once as a head line (head), the lines show the rest (short)
+        local k = 1
+        while k <= #rows do
+            local pre, e = rows[k][1]:match("^(.-): .+$"), k
+            while pre and rows[e + 1] and rows[e + 1][1]:match("^(.-): .+$") == pre do e = e + 1 end
+            if e > k then
+                rows[k].head = pre
+                for q = k, e do rows[q].short = rows[q][1]:sub(#pre + 3) end
+            end
+            k = e + 1
+        end
+        -- natural widths of the names and of A's and B's cells (a colour's swatch before its text)
+        local nat, valMax, nameNat = {}, 0, 0
         for i, r in ipairs(rows) do
             local ln = Line(i)
+            ln.name:SetWidth(0); ln.name:SetText(r.short or r[1])
+            nameNat = math.max(nameNat, (ln.name:GetUnboundedStringWidth() or 0) + (r.short and IND or 0))
             ln.a:SetWidth(0); ln.a:SetText(r[2])
             ln.b:SetWidth(0); ln.b:SetText(r[3])
             local d = r.d
@@ -1571,7 +1586,7 @@ do
         if acts.exact then
             w = acts.dock:GetWidth() or 0
         else
-            w = PAD + NAME_W + GAP + math.min(valMax, 260) + btnW + PAD
+            w = PAD + math.min(nameNat, NAME_W) + GAP + math.min(valMax, 260) + btnW + PAD
             for i = 1, nFoot do
                 local fs = Foot(i)
                 fs:SetWidth(0)
@@ -1582,18 +1597,35 @@ do
             w = math.max(w, acts.dock:GetWidth() or 0)
         end
         -- lines: name | A -> B | button, centred on their 25px row
-        local xv = PAD + NAME_W + GAP
+        -- names as wide as the longest, values first when both do not fit
+        -- (the names keep 40% of the room)
+        local avail = math.max(0, w - 2 * PAD - btnW - GAP)
+        local nameW = math.max(1, math.floor(math.min(nameNat, math.max(avail - valMax, avail * 0.4)) + 0.5))
+        f._nameW = nameW
+        local xv = PAD + nameW + GAP
         local valW = math.max(0, w - PAD - btnW - xv)
         local nBtn, top, nCont = 0, 4, 0
         local y = top
         for i, r in ipairs(rows) do
             local ln, d = Line(i), r.d
+            if r.head then
+                nCont = nCont + 1
+                local hfs = Cont(nCont)
+                hfs:SetText(r.head)
+                hfs:SetTextColor(NAME_RGB[1], NAME_RGB[2], NAME_RGB[3], 1)
+                hfs:ClearAllPoints()
+                hfs:SetPoint("LEFT", f, "TOPLEFT", PAD, -(y + HEAD / 2))
+                hfs:SetWidth(math.max(1, w - 2 * PAD))
+                hfs:Show()
+                y = y + HEAD
+            end
             local yc = -(y + ROW / 2)
+            local ind = r.short and IND or 0
             ShowLine(ln, true)
-            ln.name:SetText(r[1])
+            ln.name:SetText(r.short or r[1])
             ln.name:ClearAllPoints()
-            ln.name:SetPoint("LEFT", f, "TOPLEFT", PAD, yc)
-            ln.name:SetWidth(math.min(NAME_W, math.max(1, xv - GAP - PAD)))
+            ln.name:SetPoint("LEFT", f, "TOPLEFT", PAD + ind, yc)
+            ln.name:SetWidth(math.max(1, nameW - ind))
             local gold = EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 }
             if r.lock then
                 ln.name:SetTextColor(LOCK_RGB[1], LOCK_RGB[2], LOCK_RGB[3], 1)
