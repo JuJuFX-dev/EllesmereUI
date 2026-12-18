@@ -2799,6 +2799,69 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     OpenBuffPickerForBar(newIdx)
                 end
 
+                -- Compare Profiles: the other profile's entries missing here
+                -- (CompareExtraRow), not selectable; one the import can add shows an
+                -- Import button on hover that opens the import dialog for it.
+                local cmpExtras = EllesmereUI.CompareMenuExtras
+                    and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", PAGE_BUFF_BARS)
+                local cmpImport = EllesmereUI.CompareImportEntry
+                local cmpInGroup, cmpMerged, byKey, aIdx, cmpByName = {}, {}, {}, {}, {}
+                if cmpExtras then
+                    for _, e in ipairs(cmpExtras) do
+                        if e.key then byKey[e.key] = e end
+                        if e.group and type(e.key) == "string" then cmpByName[e.group] = e end
+                    end
+                    for i, k in ipairs(ns._TBBCompareKeys(t.bars)) do aIdx[k] = i end
+                end
+                -- One of the other profile's bars: its icon darkened, its name in
+                -- the compare colour, its own import on hover.
+                local function CmpDressBar(row, ico, lbl, be, k)
+                    ico:SetTexture(be.icon or 134400)
+                    ico:SetVertexColor(0.6, 0.6, 0.6)
+                    lbl:SetText(be.text)
+                    local imp = cmpImport and cmpImport(k, true)
+                    if be.style then
+                        be.style(row, lbl, imp and function()
+                            menu:Hide()
+                            cmpImport(k)
+                        end or nil)
+                    else
+                        local cc = EllesmereUI.COMPARE_RGB or { 1, 1, 1 }
+                        lbl:SetTextColor(cc[1], cc[2], cc[3], 1)
+                    end
+                    cmpInGroup[k] = true
+                end
+                -- The other profile has a group of this name too: its bars missing
+                -- here go under this group (after its bars, before "+ Add Bar to
+                -- Group"), each with its own import; no section of their own.
+                local function CmpMergeGroup(label)
+                    local e = label and cmpByName[label]
+                    if not e then return end
+                    cmpMerged[e.key] = true
+                    for k in e.key:sub(3):gmatch("[^,]+") do
+                        local be = byKey[k]
+                        if be and not aIdx[k] then
+                            local row = CreateFrame("Frame", nil, inner)
+                            row:SetHeight(ITEM_H)
+                            row:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                            row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                            row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                            local ico = row:CreateTexture(nil, "OVERLAY")
+                            ico:SetSize(ITEM_H - 8, ITEM_H - 8)
+                            ico:SetPoint("LEFT", row, "LEFT", 18, 0)
+                            ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                            local lbl = row:CreateFontString(nil, "OVERLAY")
+                            lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                            lbl:SetJustifyH("LEFT")
+                            lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                            lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
+                            lbl:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+                            CmpDressBar(row, ico, lbl, be, k)
+                            mH = mH + ITEM_H
+                        end
+                    end
+                end
+
                 -- Grouped bars, one section per group (each section doubles as a drop zone for bar drags).
                 local gids = ns.TBBGroupIDsInUse and ns.TBBGroupIDsInUse() or {}
                 local renderedGlobal = {}
@@ -2822,6 +2885,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             zone.rows[#zone.rows + 1] = { frame = row, idx = idx }
                         end
                     end
+                    CmpMergeGroup(zone.label)
                     zone.tail = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, TbbStep("Add Buff Bar", false, function()
                         SelectNewBar(ns.AddTrackedBuffBar(gid))
                     end))
@@ -2843,6 +2907,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                 }
                                 dropZones[#dropZones + 1] = zone
                                 zone.frames[#zone.frames + 1] = AddGroupHeaderRow(lgid, gkey)
+                                CmpMergeGroup(zone.label)
                                 zone.frames[#zone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, TbbStep("Add Buff Bar", false, function()
                                     SelectNewBar(ns.AddTrackedBuffBar(lgid))
                                 end))
@@ -2851,22 +2916,14 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     end
                 end
 
-                -- Compare Profiles: the other profile's entries missing here
-                -- (CompareExtraRow), not selectable; one the import can add shows an
-                -- Import button on hover that opens the import dialog for it. A group
-                -- is a section of its own (head with its name, its bars under it:
-                -- the other profile's in its colour, this profile's dimmed); its bars
-                -- are not listed again with the other bars below.
-                local cmpExtras = EllesmereUI.CompareMenuExtras
-                    and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", PAGE_BUFF_BARS)
-                local cmpImport = EllesmereUI.CompareImportEntry
-                local cmpInGroup = {}
+                -- Compare Profiles: a group only the other profile has is a section
+                -- of its own (head with its name and the whole group's import, its
+                -- bars under it: the other profile's in its colour with their own
+                -- import, this profile's dimmed); its bars are not listed again
+                -- with the other bars below.
                 if cmpExtras then
-                    local byKey, aIdx = {}, {}
-                    for _, e in ipairs(cmpExtras) do if e.key then byKey[e.key] = e end end
-                    for i, k in ipairs(ns._TBBCompareKeys(t.bars)) do aIdx[k] = i end
                     for _, e in ipairs(cmpExtras) do
-                        if e.group and type(e.key) == "string" then
+                        if e.group and type(e.key) == "string" and not cmpMerged[e.key] then
                             if mH > 4 then mH = mH + 4 end
                             local imp = cmpImport and cmpImport(e.key, true)
                             local head = CreateFrame("Frame", nil, inner)
@@ -2906,12 +2963,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                     lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
                                     lbl:SetPoint("RIGHT", row, "RIGHT", -10, 0)
                                     if be then
-                                        ico:SetTexture(be.icon or 134400)
-                                        ico:SetVertexColor(0.6, 0.6, 0.6)
-                                        local cc = EllesmereUI.COMPARE_RGB or { 1, 1, 1 }
-                                        lbl:SetTextColor(cc[1], cc[2], cc[3], 1)
-                                        lbl:SetText(be.text)
-                                        cmpInGroup[k] = true
+                                        CmpDressBar(row, ico, lbl, be, k)
                                     else
                                         local b = t.bars[ai]
                                         ico:SetTexture(ns._TBBBarIcon(b))
