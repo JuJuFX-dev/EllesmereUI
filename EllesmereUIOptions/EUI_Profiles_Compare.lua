@@ -1064,7 +1064,15 @@ local function EnsureMark(region)
     function m._shade(hovered)
         if hovered ~= nil then m._hovered = hovered or nil end
         local c = m._dashed and Take.GREY_EDGE or m._gold and (EllesmereUI._SPECOV_GOLD or Take.GOLD) or Take.CMP_RGB
-        hov:SetColorTexture(c[1], c[2], c[3], Take.TINT[m._hovered and 2 or 1])
+        local a = Take.TINT[m._hovered and 2 or 1]
+        -- grey or gold runs into teal (left to right): still reads as a difference
+        if CreateColor and hov.SetGradient then
+            local t = (m._dashed or m._gold) and Take.CMP_RGB or c
+            hov:SetColorTexture(1, 1, 1, 1)
+            hov:SetGradient("HORIZONTAL", CreateColor(c[1], c[2], c[3], a), CreateColor(t[1], t[2], t[3], a))
+        else
+            hov:SetColorTexture(c[1], c[2], c[3], a)
+        end
     end
     -- The edge: a 2px teal line inside the slot's left edge (gold when only
     -- override lines can be imported); dashed grey (4 on, 3 off) when
