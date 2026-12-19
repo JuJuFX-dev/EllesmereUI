@@ -1357,6 +1357,22 @@ function Take.Swatch(parent, size)
     return { brd = brd, fill = fill }
 end
 
+-- A prefix two or more lines in a row share ("Right Slot Settings:"): once
+-- as a head line (head, on the first), the lines show the rest (short).
+-- name(row): the line's whole name.
+function Take.Prefix(rows, name)
+    local k = 1
+    while k <= #rows do
+        local pre, e = name(rows[k]):match("^(.-): .+$"), k
+        while pre and rows[e + 1] and name(rows[e + 1]):match("^(.-): .+$") == pre do e = e + 1 end
+        if e > k then
+            rows[k].head = pre
+            for q = k, e do rows[q].short = name(rows[q]):sub(#pre + 3) end
+        end
+        k = e + 1
+    end
+end
+
 -- acts (a marked slot's card, docked under acts.dock): acts.take[i] imports
 -- diffs[i] (a button at the end of its line), acts.all imports every one
 -- (a button in the footer, acts.allN of them); acts.exact: as wide as the
@@ -1630,18 +1646,7 @@ do
             end
         end
         local btnW = anyBtn and (Take.BTN_W + GAP) or anyLock and (LOCK_W + GAP) or 0
-        -- a prefix two or more lines in a row share ("Right Slot Settings:"):
-        -- once as a head line (head), the lines show the rest (short)
-        local k = 1
-        while k <= #rows do
-            local pre, e = rows[k][1]:match("^(.-): .+$"), k
-            while pre and rows[e + 1] and rows[e + 1][1]:match("^(.-): .+$") == pre do e = e + 1 end
-            if e > k then
-                rows[k].head = pre
-                for q = k, e do rows[q].short = rows[q][1]:sub(#pre + 3) end
-            end
-            k = e + 1
-        end
+        Take.Prefix(rows, function(x) return x[1] end)
         -- natural widths of the names and of A's and B's cells (a colour's swatch before its text)
         local nat, valMax, nameNat = {}, 0, 0
         for i, r in ipairs(rows) do
@@ -1965,6 +1970,7 @@ end
 do
     local list, cells, pills, trees, seps
     local PAD, GAP, MAIN_H, SUB_H, TREE_W = 8, 18, 24, 18, 14
+    local MAX = 25   -- more rows: "and N more"
     local function Cell(i)
         local fs = cells[i]
         if not fs then
@@ -2013,6 +2019,18 @@ do
     -- opts (optional): head = the left column's head (default "Tab"),
     -- up = above its owner, right edges flush (the selector's badge)
     function EllesmereUI.ShowCompareList(owner, title, rows, opts)
+        -- past MAX: entries under a tab go first, from the end, then tabs
+        local full, more = rows, #rows - MAX
+        if more > 0 then
+            rows = {}
+            for i, row in ipairs(full) do rows[i] = row end
+            for _, sub in ipairs({ true, false }) do
+                for i = #rows, 1, -1 do
+                    if #rows <= MAX then break end
+                    if not sub or rows[i].sub then table.remove(rows, i) end
+                end
+            end
+        end
         if not list then
             list = CreateFrame("Frame", nil, EllesmereUI._panelBody or UIParent)
             list:SetFrameStrata("TOOLTIP")
@@ -2105,6 +2123,12 @@ do
             end
             y = y - h
         end
+        if more > 0 then
+            local fs = NextCell(Lf("and %1$d more", more), 1, 1, 1, 0.45)
+            fs:ClearAllPoints()
+            fs:SetPoint("LEFT", list, "TOPLEFT", PAD, y - SUB_H / 2)
+            y = y - SUB_H
+        end
         for i = nc + 1, #cells do cells[i]:Hide() end
         for i = np + 1, #pills do pills[i]:Hide() end
         for i = nt + 1, #trees do trees[i].v:Hide(); trees[i].h:Hide() end
@@ -2116,7 +2140,7 @@ do
         list:SetClampedToScreen(true)
         list:Show()
         if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(list) end
-        list._rows = rows   -- for the harness
+        list._rows, list._shownRows = full, rows   -- for the harness
     end
 
     function EllesmereUI.HideCompareList()
@@ -4469,11 +4493,17 @@ do
             title, aText, bText = L("Spell order"), fA and L("Custom order") or L("Default order"),
                 flag and L("Custom order") or L("Default order")
         elseif not content then
-            title, bText = L("Spell order"), Lf("%1$d moved", nMoved)
-        elseif nMoved == 0 then
-            bText = Lf("%1$d spells (+%2$d, -%3$d)", nB, plus, minus)
+            title, bText = L("Spell order"), nMoved > 0 and Lf("%1$d moved", nMoved) or L("Empty slot moved")
         else
-            title, bText = L("Spells and order"), Lf("%1$d spells (+%2$d, -%3$d, %4$d moved)", nB, plus, minus, nMoved)
+            -- only what there is: "+1", "-1", "1 moved"
+            local parts = {}
+            if plus > 0 then parts[#parts + 1] = "+" .. plus end
+            if minus > 0 then parts[#parts + 1] = "-" .. minus end
+            if nMoved > 0 then
+                title = L("Spells and order")
+                parts[#parts + 1] = Lf("%1$d moved", nMoved)
+            end
+            bText = Lf("%1$d spells (%2$s)", nB, table.concat(parts, ", "))
         end
         local lines = {}
         for _, set in ipairs({ moves, adds, rems, movs }) do for _, l in ipairs(set) do lines[#lines + 1] = l end end
@@ -6074,6 +6104,7 @@ do
     local COL_A, COL_ARROW, COL_B = 440, 448, 468   -- x of A's value end, the arrow's left, B's value
     local SW = 10   -- swatch size
     Take.VAL_A, Take.VAL_B = 144, 144   -- widest value cell of A and of B (swatch included)
+    Take.IND = 8   -- a line's indent under its shared prefix
     Take.GUTTER = 14   -- kept clear right of the values: the scrollbar (4 wide, 2 in) and air
     local WARN = { 0.88, 0.63, 0.25 }
     Take.DLG_TEXT_W = LIST_W - 2 * 125 - 10 - 16   -- the footer's text, left of Cancel and Import
@@ -6275,8 +6306,9 @@ do
     -- A line as a head (text) or a setting (it); nothing else shows. kind:
     -- nil (base settings), "ov" (into A's override), "rm" (removes one of
     -- A's overrides); a head: "ov"/"rm" for a block's own head (right: its
-    -- note, tip: a longer one behind (i)), "sub" for a section inside a block.
-    local function Dress(ln, y, h, text, it, key, kind, right, tip, foot)
+    -- note, tip: a longer one behind (i)), "sub" for a section inside a block,
+    -- "pre" for a prefix its lines share (short: a line's name without it).
+    local function Dress(ln, y, h, text, it, key, kind, right, tip, foot, short)
         ln:ClearAllPoints()
         PP.Point(ln, "TOPLEFT", dlg._list, "TOPLEFT", 0, -y)
         PP.Height(ln, h)
@@ -6295,7 +6327,9 @@ do
         if isHead then
             local c = kind == "ov" and gold or kind == "rm" and Take.RED or { 0.54, 0.54, 0.57 }
             ln._head:SetTextColor(c[1], c[2], c[3], 1)
-            ln._head:SetText(string.upper(esc(text)))
+            ln._head:SetText(kind == "pre" and esc(text) or string.upper(esc(text)))
+            ln._head:ClearAllPoints()
+            ln._head:SetPoint("BOTTOMLEFT", ln, "BOTTOMLEFT", kind == "pre" and 30 or 4, 3)
             -- a note of several lines (a spell list's moves) keeps its first
             -- on the head, the others behind the (i)
             local first, rest
@@ -6327,8 +6361,11 @@ do
             ValueCell(ln, "_b", COL_B, false, it.b, it.bR, it.bG, it.bB, CMP_R, CMP_G, CMP_B)
         end
         -- in a block the block names the override; the tooltip keeps it
-        ln._name:SetText(esc(kind and it.basePart or it.part))
+        ln._name:SetText(esc(short or kind and it.basePart or it.part))
         ln._name:SetTextColor(1, 1, 1, 0.9)
+        local nx = 30 + (short and Take.IND or 0)
+        ln._name:ClearAllPoints()
+        ln._name:SetPoint("LEFT", ln, "LEFT", nx, 0)
         ln._arrow:SetVertexColor(1, 1, 1, 0.55)
         -- placed on each dress: the columns move with every open's widths
         ln._arrow:ClearAllPoints()
@@ -6337,7 +6374,7 @@ do
         ln._tip, ln._tipFoot = plain(it.part), nil
         -- the name ends 16 before A's value; a blocked line keeps 30 px of
         -- its reason tag (+ 8 gap) clear of it
-        local room0 = COL_A - aW - 16 - 30
+        local room0 = COL_A - aW - 16 - nx
         local nameW = math.max(0, math.min(ln._name:GetStringWidth() or 0, room0 - (it.reason and 38 or 0)))
         if it.reason then
             local why = plain(it.reason)
@@ -6349,7 +6386,7 @@ do
             ln._tag._text:SetWidth(tw - 10)
             PP.Size(ln._tag, tw, 16)
             ln._tag:ClearAllPoints()
-            PP.Point(ln._tag, "LEFT", ln, "LEFT", 30 + nameW + 8, 0)
+            PP.Point(ln._tag, "LEFT", ln, "LEFT", nx + nameW + 8, 0)
             ln._tag:Show()
             ln:SetAlpha(0.45)
             ln:EnableMouse(true)
@@ -6374,7 +6411,7 @@ do
     -- and widest values: the dialog is as wide as they need, at least 640,
     -- at most the settings window less 80; short of room the names give
     -- first (down to 40 %), then the values. GUTTER stays clear on the
-    -- right for the scrollbar. entries: { it, kind } as OpenDialog lists them.
+    -- right for the scrollbar. entries: { it, kind, short } as OpenDialog lists them.
     function Take.DlgCols(entries, heads)
         -- measured at the scale the dialog shows at (a font measures
         -- differently at another one: names came out a few px short)
@@ -6387,7 +6424,7 @@ do
         local nameMax, aMax, bMax = 0, 0, 0
         for _, e in ipairs(entries) do
             local it, kind = e.it, e.kind
-            local nw = Wd(m, kind and it.basePart or it.part)
+            local nw = Wd(m, e.short or kind and it.basePart or it.part) + (e.short and Take.IND or 0)
             if it.reason then nw = nw + 8 + math.min(Wd(mt, plain(it.reason)) + 10, 220) end
             nameMax = math.max(nameMax, nw)
             aMax = math.max(aMax, Wd(m, it.a) + (it.aR and SW + 4 or 0))
@@ -6679,7 +6716,18 @@ do
         end
         local all = {}
         for _, kind in ipairs({ "base", "ov", "rm" }) do
-            for _, e in ipairs(lists[kind]) do all[#all + 1] = { it = e.it, kind = kind ~= "base" and kind or nil } end
+            -- a section's lines in a row: a prefix they share is named once
+            local run = {}
+            for i, e in ipairs(lists[kind]) do
+                run[#run + 1] = e
+                local nx = lists[kind][i + 1]
+                if not nx or nx.sec ~= e.sec then
+                    Take.Prefix(run, function(x) return plain(kind ~= "base" and x.it.basePart or x.it.part) end)
+                    run = {}
+                end
+                all[#all + 1] = e
+                e.kind = kind ~= "base" and kind or nil
+            end
         end
         -- the heads with a note of their own (blocks, a section's first note line)
         local heads = {}
@@ -6689,6 +6737,7 @@ do
         for _, kind in ipairs({ "base", "ov", "rm" }) do
             for _, e in ipairs(lists[kind]) do
                 if e.note then heads[#heads + 1] = { e.sec or "", (e.note:match("^([^\n]*)")) } end
+                if e.head then heads[#heads + 1] = { e.head } end
             end
         end
         Take.DlgCols(all, heads)
@@ -6702,8 +6751,13 @@ do
                     Dress(Line(n), y, HEAD_H, e.sec, nil, nil, kind and "sub", e.note, e.tip)
                     y = y + HEAD_H
                 end
+                if e.head then
+                    n = n + 1
+                    Dress(Line(n), y, HEAD_H, e.head, nil, nil, "pre")
+                    y = y + HEAD_H
+                end
                 n = n + 1
-                Dress(Line(n), y, ROW_H, nil, e.it, e.key, kind)
+                Dress(Line(n), y, ROW_H, nil, e.it, e.key, kind, nil, nil, nil, e.short)
                 if kind == "rm" and not e.it.reason then dlg._lines[n]._apply(false, false) end
                 y = y + ROW_H
             end
@@ -7227,11 +7281,15 @@ do   -- Ghosts (declared with the forwards of the strip)
         t:Show()
     end
 
-    local function Dashes(g, w, h)
+    -- The ghost's frame: dashed, or solid while the view shows only B
+    -- (solid nil: as it was).
+    local function Dashes(g, w, h, solid)
         local px = Px(g)
-        if g._dw == w and g._dh == h and g._dpx == px then return end
-        g._dw, g._dh, g._dpx = w, h, px
+        if solid == nil then solid = g._solid or false end
+        if g._dw == w and g._dh == h and g._dpx == px and g._solid == solid then return end
+        g._dw, g._dh, g._dpx, g._solid = w, h, px, solid
         local n, step, len = 0, (DASH + GAP) * px, DASH * px
+        if solid then len = math.max(w, h); step = len end
         local x = 0
         while x < w do
             local l = math.min(len, w - x)
@@ -7490,6 +7548,7 @@ do   -- Ghosts (declared with the forwards of the strip)
         local hideB = view.mode == "a"
         for _, g in pairs(ghosts) do
             g:SetAlpha(hideB and 0 or 1)
+            if g._dw then Dashes(g, g._dw, g._dh, view.mode == "b") end
             g._tag:SetMouseMotionEnabled(not hideB)
         end
         for _, l in pairs(labels) do l:SetAlpha(hideB and 0 or 1) end
