@@ -1182,11 +1182,6 @@ do
     --- value is not touched. Returns true when written.
     function EllesmereUI.SpecOverrides_ImportOverride(fkey, raw, meta)
         meta = meta or {}
-        -- The indexes may still name the entries of the profile active before
-        -- a profile switch (nothing rebuilds them there): read the active
-        -- profile's stores before writing, or another profile's entry is hit.
-        RebuildFKeyIndex()
-        if EllesmereUI._CondOv and EllesmereUI._CondOv.RebuildIndex then EllesmereUI._CondOv.RebuildIndex() end
         if EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, meta.section) then return false end
         local g = EllesmereUI.SpecOverrides_OwningGroupFor(_activeSpec or CurrentSpecID())
         local store = GetStore(true)

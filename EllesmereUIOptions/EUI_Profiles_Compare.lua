@@ -5947,15 +5947,26 @@ do
         n:ClearAllPoints()
         local obh = banner._onlyBHint
         local anchor = (obh and obh:IsShown()) and obh or banner._box
-        n:SetPoint("LEFT", anchor, "RIGHT", 10, 0)
-        -- Only the room up to the window's edge (12 px margin): B's name gives
-        -- way first ("..."), then the text cuts itself; the tip shows it whole.
+        -- Beside the strip when the whole text fits up to the window's edge
+        -- (12 px margin), else above its right end, up to the page title: there
+        -- B's name gives way first ("..."), then the text cuts itself; the tip
+        -- shows it whole.
         local br, ar = banner:GetRight(), anchor:GetRight()
         local room = (br and ar) and (br - ar - 10 - 12 - 20) or math.huge
         local full = Compose(tostring(S.bName or "?"))
         local name, text = tostring(S.bName or "?"), full
         n._text:SetWidth(0)
         n._text:SetText(text)
+        if (n._text:GetUnboundedStringWidth() or 0) <= room then
+            n:SetPoint("LEFT", anchor, "RIGHT", 10, 0)
+        else
+            n:SetPoint("BOTTOMRIGHT", banner._box, "TOPRIGHT", 0, 6)
+            local hdr = banner:GetParent()
+            local title = hdr and hdr._title
+            local l = title and title:GetRight() or banner:GetLeft()
+            local r = banner._box:GetRight()
+            room = (l and r) and (r - l - 20 - 20) or room
+        end
         while taken > 0 and #name > 4 and (n._text:GetUnboundedStringWidth() or 0) > room do
             name = name:sub(1, -2):gsub("[\192-\255][\128-\191]*$", "")
             text = Compose(name .. "...")
@@ -8262,9 +8273,6 @@ Start = function(bName, keep)
     local token = S.token
     S.aName, S.bName = aName, bName
     S.aRoot, S.bRoot = profiles[aName], profiles[bName]
-    -- A's override indexes may still name the previous profile's entries
-    -- (a profile switch does not rebuild them): every read below needs A's.
-    if EllesmereUI.SpecOverrides_StoreChanged then EllesmereUI.SpecOverrides_StoreChanged() end
 
     local folders, seen = {}, {}
     for _, db in ipairs(Registry() or {}) do
