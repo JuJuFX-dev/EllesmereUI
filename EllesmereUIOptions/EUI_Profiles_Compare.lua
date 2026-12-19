@@ -3261,7 +3261,8 @@ end
 -- hovered, the row is tinted and shows an Import button at its right end;
 -- the click runs onImport (the caller closes its menu there). On a reused
 -- row (Data Bars keeps its rows) the button is made once.
-function EllesmereUI.CompareExtraRow(row, lbl, onImport)
+-- why (no onImport): the reason, in a tooltip on hover.
+function EllesmereUI.CompareExtraRow(row, lbl, onImport, why)
     lbl:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
     -- "Only in '<B>'" in a muted compare colour at the row's end
     -- at the size of the menus' counts (12 at the panel's scale: a menu
@@ -3309,6 +3310,17 @@ function EllesmereUI.CompareExtraRow(row, lbl, onImport)
     end
     row._cmpImportFn = onImport
     if btn and not onImport then btn:Hide() end
+    if why and not onImport and not row._cmpWhyHooked then
+        row._cmpWhyHooked = true
+        row:EnableMouse(true)
+        row:HookScript("OnEnter", function()
+            if row._cmpWhy and EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(row, row._cmpWhy, { justify = "LEFT" }) end
+        end)
+        row:HookScript("OnLeave", function()
+            if row._cmpWhy and EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+        end)
+    end
+    row._cmpWhy = not onImport and why or nil
 end
 
 local menuButtons = setmetatable({}, { __mode = "k" })
@@ -4121,9 +4133,11 @@ do
         local name = sid and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid)
         return name or tostring(key)
     end
-    -- { [entry] = barKey } over the other bars of one family (ghost and custom_buff bars excepted)
-    function Spells.Holders(ns, prof, isB, barKey, buff)
-        local out, p = {}, ModProf(isB)
+    -- { [entry] = barKey } over the other bars of one family (ghost and custom_buff bars excepted).
+    -- fuzzy: a spell's variants and ranks count as it, as the picker's own move matches them
+    -- (FindVariantIndexInList); never an empty slot, whose ids repeat between profiles.
+    function Spells.Holders(ns, prof, isB, barKey, buff, fuzzy)
+        local out, p, lists = {}, ModProf(isB), {}
         local bars = type(p) == "table" and type(p.cdmBars) == "table" and p.cdmBars.bars
         local bsAll = type(prof) == "table" and type(prof.barSpells) == "table" and prof.barSpells or {}
         for _, bd in ipairs(type(bars) == "table" and bars or {}) do
@@ -4131,10 +4145,19 @@ do
             local bs = k and k ~= barKey and not bd.isGhostBar and k ~= ns.GHOST_CD_BAR_KEY
                 and bd.barType ~= "custom_buff" and bsAll[k]
             if type(bs) == "table" and (ns.IsBarBuffFamily(bd) and true or false) == buff then
+                lists[#lists + 1] = { k, bs.assignedSpells }
                 for _, id in ipairs(type(bs.assignedSpells) == "table" and bs.assignedSpells or {}) do
-                    if out[id] == nil then out[id] = k end
+                    if out[id] == nil and not (fuzzy and ns.IsEmptySlotMarker(id)) then out[id] = k end
                 end
             end
+        end
+        if fuzzy and ns.FindVariantIndexInList then
+            setmetatable(out, { __index = function(_, id)
+                if type(id) ~= "number" or id <= 0 then return nil end
+                for _, l in ipairs(lists) do
+                    if ns.FindVariantIndexInList(l[2], id) then return l[1] end
+                end
+            end })
         end
         return out
     end
@@ -4302,11 +4325,18 @@ do
         local function Has(t, v) for i, x in ipairs(type(t) == "table" and t or {}) do if x == v then return i end end end
         local inB, old = {}, {}
         for _, id in ipairs(src) do inB[id] = true end
-        -- a spell of B's list on another bar of A's family moves here (one home)
+        -- a spell of B's list on another bar of A's family moves here (one
+        -- home), off the hidden spells too, as the picker's add sweeps them
         if barKey ~= "buffs" and ns.RemoveSpellFromBar then
-            local hold = Spells.Holders(ns, prof, false, barKey, buff)
-            for _, id in ipairs(src) do
-                if hold[id] then pcall(ns.RemoveSpellFromBar, hold[id], id) end
+            local pa = ModProf(false)
+            local bars = type(pa) == "table" and type(pa.cdmBars) == "table" and pa.cdmBars.bars
+            for _, bd in ipairs(type(bars) == "table" and bars or {}) do
+                if bd.key and bd.key ~= barKey and bd.barType ~= "custom_buff" and all[bd.key]
+                    and (ns.IsBarBuffFamily(bd) and true or false) == buff then
+                    for _, id in ipairs(src) do
+                        if not ES(id) then pcall(ns.RemoveSpellFromBar, bd.key, id) end
+                    end
+                end
             end
         end
         for i, id in ipairs(type(ba.assignedSpells) == "table" and ba.assignedSpells or {}) do old[i] = id end
@@ -4429,7 +4459,7 @@ do
         local bb = pb and type(pb.barSpells) == "table" and pb.barSpells[barKey]
         if type(ba) ~= "table" or type(bb) ~= "table" then return nil end
         local buff, def = ns.IsBarBuffFamily(barKey) and true or false, barKey == "buffs"
-        local holdA = Spells.Holders(ns, pa, false, barKey, buff)
+        local holdA = Spells.Holders(ns, pa, false, barKey, buff, not def)
         local src, tips, reason, order, flag = {}, {}, nil, nil, nil
         local moves = {}
         local heldA, heldB
@@ -4702,6 +4732,242 @@ do
         if #slot.items == 0 then return {} end
         if #tips > 0 then slot.tip = table.concat(tips, "\n") end
         return { slot }
+    end
+
+    -- CDM Bars: B's bars that A lacks (by key), one dialog line each. The bar
+    -- goes to the end of A's list: overrides name a bar by its place there.
+    -- A spell lives on one bar of its family, so B's list takes it off A's.
+    local CDM_FIXED = { none = true, mouse = true, partyframe = true, playerframe = true }
+    function Spells.CdmBars(isB)
+        local p = ModProf(isB)
+        local bars = type(p) == "table" and type(p.cdmBars) == "table" and p.cdmBars.bars
+        return type(bars) == "table" and bars or {}
+    end
+    function Spells.CdmBarAt(key)
+        for i, bd in ipairs(Spells.CdmBars(false)) do
+            if type(bd) == "table" and bd.key == key then return i, bd end
+        end
+    end
+    -- How many more custom bars fit (AddCDMBar's count).
+    function Spells.CdmRoom(ns)
+        local n = 0
+        for _, b in ipairs(Spells.CdmBars(false)) do
+            if b.key ~= "cooldowns" and b.key ~= "utility" and b.key ~= "buffs" and not b.isGhostBar then n = n + 1 end
+        end
+        return (ns.MAX_CUSTOM_BARS or 20) - n
+    end
+    -- How many override values (spec and conditional) name bar i of a profile.
+    function Spells.CdmBarOv(prof, i)
+        local n, pre = 0, CDM_FOLDER .. FS .. table.concat({ "cdmBars", "bars", tostring(i), "" }, PS)
+        for _, store in ipairs({ prof and prof.specOverrides or false, prof and prof.condOverrides or false }) do
+            for _, e in ipairs(type(store) == "table" and store or {}) do
+                for _, vals in pairs(type(e.values) == "table" and e.values or {}) do
+                    for fk in pairs(type(vals) == "table" and vals or {}) do
+                        if type(fk) == "string" and fk:sub(1, #pre) == pre then n = n + 1 end
+                    end
+                end
+            end
+        end
+        return n
+    end
+    -- The undo root beside profile and spell store: the Unlock links and A's layouts.
+    function Spells.CdmRoot()
+        Spells.cdmMain = Spells.cdmMain or {}
+        local prof = EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+        Spells.cdmMain.layout = type(prof) == "table" and prof.specUnlockOverrides or nil
+        Spells.cdmUndoRoot = Spells.cdmUndoRoot or (EllesmereUI._UndoUnlockRoot
+            and EllesmereUI._UndoUnlockRoot(function() return Spells.cdmMain end))
+        return Spells.cdmUndoRoot and Spells.cdmUndoRoot() or nil
+    end
+    -- After the import, its undo and redo: the bars are built from the list; a
+    -- bar no longer in it gives up its frame and mover (as RemoveCDMBar).
+    Spells.cdmAdded = {}
+    function Spells.CdmBarsAfter()
+        local ns = CDM()
+        if not ns then return end
+        for key in pairs(Spells.cdmAdded) do
+            local fr = ns.cdmBarFrames and ns.cdmBarFrames[key]
+            if fr and not Spells.CdmBarAt(key) then
+                if EllesmereUI.SetElementVisibility then EllesmereUI.SetElementVisibility(fr, false) end
+                ns.cdmBarFrames[key] = nil
+                if ns.cdmBarIcons then ns.cdmBarIcons[key] = nil end
+                if EllesmereUI.UnregisterUnlockElement then EllesmereUI:UnregisterUnlockElement("CDM_" .. key) end
+            end
+        end
+        for _, fn in ipairs({ "BuildAllCDMBars", "RegisterCDMUnlockElements", "RebuildSpellRouteMap", "CollectAndReanchor" }) do
+            if ns[fn] then pcall(ns[fn]) end
+        end
+        -- the page falls back to the last bar, which may be the hidden one
+        local PV = EllesmereUI.PageVariants
+        local v = PV and PV(CDM_FOLDER, CDM_PAGE)
+        local _, bd = Spells.CdmBarAt(v and v.currentKey)
+        if bd and bd.isGhostBar and EllesmereUI._setCDMBar then EllesmereUI._setCDMBar("cooldowns") end
+    end
+    -- What the preview's redraw writes, inside the step: the new bar, the
+    -- selected one and every bar that gave up a spell (Spells.ListSettle).
+    function Spells.CdmBarsSettle()
+        local PV = EllesmereUI.PageVariants
+        local v = PV and PV(CDM_FOLDER, CDM_PAGE)
+        local keys = Spells.cdmTouched or {}
+        if v and v.currentKey then keys[v.currentKey] = true end
+        for key in pairs(keys) do Spells.ListSettle(key) end
+        Spells.cdmTouched = nil
+    end
+    -- B's entries for one bar, without gaps.
+    function Spells.CdmSrc(prof, key)
+        local bs = type(prof) == "table" and type(prof.barSpells) == "table" and prof.barSpells[key]
+        local src = {}
+        if type(bs) ~= "table" then return src, nil end
+        for _, id in ipairs(type(bs.assignedSpells) == "table" and bs.assignedSpells or {}) do
+            if id ~= 0 then src[#src + 1] = id end
+        end
+        return src, bs
+    end
+    -- Adds B's bar to A unless A has it or is full: its settings as B shows
+    -- them without overrides, B's place on screen, and for an enabled bar B's
+    -- spells of this spec.
+    function Spells.CdmBarAdd(key)
+        local ns, DC = CDM(), EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
+        local pa = ModProf(false)
+        if not (ns and DC and pa and ns.BuildAllCDMBars) or Spells.CdmBarAt(key) or Spells.CdmRoom(ns) < 1 then return end
+        local copy, def = BuildCopy(CDM_FOLDER), nil
+        if copy then ApplyOverrides(CDM_FOLDER, copy, true) end
+        for _, bd in ipairs(copy and copy.cdmBars and copy.cdmBars.bars or {}) do
+            if type(bd) == "table" and bd.key == key then def = bd; break end
+        end
+        if not def then return end
+        local nb = DC(def)
+        nb.visibilityOverride = nil   -- B's override marker; no override comes along
+        if nb.overflowTarget and not Spells.CdmBarAt(nb.overflowTarget) then nb.overflowTarget = nil end
+        if type(nb.anchorTo) == "string" and not CDM_FIXED[nb.anchorTo] and nb.anchorTo:sub(1, 4) ~= "erb_" then nb.anchorTo = "none" end
+        local pos, grow, layered = Ghosts.BPos(key, copy)
+        if layered then nb.growDirection = grow end
+        -- a list left from a bar of this key A once had goes first
+        local okA, spA = pcall(ns.GetActiveSpecProfiles)
+        for _, prof in pairs(okA and type(spA) == "table" and spA or {}) do
+            if type(prof) == "table" and type(prof.barSpells) == "table" then prof.barSpells[key] = nil end
+        end
+        ns._cdmStoreMemo = nil
+        Spells.TbbClearLinks("CDM_" .. key)
+        pa.cdmBars.bars[#pa.cdmBars.bars + 1] = nb
+        pa.cdmBarPositions = type(pa.cdmBarPositions) == "table" and pa.cdmBarPositions or {}
+        pa.cdmBarPositions[key] = pos and DC(pos) or nil
+        -- Unlock layouts per spec or condition: one that does not know the bar
+        -- reads the base layout (ApplyLayer)
+        local root = EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+        local base = type(root) == "table" and type(root.specUnlockOverrides) == "table" and root.specUnlockOverrides.baselineLayout
+        if type(base) == "table" and type(base.cdmPos) == "table" then
+            base.cdmPos[key] = pos and DC(pos) or nil
+            base.cdmGrow = type(base.cdmGrow) == "table" and base.cdmGrow or {}
+            base.cdmGrow[key] = nb.growDirection
+        end
+        Spells.cdmAdded[key] = true
+        local ba = ns.GetBarSpellData(key)
+        if ba then ba.assignedSpells = {} end
+        ns.BuildAllCDMBars()
+        local src, bb = Spells.CdmSrc(Spec(S.spellB), key)
+        if ba and bb then
+            if type(bb.barSettings) == "table" then ba.barSettings = DC(bb.barSettings) end
+            if nb.enabled ~= false and #src > 0 then Spells.CdmBarFill(ns, key, src, bb, Spec(S.spellB)) end
+        end
+        if ns.LayoutCDMBar then pcall(ns.LayoutCDMBar, key) end
+        if ns.RegisterCDMUnlockElements then pcall(ns.RegisterCDMUnlockElements) end
+    end
+    -- B's list into the new bar, and which bars it took spells from.
+    function Spells.CdmBarFill(ns, key, src, bb, pb)
+        local prof = Spec(ns.GetActiveSpecProfiles())
+        local hold = Spells.Holders(ns, prof, false, key, ns.IsBarBuffFamily(key) and true or false, true)
+        Spells.cdmTouched = Spells.cdmTouched or {}
+        Spells.cdmTouched[key] = true
+        for _, id in ipairs(src) do if hold[id] then Spells.cdmTouched[hold[id]] = true end end
+        Spells.WriteList(key, src, bb, pb)
+    end
+    -- The lines behind a bar's (i): which spells leave which bar of A.
+    function Spells.CdmMoves(ns, prof, bd, src, out, spec)
+        local buff = ns.IsBarBuffFamily(bd) and true or false
+        local hold, loose = Spells.Holders(ns, prof, false, bd.key, buff, true), false
+        for _, id in ipairs(src) do
+            local from = hold[id]
+            if from then
+                local k = EntryKey(ns, id)
+                local line = Lf("'%1$s' moves from bar '%2$s'", type(k) == "string" and Spells.BuffName(k) or SpellName(k),
+                    L(Spells.BarName(false, from)))
+                out[#out + 1] = spec and (spec .. ": " .. line) or line
+            elseif not ns.IsEmptySlotMarker(id) then
+                loose = true
+            end
+        end
+        return loose
+    end
+    function Spells.CdmBarSlots()
+        if EllesmereUI:GetActiveModule() ~= CDM_FOLDER or EllesmereUI:GetActivePage() ~= CDM_PAGE or S.peekBuild then return {} end
+        local ns = CDM()
+        if not (ns and ns.BuildAllCDMBars and ns.GetBarSpellData and ns.GetActiveSpecProfiles and ns.IsBarBuffFamily
+            and ns.IsEmptySlotMarker and S.spellB) then
+            return {}
+        end
+        local names, slot = {}, { title = L("Bars"), frame = _G.EllesmereUIFrame, items = {} }
+        for _, bd in ipairs(Spells.CdmBars(false)) do if bd.name then names[bd.name] = true end end
+        local okA, spA = pcall(ns.GetActiveSpecProfiles)
+        local pa, pb = okA and Spec(spA), Spec(S.spellB)
+        local room, tips, n = Spells.CdmRoom(ns), {}, 0
+        for i, bd in ipairs(Spells.CdmBars(true)) do
+            local key = type(bd) == "table" and bd.key
+            if key and not bd.isGhostBar and key ~= ns.GHOST_CD_BAR_KEY and key ~= ns.FOCUSKICK_BAR_KEY
+                and key ~= "cooldowns" and key ~= "utility" and key ~= "buffs" and not Spells.CdmBarAt(key) then
+                n = n + 1
+                local name = L(bd.name or key)
+                local lines = {}
+                local src = Spells.CdmSrc(pb, key)
+                if bd.enabled == false then
+                    if #src > 0 then lines[1] = L("Disabled: comes without its spells") end
+                elseif Spells.CdmMoves(ns, pa, bd, src, lines) then
+                    lines[#lines + 1] = L("Its other spells leave the default bars, if shown there")
+                end
+                if #lines > 8 then
+                    local more = #lines - 8
+                    for j = #lines, 9, -1 do lines[j] = nil end
+                    lines[9] = Lf("and %1$d more", more)
+                end
+                if names[bd.name or key] then lines[#lines + 1] = Lf("'%1$s' has a bar of this name already", S.aName or "?") end
+                if Ghosts.BLinked(key) then lines[#lines + 1] = L("Comes free-standing: its Unlock Mode link stays behind") end
+                if Spells.CdmBarOv(S.bRoot, i) > 0 then
+                    lines[#lines + 1] = Lf("Comes without the overrides '%1$s' has on it", S.bName or "?")
+                end
+                if #lines > 0 then tips[#tips + 1] = name .. "\n" .. table.concat(lines, "\n") end
+                local at, ov0
+                slot.items[#slot.items + 1] = { part = name, a = L("None"), b = Lf("Only in '%1$s'", ShortName(S.bName)),
+                    tbbKey = key, spell = true, frame = slot.frame, kind = "toggle", offByDefault = true,
+                    reason = bd.barType == "custom_buff" and Lf("Switch to '%1$s' once first: an older bar type", S.bName or "?")
+                        or room < 1 and Lf("Maximum of %1$d custom bars reached", ns.MAX_CUSTOM_BARS or 20) or nil,
+                    val = { n = 1, true },
+                    get = function() return Spells.CdmBarAt(key) ~= nil end,
+                    -- runs only with true (undo's record passes false)
+                    set = function(v)
+                        if v ~= true then return end
+                        Spells.CdmBarAdd(key)
+                        if not at then
+                            at = Spells.CdmBarAt(key)
+                            ov0 = at and Spells.CdmBarOv(EllesmereUI.GetActiveProfileData(), at)
+                        end
+                    end,
+                    -- no undo once an override was made on the bar: it names
+                    -- the bar by its place, which the undo would free
+                    guard = function()
+                        return not at or Spells.CdmBarOv(EllesmereUI.GetActiveProfileData(), at) == ov0
+                    end,
+                    deepFn = Spells.CdmRoot, after = Spells.CdmBarsAfter, settle = Spells.CdmBarsSettle }
+            end
+        end
+        if n == 0 then return {} end
+        slot.note = room > 0 and room < n and Lf("Room for %1$d more", room) or L("A spell moves here from its bar")
+        if #tips > 0 then slot.tip = table.concat(tips, "\n\n") end
+        return { slot }
+    end
+    -- B's bars A lacks, as dialog lines: Tracking Bars or CDM Bars, by page.
+    function Spells.BarSlots()
+        local t = Spells.TbbSlots()
+        return #t > 0 and t or Spells.CdmBarSlots()
     end
 
     -- Labels for the tab tooltip: one per spell.
@@ -5328,7 +5594,9 @@ local function Walk()
     if not peekBuild then
         -- the import button also counts B's bars A lacks (dialog lines only)
         local tbbN = 0
-        for _, s in ipairs(Spells.TbbSlots()) do tbbN = tbbN + #s.items end
+        for _, s in ipairs(Spells.BarSlots()) do
+            for _, it in ipairs(s.items) do if it.tbbKey then tbbN = tbbN + 1 end end
+        end
         S.pageCount = pageN + tbbN
     end
     -- The page on screen replaces its pass count; on a selector page the
@@ -5635,7 +5903,7 @@ do
     function Take.PageSnap()
         local slots = Take.Snap(PageSlots())
         for _, s in ipairs(Spells.PageSlots()) do slots[#slots + 1] = s end
-        for _, s in ipairs(Spells.TbbSlots()) do slots[#slots + 1] = s end
+        for _, s in ipairs(Spells.BarSlots()) do slots[#slots + 1] = s end
         return slots
     end
 
@@ -5707,7 +5975,7 @@ do
         if not (S.active and StillValid()) then return L("Compare has ended") end
         if S.peeking then return L("Not while peeking") end
         if InCombatLockdown() then return L("Not in combat") end
-        if S.onlyInA and not (bars and #Spells.TbbSlots() > 0) then return Lf("Only in '%1$s'", S.aName or "?") end
+        if S.onlyInA and not (bars and #Spells.BarSlots() > 0) then return Lf("Only in '%1$s'", S.aName or "?") end
         return nil
     end
 
@@ -5884,8 +6152,15 @@ do
                 for _, f in ipairs(afters) do pcall(f) end
                 if #ovr > 0 and EllesmereUI.SpecOverrides_StoreChanged then pcall(EllesmereUI.SpecOverrides_StoreChanged) end
             end
+            -- an item's guard (a CDM bar's): false takes the step out of undo
+            local function Root()
+                for _, it in ipairs(live) do
+                    if it.guard and not it.guard() then return nil end
+                end
+                return root
+            end
             local u = EllesmereUI._UndoBegin(frame, nil, after, "diff", nil, nil,
-                root and function() return root end or NO_ROOT, ImportRecord(live, module))
+                root and Root or NO_ROOT, ImportRecord(live, module))
             if u then
                 u.labelTag = tag
                 if label then u.label, u.section = label, nil end
@@ -6887,8 +7162,8 @@ do
         return f
     end
 
-    -- only: { [bar key] = true } (Tracking Bars, CompareImportEntry): only those
-    -- bars ticked; { list = true }: only the CDM bar's spell list
+    -- only: { [bar key] = true } (a bar menu's CompareImportEntry): only those
+    -- bars ticked (else a CDM bar is not: it takes spells off A's bars); { list = true }: only the CDM bar's spell list
     function Take.OpenDialog(only)
         if Blocked(true) or IsExcludedPage() then return end
         local slots = MarkAsks(Take.PageSnap())
@@ -6910,7 +7185,9 @@ do
                 if kind == "rm" then dlg._rmKeys[e.key] = true end
                 if not it.reason then
                     -- removing one of A's overrides is never ticked for the user
-                    if kind ~= "rm" and not (only and not (it.tbbKey and only[it.tbbKey] or it.list and only.list)) then dlg._ticked[e.key] = true end
+                    local pick = not it.offByDefault
+                    if only then pick = it.tbbKey and only[it.tbbKey] or it.list and only.list end
+                    if kind ~= "rm" and pick then dlg._ticked[e.key] = true end
                     dlg._nImport = dlg._nImport + 1
                     if not it.noUndo then undoable = true end
                 end
@@ -7027,9 +7304,9 @@ do
         dlg._dimmer:Show()
     end
 
-    -- Tracking Bars: an entry only in B, picked in the bar menu (a bar's key,
-    -- or a group's "g:<bar keys>"). test: whether the page dialog imports it;
-    -- else opens that dialog with only its bars ticked.
+    -- Tracking Bars, CDM Bars: an entry only in B, picked in the bar menu (a
+    -- bar's key, or a group's "g:<bar keys>"). test: whether the page dialog
+    -- imports it, and if not why; else opens that dialog with only its bars ticked.
     function EllesmereUI.CompareImportEntry(key, test)
         if type(key) ~= "string" or Blocked(true) or IsExcludedPage() then return false end
         local want = {}
@@ -7038,13 +7315,14 @@ do
         else
             want[key] = true
         end
-        local hit = false
-        for _, s in ipairs(Spells.TbbSlots()) do
+        local hit, why = false, nil
+        for _, s in ipairs(Spells.BarSlots()) do
             for _, it in ipairs(s.items) do
                 if want[it.tbbKey] and not it.reason then hit = true end
+                if want[it.tbbKey] and it.reason then why = it.reason end
             end
         end
-        if test or not hit then return hit end
+        if test or not hit then return hit, why end
         Take.OpenDialog(want)
         return true
     end
@@ -7330,13 +7608,10 @@ do   -- Ghosts (declared with the forwards of the strip)
         end
     end
 
-    -- B's side, read once per Unlock Mode session (and again after a restart
-    -- or a late element registration). Each read runs under B's copies.
-    local function Build()
-        bT = nil
+    -- The layout a switch to B would apply: its layer, the base layout and
+    -- the links.
+    function Ghosts.BLayout()
         local bRoot = S.bRoot
-        if not (S.active and bRoot) then return end
-        local t = { pos = {}, hidden = {}, pinned = {} }
         local Eff = EllesmereUI.SpecOverrides_EffectiveUnlockLayer
         local layer, base
         if Eff then layer, base = Eff(bRoot, S.bGid) end
@@ -7347,9 +7622,36 @@ do   -- Ghosts (declared with the forwards of the strip)
             if s and s.active and type(s.baselineLayout) == "table" then layer = s.baselineLayout end
         end
         -- Links: the layer's, else B's snapshot. No snapshot: a switch would
-        -- stamp A's links onto B, so there is nothing to compare (anchors nil).
+        -- stamp A's links onto B, so there is nothing to compare (nil).
         local links = layer and layer.anchors
         if not links and type(bRoot.unlockLayout) == "table" then links = bRoot.unlockLayout.anchors end
+        return layer, base, links
+    end
+    function Ghosts.BLinked(bk)
+        local _, _, links = Ghosts.BLayout()
+        return type(links) == "table" and links["CDM_" .. bk] ~= nil
+    end
+    -- The stored place of one of B's CDM bars (cdm: B's module profile). From
+    -- a layout, third value true, its grow direction comes from there too: a
+    -- place is stored at the grow edge.
+    function Ghosts.BPos(bk, cdm)
+        local layer, base = Ghosts.BLayout()
+        local lp, bp = layer and layer.cdmPos, base and base.cdmPos
+        local pos = PosFor("CDM_" .. bk, nil, cdm, nil, layer, base)
+        if not (lp and lp[bk] or bp and bp[bk]) then return pos end
+        local g = layer and layer.cdmPos and layer.cdmGrow and layer.cdmGrow[bk]
+        if g == nil and bp and base.cdmGrow then g = base.cdmGrow[bk] end
+        return pos, g, true
+    end
+
+    -- B's side, read once per Unlock Mode session (and again after a restart
+    -- or a late element registration). Each read runs under B's copies.
+    local function Build()
+        bT = nil
+        local bRoot = S.bRoot
+        if not (S.active and bRoot) then return end
+        local t = { pos = {}, hidden = {}, pinned = {} }
+        local layer, base, links = Ghosts.BLayout()
         if type(links) == "table" then
             t.anchors = {}
             for k, v in pairs(links) do t.anchors[k] = FlatAnchor(v) end

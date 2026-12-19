@@ -1001,7 +1001,8 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             end -- else (not ghost bar)
             end -- for displayList
 
-            -- Compare Profiles: B's bars missing in A (CompareExtraRow), not selectable.
+            -- Compare Profiles: B's bars missing in A (CompareExtraRow), not
+            -- selectable; Import on hover opens the import dialog for the bar.
             local cmpExtras = EllesmereUI.CompareMenuExtras
                 and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", "CDM Bars")
             for _, e in ipairs(cmpExtras or {}) do
@@ -1026,7 +1027,14 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     grip:SetTextColor(1, 1, 1, 0.1)
                     lbl:SetPoint("LEFT", row, "LEFT", 24, 0)
                 end
-                if e.style then e.style(row, lbl) end
+                if e.style then
+                    local imp, why
+                    if EllesmereUI.CompareImportEntry then imp, why = EllesmereUI.CompareImportEntry(e.key, true) end
+                    e.style(row, lbl, imp and function()
+                        menu:Hide()
+                        EllesmereUI.CompareImportEntry(e.key)
+                    end or nil, why)
+                end
                 mH = mH + ITEM_H
             end
 
