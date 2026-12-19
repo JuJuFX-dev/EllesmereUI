@@ -4311,7 +4311,8 @@ do
         end
     end
     -- Writes B's list (src: B's entries in order, bb: B's bar for its side tables) into A's bar.
-    function Spells.WriteList(barKey, src, bb, pb, order, flag)
+    -- quiet: data only, the icons on screen are another spec's (Spells.WriteOther).
+    function Spells.WriteList(barKey, src, bb, pb, order, flag, quiet)
         local ns = CDM()
         local okA, spA = pcall(ns and ns.GetActiveSpecProfiles)
         local prof = okA and Spec(spA)
@@ -4441,6 +4442,7 @@ do
             ba.buffDisplayOrder = o
             ba._buffDisplayOrderUserModified = flag and true or nil
         end
+        if quiet then return end
         Spells.ListTouch(barKey)
         if ns.MaybePropagateRPT then pcall(ns.MaybePropagateRPT) end
     end
@@ -4882,6 +4884,53 @@ do
         for _, id in ipairs(src) do if hold[id] then Spells.cdmTouched[hold[id]] = true end end
         Spells.WriteList(key, src, bb, pb)
     end
+    -- The class's other specs B has spells in for this bar and A has a spell
+    -- store for (one never played, or still waiting for its first setup after
+    -- a profile import, is left alone).
+    function Spells.CdmOthers(ns, key, bd)
+        local out = {}
+        if bd.enabled == false or not ns.GetCDMSpecInfo then return out end
+        local ok, info = pcall(ns.GetCDMSpecInfo)
+        local okA, spA = pcall(ns.GetActiveSpecProfiles)
+        local now = ns.GetActiveSpecKey()
+        for _, s in ipairs(ok and okA and type(info) == "table" and info or {}) do
+            local prof = s.key ~= now and s.hasData and spA[s.key]
+            if type(prof) == "table" and not prof._importGhostMode then
+                local src, bb = Spells.CdmSrc(S.spellB[s.key], key)
+                if #src > 0 then out[#out + 1] = { key = s.key, name = s.name, prof = prof, src = src, bb = bb, pb = S.spellB[s.key] } end
+            end
+        end
+        return out
+    end
+    -- B's list of another spec into that spec's store of A: WriteList under a
+    -- root where the active spec's key names that store, with the calls that
+    -- work on the icons on screen or the active spec's racials left out.
+    function Spells.WriteOther(ns, key, o)
+        local spA, now = ns.GetActiveSpecProfiles(), ns.GetActiveSpecKey()
+        local shim = {}
+        for k, v in pairs(spA) do shim[k] = v end
+        shim[now], shim[FS] = o.prof, spA[now]   -- still scanned for empty slot ids
+        local off = { "SetNativeRacial", "UpdateCustomBuffAuraTracking", "RefreshFocusKickProxies" }
+        local kept, was = {}, EllesmereUI._cdmCompareSpecProfiles
+        for _, f in ipairs(off) do kept[f] = ns[f]; ns[f] = nil end
+        EllesmereUI._cdmCompareSpecProfiles, ns._cdmStoreMemo = shim, nil
+        local ok, err = pcall(function()
+            local ba = ns.GetBarSpellData(key)
+            ba.assignedSpells = {}
+            if type(o.bb.barSettings) == "table" then ba.barSettings = EllesmereUI.Lite.DeepCopy(o.bb.barSettings) end
+            Spells.WriteList(key, o.src, o.bb, o.pb, nil, nil, true)
+        end)
+        EllesmereUI._cdmCompareSpecProfiles, ns._cdmStoreMemo = was, nil
+        for _, f in ipairs(off) do ns[f] = kept[f] end
+        if not ok then geterrorhandler()(err) end
+        local nat = EllesmereUI.CharData and EllesmereUI.CharData("cdmNativeRacials")
+        nat = type(nat) == "table" and nat[o.key]
+        if type(nat) == "table" then for _, id in ipairs(o.src) do nat[id] = nil end end
+    end
+    function Spells.CdmHasOther(o, key)
+        local bs = type(o.prof.barSpells) == "table" and o.prof.barSpells[key]
+        return type(bs) == "table" and type(bs.assignedSpells) == "table" and #bs.assignedSpells > 0
+    end
     -- The lines behind a bar's (i): which spells leave which bar of A.
     function Spells.CdmMoves(ns, prof, bd, src, out, spec)
         local buff = ns.IsBarBuffFamily(bd) and true or false
@@ -4924,10 +4973,15 @@ do
                 elseif Spells.CdmMoves(ns, pa, bd, src, lines) then
                     lines[#lines + 1] = L("Its other spells leave the default bars, if shown there")
                 end
+                local others = Spells.CdmOthers(ns, key, bd)
+                for _, o in ipairs(others) do Spells.CdmMoves(ns, o.prof, bd, o.src, lines, o.name) end
                 if #lines > 8 then
                     local more = #lines - 8
                     for j = #lines, 9, -1 do lines[j] = nil end
                     lines[9] = Lf("and %1$d more", more)
+                end
+                if bd.enabled ~= false and #src > 0 and ns.HasRPTSync and ns.HasRPTSync() then
+                    lines[#lines + 1] = L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
                 end
                 if names[bd.name or key] then lines[#lines + 1] = Lf("'%1$s' has a bar of this name already", S.aName or "?") end
                 if Ghosts.BLinked(key) then lines[#lines + 1] = L("Comes free-standing: its Unlock Mode link stays behind") end
@@ -4957,6 +5011,30 @@ do
                         return not at or Spells.CdmBarOv(EllesmereUI.GetActiveProfileData(), at) == ov0
                     end,
                     deepFn = Spells.CdmRoot, after = Spells.CdmBarsAfter, settle = Spells.CdmBarsSettle }
+                -- a line of its own, never ticked for the user: other specs' bars change
+                if #others > 0 then
+                    local specs = {}
+                    for j, o in ipairs(others) do specs[j] = o.name end
+                    local bar = slot.items[#slot.items]
+                    slot.items[#slot.items + 1] = { part = Lf("%1$s: spells for other specs", name), a = L("None"),
+                        b = table.concat(specs, ", "), withBar = key, spell = true, frame = slot.frame, kind = "toggle",
+                        offByDefault = true, reason = bar.reason, val = { n = 1, true },
+                        get = function()
+                            if not Spells.CdmBarAt(key) then return false end
+                            for _, o in ipairs(others) do if not Spells.CdmHasOther(o, key) then return false end end
+                            return true
+                        end,
+                        set = function(v)
+                            if v ~= true then return end
+                            bar.set(true)
+                            if not Spells.CdmBarAt(key) then return end
+                            for _, o in ipairs(others) do
+                                if not Spells.CdmHasOther(o, key) then Spells.WriteOther(ns, key, o) end
+                            end
+                            if ns.MaybePropagateRPT then pcall(ns.MaybePropagateRPT) end
+                        end,
+                        guard = bar.guard, deepFn = bar.deepFn, after = bar.after, settle = bar.settle }
+                end
             end
         end
         if n == 0 then return {} end
@@ -6185,7 +6263,7 @@ do
             if u then EllesmereUI._UndoEnd(u) end
             -- a page refresh only re-reads the rows: the preview shows the new list now
             for _, it in ipairs(live) do
-                local repaint = it.list and PreviewRepaint(module)
+                local repaint = (it.list or it.settle) and PreviewRepaint(module)
                 if repaint then pcall(repaint); break end
             end
         end
@@ -6766,6 +6844,16 @@ do
             local on = not dlg._ticked[self._key]
             dlg._ticked[self._key] = on or nil
             self._apply(on, true)
+            -- a bar and its line for other specs: that one brings the bar along
+            local bar, pair = self._bar, self._withBar or self._bar
+            if pair and on == (bar == nil) then
+                for _, o in ipairs(dlg._lines) do
+                    if o ~= self and o:IsShown() and o._key and (o._bar == pair or o._withBar == pair) then
+                        dlg._ticked[o._key] = on or nil
+                        o._apply(on, false)
+                    end
+                end
+            end
             UpdateCount()
         end)
         ln:SetScript("OnEnter", function(self)
@@ -6791,6 +6879,7 @@ do
         PP.Height(ln, h)
         ln:SetAlpha(1)
         ln._key, ln._why, ln._tip = nil, nil, nil
+        ln._bar, ln._withBar = it and it.tbbKey, it and it.withBar
         local isHead, gold = it == nil, Take.GOLD
         ln._head:SetShown(isHead)
         ln._headR:SetShown(isHead and right ~= nil)
