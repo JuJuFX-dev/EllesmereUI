@@ -181,7 +181,7 @@ end
 local DUAL_VALUES = { show = "Show", hide = "Hide", off = "None" }
 local DUAL_ORDER = { "show", "hide", "off" }
 -- the menu's box colours: Show in the profile's own colour (A the accent,
--- B Compare's green), Hide in the hide lane's red
+-- B the compare colour), Hide in the hide lane's red
 local function DualTint(v, isB)
     if v == "show" then
         local c = isB and EllesmereUI.COMPARE_RGB

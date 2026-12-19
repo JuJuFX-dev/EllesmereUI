@@ -491,7 +491,7 @@ local function BuildCogPopup(opts)
             dis:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             return dis
         end
-        -- Compare Profiles: per row a teal tint and bar, shown by the refresh
+        -- Compare Profiles: per row a tint and bar, shown by the refresh
         -- while the row's setting differs (EllesmereUI.CompareCogRows)
         local cmpBands = {}
         pf._cmpBands = cmpBands
@@ -1506,7 +1506,7 @@ local function BuildCogPopup(opts)
                 curY = curY - DROPDOWN_ROW_H
             end
             if rowTop > curY then
-                local c = EllesmereUI.COMPARE_RGB or { 12/255, 210/255, 157/255 }
+                local c = EllesmereUI.COMPARE_RGB or { 229/255, 140/255, 1 }
                 local tint = SolidTex(pf, "BORDER", c[1], c[2], c[3], 0.08)
                 tint:SetPoint("TOPLEFT", ca, "TOPLEFT", 1, rowTop)
                 tint:SetPoint("BOTTOMRIGHT", ca, "TOPRIGHT", -1, curY)

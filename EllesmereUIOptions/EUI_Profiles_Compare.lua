@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EUI_Profiles_Compare.lua -- Compare Profiles: rows whose value differs in
---  profile B (picked on the Profiles page) are tinted teal with a bar and a
+--  profile B (picked on the Profiles page) are tinted, with a bar and a
 --  badge whose tooltip lists A's and B's values; a strip under the preview counts
 --  them, Hold to Peek shows B on the page, Only differences hides the rest.
 --  B is a throwaway copy per module folder. db.profile points at it only inside
@@ -14,7 +14,7 @@ local L, Lf = EllesmereUI.L, EllesmereUI.Lf
 
 -- Compare colour: EllesmereUI.COMPARE_RGB (Panel), one hue for every piece of
 -- the mode. The left bar's shape is the main tell, not the hue.
-local CMP_RGB = EllesmereUI.COMPARE_RGB or { 12/255, 210/255, 157/255 }
+local CMP_RGB = EllesmereUI.COMPARE_RGB or { 229/255, 140/255, 1 }
 local CMP_R, CMP_G, CMP_B = CMP_RGB[1], CMP_RGB[2], CMP_RGB[3]
 local CMP_HEX = string.format("|cff%02x%02x%02x", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5)
 
@@ -979,7 +979,7 @@ do
 end
 
 -------------------------------------------------------------------------------
---  The marker: the slot tinted teal (0.2), a 2px teal bar inside its left
+--  The marker: the slot lightly tinted (Take.TINT), a 2px bar inside its left
 --  edge, and a badge in its top-right corner with the number of differing
 --  settings. Hovering the badge lists each one with A's and B's value (the
 --  house widget tooltip). Its own frame field (_euiCmpMark), one level under
@@ -1026,7 +1026,7 @@ do
     end
     -- Opaque, so it covers the end of a long label; outline and text in the
     -- compare colour.
-    Take.TINT = { 0.04, 0.08 }   -- a marked slot's tint: at rest, hovered
+    Take.TINT = { 0.05, 0.10 }   -- a marked slot's tint: at rest, hovered
     Take.GREY_EDGE = { 0x6f / 255, 0x80 / 255, 0x7a / 255 }
     Take.CMP_RGB = { CMP_R, CMP_G, CMP_B }
     Take.BTN_COLOURS = {
@@ -1050,7 +1050,7 @@ local function EnsureMark(region)
     m:SetAllPoints()
     m:SetFrameLevel(region:GetFrameLevel() + 28)
     -- A marked slot is lightly tinted (Take.TINT: at rest, hovered), in the
-    -- edge's colour (teal, gold, or grey when nothing can be imported): on a
+    -- edge's colour (compare, gold, or grey when nothing can be imported): on a
     -- frame of its own at the slot's level (under its controls), since a
     -- texture of the slot itself is the pool's to reset and hand out again.
     local hovHost = CreateFrame("Frame", nil, region)
@@ -1065,7 +1065,7 @@ local function EnsureMark(region)
         if hovered ~= nil then m._hovered = hovered or nil end
         local c = m._dashed and Take.GREY_EDGE or m._gold and (EllesmereUI._SPECOV_GOLD or Take.GOLD) or Take.CMP_RGB
         local a = Take.TINT[m._hovered and 2 or 1]
-        -- grey or gold runs into teal (left to right): still reads as a difference
+        -- grey or gold runs into the compare colour (left to right): still reads as a difference
         if CreateColor and hov.SetGradient then
             local t = (m._dashed or m._gold) and Take.CMP_RGB or c
             hov:SetColorTexture(1, 1, 1, 1)
@@ -1074,7 +1074,7 @@ local function EnsureMark(region)
             hov:SetColorTexture(c[1], c[2], c[3], a)
         end
     end
-    -- The edge: a 2px teal line inside the slot's left edge (gold when only
+    -- The edge: a 2px line inside the slot's left edge (gold when only
     -- override lines can be imported); dashed grey (4 on, 3 off) when
     -- nothing of the slot can be imported (Take.MarkDashes after the walk).
     local bar = m:CreateTexture(nil, "OVERLAY", nil, 6)
@@ -1093,7 +1093,7 @@ local function EnsureMark(region)
     end
     function m._setDashed(on, gold)
         local g = gold and (EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 })
-        -- gold (or grey dashes) at the top running into teal at the bottom,
+        -- gold (or grey dashes) at the top running into the compare colour at the bottom,
         -- as the tint runs left to right
         if g and CreateColor and bar.SetGradient then
             bar:SetColorTexture(1, 1, 1, 1)
@@ -1296,7 +1296,7 @@ end
 -- Card lines: the setting, then A's and B's value under each profile's name.
 -- A slot with one setting named like the slot skips the setting line.
 local function CardText(title, diffs)
-    local GREY, TEAL = "|cffb4b4bc", CMP_HEX
+    local GREY, CMP = "|cffb4b4bc", CMP_HEX
     local esc = function(s) return (tostring(s or ""):gsub("|", "||")) end
     local lines = { "|cffffffff" .. esc(title) .. "|r" }
     local aName, bName = esc(S.aName or "A"), esc(S.bName or "B")
@@ -1306,7 +1306,7 @@ local function CardText(title, diffs)
             lines[#lines + 1] = esc(d.part)
         end
         lines[#lines + 1] = "   " .. GREY .. aName .. ":|r  " .. esc(d.a)
-        lines[#lines + 1] = "   " .. TEAL .. bName .. ":  " .. esc(d.b) .. "|r"
+        lines[#lines + 1] = "   " .. CMP .. bName .. ":  " .. esc(d.b) .. "|r"
     end
     return table.concat(lines, "\n")
 end
@@ -1384,7 +1384,7 @@ Take.BTN_W, Take.BTN_H, Take.cardBtns = 64, 18, {}
 Take.BTN_FILLED = {
     CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
     CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
-    4/255, 20/255, 15/255, 1,  4/255, 20/255, 15/255, 1,
+    20/255, 12/255, 24/255, 1,  20/255, 12/255, 24/255, 1,
 }
 Take.BACK_A = 0.6   -- the docked card's backing under the tooltip look
 function Take.CardButton(text, colours)
@@ -1401,7 +1401,7 @@ function Take.CardButton(text, colours)
     return b
 end
 
--- The docked card: a rounded card (dark green fill, green outline, a teal
+-- The docked card: a rounded card (the house tooltip look, a compare-colour
 -- edge on top) under its slot, one 25px line per difference (setting | A's
 -- value -> B's value | Import), a footer with the reasons on the left and
 -- Import all on the right. It fades in and out over 0.15s, as the Apply to
@@ -1517,7 +1517,7 @@ do
         f:SetFrameStrata("TOOLTIP")
         f:SetFrameLevel(200)
         f:SetClampedToScreen(true)
-        -- the house tooltip look (skin, outline, radius) plus the teal strip
+        -- the house tooltip look (skin, outline, radius) plus the compare-colour strip
         EllesmereUI.MakeTooltipLook(f)
         f._strip = f:CreateTexture(nil, "ARTWORK", nil, 7)
         f._strip:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
@@ -2068,7 +2068,7 @@ do
             col1 = math.max(col1, math.min(fs:GetStringWidth() or 0, 220) + ind)
             local right
             if row.only then
-                -- the profile's own colour: A the accent, B teal
+                -- the profile's own colour: A the accent, B the compare colour
                 local r, g, b = CMP_R, CMP_G, CMP_B
                 if row.only == S.aName then r, g, b = AccentRGB() end
                 right = NextCell(Lf("Only in '%1$s'", ShortName(row.only)), r, g, b, 1)
@@ -3091,7 +3091,7 @@ local function OnlyInBEntries(folder, page)
     return out
 end
 
--- "only in '<profile>'" in that profile's colour (A accent, B teal), as a
+-- "only in '<profile>'" in that profile's colour (A accent, B compare), as a
 -- list line's end; cap: the sentence of its own ("Only in ...").
 function Take.OnlyTag(isB, cap)
     local r, g, b = CMP_R, CMP_G, CMP_B
@@ -4722,7 +4722,7 @@ do
     end
 
     -- The preview's icons (EllesmereUI._cdmHeaderPreview._previewSlots): a
-    -- count circle and a green edge on each icon whose spell differs, its
+    -- count circle and a compare-colour edge on each icon whose spell differs, its
     -- card on hover. Motion only: clicks reach the icon (its spell menu).
     local marks = setmetatable({}, { __mode = "k" })
     local function SlotKey(ns, slot, bars, barKey)
@@ -6255,7 +6255,7 @@ do
         end
     end
     -- Hold to Peek: B's build of the page takes each row's look from A's
-    -- walk before it (a row only B has stays teal)
+    -- walk before it (a row only B has keeps the compare colour)
     function Take.PeekDashes(regions)
         local kinds, seen = Take.peekKinds or {}, {}
         for _, r in ipairs(regions) do
@@ -7091,6 +7091,11 @@ end
 -- EllesmereUI.CompareKeepOpen(key, isOpen, open). Snap before the rebuild,
 -- Put after it (again a frame later, for a height set on the next frame).
 local PeekKeep = { open = {} }
+-- True while Hold to Peek is held: no gold override borders (RequestGoldWalk).
+function EllesmereUI.ComparePeeking() return S.peeking and true or false end
+function PeekKeep.GoldBack()
+    if EllesmereUI.SpecOverrides_RequestGoldWalk then EllesmereUI.SpecOverrides_RequestGoldWalk() end
+end
 -- True while Hold to Peek shows an entry only A has (StartPeek).
 function EllesmereUI.ComparePeekGone()
     return (S.peeking and S.peekGone) and true or false
@@ -7228,12 +7233,13 @@ StopPeek = function()
     end
     local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
     if repaint then pcall(repaint) end
+    PeekKeep.GoldBack()   -- also when the page was not built again
     RequestWalk()   -- the spell marks come back on A's icons
 end
 
 -------------------------------------------------------------------------------
 --  Unlock Mode ghosts: a mover whose stored B position differs by a whole
---  pixel gets a dashed teal frame at B's own point (A's size, a line to the
+--  pixel gets a dashed frame at B's own point (A's size, a line to the
 --  mover); links, pinned and one-sided elements get a label. Read only. A
 --  ghost is a child of its mover (fades, hides, leaves in combat with it);
 --  only its tag takes the mouse, for hover. Not MakeGhostSet: those ghosts
@@ -8225,6 +8231,7 @@ End = function(keep)
     -- A peek showing B's build: the page is built under A again.
     if peekBuilt then EllesmereUI:RefreshPage(true)
     elseif wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
+    if wasPeeking then PeekKeep.GoldBack() end
     -- the CDM preview gives up the places it kept for B's spells
     local pf = EllesmereUI._cdmHeaderPreview
     local kept = not keep and pf and (pf._extraAsked or 0) > 0

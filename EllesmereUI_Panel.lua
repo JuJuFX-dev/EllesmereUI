@@ -2098,9 +2098,9 @@ local function BuildSidebar()
     -- labels = { [page] = { row name, ... } }, extra = { line, ... } }. nil
     -- clears every row and tab.
     do
-        -- Compare colour (the fixed EUI green #0CD29D, not the theme accent):
-        -- pills, marks, ghosts.
-        EllesmereUI.COMPARE_RGB = { 12/255, 210/255, 157/255 }
+        -- Compare colour (a fixed orchid, #E58CFF, apart from every theme
+        -- accent): pills, marks, ghosts.
+        EllesmereUI.COMPARE_RGB = { 229/255, 140/255, 1 }
         -- A pill: the house pill art (EllesmereUI.SetPillArt) on a pixel layer,
         -- so its round ends stay crisp at every Window Scale; a pill as wide as
         -- it is tall is a circle. pill:SetFill(r, g, b, a); pill:SetPillWidth(w),

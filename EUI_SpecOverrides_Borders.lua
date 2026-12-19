@@ -700,8 +700,10 @@ RequestGoldWalk = function()
         _goldWalkQueued = false
         local root = _G.EllesmereUIFrame
         if not (root and root:IsShown()) then return end
-        -- Excluded contexts never show slot marks (walk still clears stale ones)
-        if IsExcludedContext() then
+        -- Excluded contexts never show slot marks (walk still clears stale ones);
+        -- nor does Compare's Hold to Peek: the rows show the other profile's
+        -- values, the marks are this profile's. Its release asks for a walk.
+        if IsExcludedContext() or (EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking()) then
             GoldWalk(root, true)
             return
         end
@@ -729,6 +731,7 @@ RequestGoldWalk = function()
     end)
 end
 SetRequestGoldWalk(RequestGoldWalk)
+EllesmereUI.SpecOverrides_RequestGoldWalk = RequestGoldWalk   -- Compare Profiles: a peek's end
 
 --- Compare Profiles (taking a value from another profile): the gold border's
 --- rule for ONE setting of a slot. acc: one accessor ({ getValue }), its getter
