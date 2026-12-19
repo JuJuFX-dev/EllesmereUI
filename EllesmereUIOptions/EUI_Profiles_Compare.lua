@@ -2246,13 +2246,14 @@ local function UpdatePreviewHint()
 end
 
 -- A profile's name in the strip: a 2px stroke left of it (A in the accent,
--- B in the compare colour, B's text too), cut to NAME_MAX_W (full name in
--- the tooltip); the profile the page does not show is dimmed.
+-- B in the compare colour, B's text too), cut to NAME_MAX_W, or shorter when
+-- the strip has no room (FitBox; full name in the tooltip); the profile the page does not show is dimmed.
 local function SetProfilePill(p, name, shown)
     p._name = name or "?"
     p._text:SetWidth(0)
     p._text:SetText(p._name)
     local w = math.min(p._text:GetStringWidth() or 0, NAME_MAX_W)
+    p._textW = w
     p._text:SetWidth(w)
     PP.Width(p, w + 8)
     p._shown = shown and true or nil
@@ -2348,7 +2349,7 @@ local function EnsureBanner()
     PP.Point(box, "TOPLEFT", banner, "TOPLEFT", pad - 12, 0)
     PP.Height(box, STRIP_BOX_H)
     -- One row, every control after the last; the box is only as wide as its
-    -- content (FitBox), so it ends well before the header art's curve.
+    -- content and ends at the content's edge at the latest (FitBox).
     local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.05, 0.06, 0.065, 0.92)
@@ -2390,13 +2391,14 @@ local function EnsureBanner()
     end)
     banner._peek = peek
 
-    -- Import B's values on this page (Take.OpenDialog): an icon only, the
-    -- strip has no room for a name. White, with the page's difference count;
-    -- dimmed at 0.
-    local take = BannerButton(box, 32, "", function() Take.OpenDialog() end)
+    -- Import B's values on this page (Take.OpenDialog): icon, text and the
+    -- page's difference count; dimmed at 0.
+    local take = BannerButton(box, 32, L("Import"), function() Take.OpenDialog() end)
     local ico = take:CreateTexture(nil, "OVERLAY")
     PP.Size(ico, 16, 16)
-    ico:SetPoint("CENTER")
+    PP.Point(ico, "LEFT", take, "LEFT", 9, 0)
+    take._lbl:ClearAllPoints()
+    take._lbl:SetPoint("LEFT", ico, "RIGHT", 5, 0)
     local function Tint(hover)
         ico:SetVertexColor(1, 1, 1, hover and 1 or 0.9)
         if take._brd then
@@ -2404,10 +2406,10 @@ local function EnsureBanner()
             take._brd:SetColor(1, 1, 1, math.max(c and c[12 + o] or 0, 0.4))
         end
     end
-    -- the page's count beside the icon, inside the button (UpdateBanner
+    -- the page's count after the text, inside the button (UpdateBanner
     -- widens it): no room above the strip, no shape to centre a number in
     take._n = EllesmereUI.MakeFont(take, 12, nil, CMP_R, CMP_G, CMP_B, 1)
-    take._n:SetPoint("LEFT", ico, "RIGHT", 5, 0)
+    take._n:SetPoint("LEFT", take._lbl, "RIGHT", 6, 0)
     take._n:Hide()
     take._ico, take._cmpTake = ico, true   -- _cmpTake: the harness finds it
     take:HookScript("OnEnter", function() Tint(true) end)
@@ -2449,7 +2451,9 @@ local function EnsureBanner()
     banner._only = only
     UpdateOnlyButton()
 
-    -- Close follows the last shown control; the box ends 9 px after it.
+    -- Close follows the last shown control; the box ends 9 px after it. Past
+    -- the content's edge (or with the only-in-B hint past the window's) the
+    -- names give way, the longer one first, down to 60 px each.
     function banner.FitBox()
         local shown = peek:IsShown()
         close:ClearAllPoints()
@@ -2461,6 +2465,20 @@ local function EnsureBanner()
             + (vs:GetStringWidth() or 0) + 10 + W(pillB) + 18 + W(close) + 9
         if shown then w = w + W(only) + 16 + W(peek) + 8 end
         if tShown then w = w + W(take) + 8 end
+        local a, b = pillA._textW or 0, pillB._textW or 0
+        w = w - W(pillA) - W(pillB) + a + b + 16
+        local hint = banner._onlyBHint
+        local over = math.ceil(w) + pad - 12 + pad - W(banner)
+        if hint and hint:IsShown() then over = math.max(over, over - pad + 10 + W(hint) + 12) end
+        if over > 0 then
+            local room = math.max(a + b - over, 0)
+            local cap = math.max(60, math.floor(math.max(room / 2, room - math.min(a, b))))
+            w = w - a - b
+            a, b = math.min(a, cap), math.min(b, cap)
+            w = w + a + b
+        end
+        pillA._text:SetWidth(a); PP.Width(pillA, a + 8)
+        pillB._text:SetWidth(b); PP.Width(pillB, b + 8)
         box:SetWidth(math.ceil(w))
     end
 
@@ -2532,16 +2550,9 @@ local function UpdateBanner(excluded)
         take:SetAlpha(n > 0 and 1 or 0.45)
         take._n:SetText(n > 99 and "99+" or tostring(n))
         take._n:SetShown(n > 0)
-        take._ico:ClearAllPoints()
-        if n > 0 then
-            PP.Point(take._ico, "LEFT", take, "LEFT", 9, 0)
-            PP.Width(take, math.ceil(9 + 16 + 5 + (take._n:GetUnboundedStringWidth() or 0) + 9))
-        else
-            take._ico:SetPoint("CENTER")
-            PP.Width(take, 32)
-        end
+        PP.Width(take, math.ceil(9 + 16 + 5 + (take._lbl:GetUnboundedStringWidth() or 0)
+            + (n > 0 and 6 + (take._n:GetUnboundedStringWidth() or 0) or 0) + 9))
     end
-    if banner.FitBox then banner.FitBox() end
     local h = banner._onlyBHint
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local r = h and not excluded and S.rows[module or ""] and S.rows[module][page or ""]
@@ -2559,6 +2570,7 @@ local function UpdateBanner(excluded)
     elseif h then
         h:Hide()
     end
+    if banner.FitBox then banner.FitBox() end   -- after the hint: it takes room
 end
 
 -------------------------------------------------------------------------------
