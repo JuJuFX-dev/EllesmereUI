@@ -8443,6 +8443,6 @@ EllesmereUI._compareDev = {
     CountRows = CountRows, CollectCfgs = CollectCfgs, CollectSlots = CollectSlots,
     IsExcludedPage = IsExcludedPage, EXCLUDED = EXCLUDED, ROOT_MODULES = ROOT_MODULES,
     SpellsCount = function(...) return Spells.Count(...) end, Spells = Spells,
-    StartPeek = function() StartPeek() end, StopPeek = function() StopPeek() end,
+    WalkNow = function() WalkNow() end, StartPeek = function() StartPeek() end, StopPeek = function() StopPeek() end,
     menuButtons = menuButtons, SelectorEntries = SelectorEntries, Take = Take,
 }
