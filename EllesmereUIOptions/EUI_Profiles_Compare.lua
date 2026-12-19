@@ -14,7 +14,7 @@ local L, Lf = EllesmereUI.L, EllesmereUI.Lf
 
 -- Compare colour: EllesmereUI.COMPARE_RGB (Panel), one hue for every piece of
 -- the mode. The left bar's shape is the main tell, not the hue.
-local CMP_RGB = EllesmereUI.COMPARE_RGB or { 229/255, 140/255, 1 }
+local CMP_RGB = EllesmereUI.COMPARE_RGB or { 12/255, 210/255, 157/255 }
 local CMP_R, CMP_G, CMP_B = CMP_RGB[1], CMP_RGB[2], CMP_RGB[3]
 local CMP_HEX = string.format("|cff%02x%02x%02x", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5)
 
@@ -1026,7 +1026,7 @@ do
     end
     -- Opaque, so it covers the end of a long label; outline and text in the
     -- compare colour.
-    Take.TINT = { 0.05, 0.10 }   -- a marked slot's tint: at rest, hovered
+    Take.TINT = { 0.04, 0.08 }   -- a marked slot's tint: at rest, hovered
     Take.GREY_EDGE = { 0x6f / 255, 0x80 / 255, 0x7a / 255 }
     Take.CMP_RGB = { CMP_R, CMP_G, CMP_B }
     Take.BTN_COLOURS = {
@@ -1384,7 +1384,7 @@ Take.BTN_W, Take.BTN_H, Take.cardBtns = 64, 18, {}
 Take.BTN_FILLED = {
     CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
     CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
-    20/255, 12/255, 24/255, 1,  20/255, 12/255, 24/255, 1,
+    4/255, 20/255, 15/255, 1,  4/255, 20/255, 15/255, 1,
 }
 Take.BACK_A = 0.6   -- the docked card's backing under the tooltip look
 function Take.CardButton(text, colours)

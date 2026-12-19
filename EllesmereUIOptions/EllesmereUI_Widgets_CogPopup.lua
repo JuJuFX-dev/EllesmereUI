@@ -1506,7 +1506,7 @@ local function BuildCogPopup(opts)
                 curY = curY - DROPDOWN_ROW_H
             end
             if rowTop > curY then
-                local c = EllesmereUI.COMPARE_RGB or { 229/255, 140/255, 1 }
+                local c = EllesmereUI.COMPARE_RGB or { 12/255, 210/255, 157/255 }
                 local tint = SolidTex(pf, "BORDER", c[1], c[2], c[3], 0.08)
                 tint:SetPoint("TOPLEFT", ca, "TOPLEFT", 1, rowTop)
                 tint:SetPoint("BOTTOMRIGHT", ca, "TOPRIGHT", -1, curY)
