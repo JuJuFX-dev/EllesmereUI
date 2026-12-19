@@ -2292,7 +2292,7 @@ local function BuildSidebar()
             local lines = {}
             for i, n in ipairs(order) do
                 if i > 12 then
-                    lines[#lines + 1] = EllesmereUI.Lf("... and %1$d more", #order - 12)
+                    lines[#lines + 1] = EllesmereUI.Lf("and %1$d more", #order - 12)
                     break
                 end
                 lines[#lines + 1] = seen[n] > 1 and (n .. " (" .. seen[n] .. ")") or n
@@ -2314,6 +2314,8 @@ local function BuildSidebar()
                 fs:SetShown(n > 0)
             end
             btn._cmpTip = n > 0 and TabTip(d.labels and d.labels[btn._name]) or nil
+            btn._cmpTipOpts = n > 0 and { justify = "LEFT", footer = n == 1 and EllesmereUI.L("1 setting differs")
+                or EllesmereUI.Lf("%1$d settings differ", n) } or nil
         end
         EllesmereUI.SetCompareCounts = function(counts, details)
             EUI_NS._cmpDetails = counts and details or nil
@@ -2349,7 +2351,7 @@ local function BuildSidebar()
                         if btn._cmpRows and EllesmereUI.ShowCompareList then
                             EllesmereUI.ShowCompareList(self, btn._cmpTitle, btn._cmpRows)
                         elseif btn._cmpTip and EllesmereUI.ShowWidgetTooltip then
-                            EllesmereUI.ShowWidgetTooltip(self, btn._cmpTip)
+                            EllesmereUI.ShowWidgetTooltip(self, btn._cmpTip, { justify = "LEFT" })
                         end
                     end)
                     hit:SetScript("OnLeave", function()
@@ -3676,7 +3678,7 @@ CreateTabButton = function(index, name, pad)
         btn:SetScript("OnEnter", function(self)
             -- Compare Profiles: the rows that differ on this tab (ApplyTabCompare).
             if self._cmpTip and not self._tip and EllesmereUI.ShowWidgetTooltip then
-                EllesmereUI.ShowWidgetTooltip(self, self._cmpTip)
+                EllesmereUI.ShowWidgetTooltip(self, self._cmpTip, self._cmpTipOpts)
             end
             if self._tip then
                 if EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
