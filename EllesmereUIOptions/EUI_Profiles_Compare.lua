@@ -4461,6 +4461,21 @@ do
         end
         if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then pcall(ns.RefreshFocusKickProxies, "spell-added") end
         if ns.RefreshCDMIconSettings then pcall(ns.RefreshCDMIconSettings, barKey) end
+        -- placed now, as the picker's add does: the preview's redraw lists the
+        -- live icons, and the queued pass would leave it the old ones
+        if ns.CollectAndReanchor then pcall(ns.CollectAndReanchor) end
+    end
+    -- What the preview's redraw writes to a list (ids to their base, imported
+    -- spells no longer held once Blizzard tracks them), run inside the import's
+    -- step: a later write of it would void the step's undo.
+    function Spells.ListSettle(barKey)
+        local ns = CDM()
+        if not ns then return end
+        if barKey == "buffs" then
+            if ns.ReconcileBuffDisplayOrder then pcall(ns.ReconcileBuffDisplayOrder) end
+        elseif ns.CDMO_EnsureAssignedSpells then
+            pcall(ns.CDMO_EnsureAssignedSpells, barKey)
+        end
     end
     -- Writes B's list (src: B's entries in order, bb: B's bar for its side tables) into A's bar.
     function Spells.WriteList(barKey, src, bb, pb, order, flag)
@@ -4711,7 +4726,8 @@ do
             get = function() return (SigA()) end,
             -- runs only with B's list (undo's record and repaint pass other values)
             set = function(v) if v == sigB then Spells.WriteList(barKey, src, bb, pb, order, flag) end end,
-            after = function() Spells.ListTouch(barKey) end }
+            after = function() Spells.ListTouch(barKey) end,
+            settle = function() Spells.ListSettle(barKey) end }
         return slot
     end
     function Spells.PageSlots()
@@ -5896,6 +5912,10 @@ do
             for _, it in ipairs(live) do
                 if not Holds(it) then Run(it) end
             end
+            -- counted before the clean-up, which may turn an id of B into its base
+            for _, it in ipairs(live) do
+                if it.settle then it.held = Holds(it); it.settle() end
+            end
             -- A's first override entry: the panel shows the base from now on,
             -- so a hand edit after the import lands in the base, not in the spec
             if #ovr > 0 and not ViewActive() and EllesmereUI.SpecOverrides_ResumeDefaultView then
@@ -5909,7 +5929,7 @@ do
         end
         local rows, n = {}, 0
         for _, it in ipairs(live) do
-            if Holds(it) and not rows[it.frame] then
+            if (it.held or Holds(it)) and not rows[it.frame] then
                 rows[it.frame] = true
                 n = n + 1
             end
