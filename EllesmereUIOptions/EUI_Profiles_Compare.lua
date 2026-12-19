@@ -4865,12 +4865,6 @@ do
             m:Hide(); m._diffs = nil
         end
         for _, g in ipairs(Spells.ghosts) do g:Hide() end
-        -- the add buttons back in place, unless the preview placed them anew
-        for b, m in pairs(Spells.shifted) do
-            local p, rel, rp, x, y = b:GetPoint(1)
-            if x and math.abs(x - m.to) < 0.5 then b:SetPoint(p, rel, rp, m.from, y) end
-            Spells.shifted[b] = nil
-        end
     end
     -- A's lists of the current spec changed since the last look: a write (the
     -- picker, a drag and a removal tell no one), so every bar counts again.
@@ -4895,7 +4889,6 @@ do
     function Spells.Watch(pf)
         if not pf.Update or pf._cmpUpdate == pf.Update then return end
         hooksecurefunc(pf, "Update", function()
-            wipe(Spells.shifted)   -- it placed its buttons itself
             if not S.active or S.peeking or EllesmereUI._prebuilding or EllesmereUI._cdmCompareSpecProfiles then return end
             if Spells.ListsChanged() then EllesmereUI.CompareWrite() else RequestWalk() end
         end)
@@ -4924,11 +4917,24 @@ do
         local ok, art = pcall(env and env.ResolveIconArt, sid, cd or nil)
         return C_Spell.GetSpellTexture(ok and art or sid) or C_Spell.GetSpellTexture(sid)
     end
-    -- Spells only B has on this bar: pale icons in a dashed frame, in B's
-    -- order, right after the last icon; the bar's add buttons move behind them
-    -- (a vertical bar: in the buttons' column, from the top). Only as many as
-    -- the preview has room for, none on a row that scrolls.
-    Spells.ghosts, Spells.shifted = {}, {}
+    -- Spells only B has on this bar, in B's order.
+    function Spells.OnlyB(res)
+        local only = {}
+        for key, r in pairs(res or {}) do
+            if r.onlyB and r.eb then only[#only + 1] = { key = key, r = r } end
+        end
+        table.sort(only, function(x, y) return x.r.ord < y.r.ord end)
+        return only
+    end
+    -- Read by the preview's layout (LivePreview_Options.lua): the places it
+    -- keeps after the last icon for them, so rows, centring, the add buttons
+    -- and the hint follow. None while B itself is drawn.
+    function EllesmereUI.CompareExtraIcons(barKey)
+        if not S.active or S.peeking or EllesmereUI._prebuilding or EllesmereUI._cdmCompareSpecProfiles then return 0 end
+        return #Spells.OnlyB(Spells.Bar(barKey))
+    end
+    -- Those places' pale icons, in a dashed frame.
+    Spells.ghosts = {}
     function Spells.Ghost(i, origin, level)
         local g = Spells.ghosts[i]
         if not g then
@@ -4976,68 +4982,22 @@ do
         end
         for i = n + 1, #g._dash do g._dash[i]:Hide() end
     end
-    function Spells.MarkGhosts(pf, ns, barKey, bd, res, vert)
-        local origin, only = pf._gridOrigin, {}
-        if not origin or (pf._hMax or 0) > 0 then return end
-        for key, r in pairs(res) do
-            if r.onlyB and r.eb then only[#only + 1] = { key = key, r = r } end
-        end
-        if #only == 0 then return end
-        table.sort(only, function(x, y) return x.r.ord < y.r.ord end)
-        bd = type(bd) == "table" and bd or {}
-        local x0, y0, w, h, level
-        for _, slot in pairs(pf._previewSlots) do
-            if type(slot) == "table" and slot.IsShown and slot:IsShown() and slot._baseX then
-                x0, y0 = math.min(x0 or slot._baseX, slot._baseX), math.max(y0 or slot._baseY, slot._baseY)
-                w, h, level = slot:GetWidth(), slot:GetHeight(), slot:GetFrameLevel()
-            end
-        end
-        local width, sp = pf:GetWidth() or 0, bd.spacing or 2
-        local rows, stride = pf._numRows or 1, pf._stride or 1
-        -- the add buttons: one on a buff bar and the kick bar, else two
-        local btns = (ns.IsBarBuffFamily(bd) or bd.barType == "custom_buff" or barKey == "focuskick") and 1 or 2
-        if not x0 then
-            -- an empty bar: the buttons sit alone in the middle
-            w = bd.iconSize or 36
-            h, level = w, origin:GetFrameLevel() + 1
-            x0, y0, rows, stride, vert = math.floor((width - w) / 2), -5, 1, 0, false
-        end
-        local n, cell = 0, 0
-        local room = vert and 0 or btns * (w + sp)   -- kept for the buttons
-        while n < #only do
-            local x, y
-            if vert then
-                local c, rw = math.floor(cell / stride), cell % stride
-                x, y = x0 + (rows + c) * (w + sp), y0 - rw * (h + sp)
-                if c < btns and rw == stride - 1 then y = nil end   -- a button's place
-            else
-                x, y = x0 + (stride + cell) * (w + sp), y0 - (rows - 1) * (h + sp)
-            end
-            if x + w + room > width then break end
-            cell = cell + 1
-            if y then
-                n = n + 1
-                local e = only[n]
-                local g = Spells.Ghost(n, origin, level)
-                g:SetSize(w, h)
-                g:ClearAllPoints()
-                g:SetPoint("TOPLEFT", origin, "TOPLEFT", x, y)
-                local z = bd.iconZoom or 0.08
-                g._icon:SetTexture(Spells.Icon(ns, barKey, e.r.eb.id) or 134400)
-                g._icon:SetTexCoord(z, 1 - z, z, 1 - z)
-                Spells.GhostFrame(g, w, h)
-                g:Show()
-                Spells.Dress(g, barKey, e.key, e.r.name, { { part = e.r.name, a = L("None"), b = L("Tracked"), only = "b",
-                    onlyText = Lf("Only in '%1$s'", ShortName(S.bName)) } }, nil, vert, true)
-            end
-        end
-        for _, b in ipairs(not vert and n > 0 and pf._addBtns or {}) do
-            local p, rel, rp, x, y = b:GetPoint(1)
-            if x and b:IsShown() then
-                local to = x + n * (w + sp)
-                b:SetPoint(p, rel, rp, to, y)
-                Spells.shifted[b] = { from = x, to = to }
-            end
+    function Spells.MarkGhosts(pf, ns, barKey, bd, only, vert)
+        local origin, z = pf._gridOrigin, type(bd) == "table" and bd.iconZoom or 0.08
+        for n, e in ipairs(origin and only or {}) do
+            local slot = pf._previewSlots[(pf._spellCount or 0) + n]
+            if not (slot and slot._baseX) then break end
+            local g = Spells.Ghost(n, origin, slot:GetFrameLevel())
+            local w, h = slot:GetWidth(), slot:GetHeight()
+            g:SetSize(w, h)
+            g:ClearAllPoints()
+            g:SetPoint("TOPLEFT", origin, "TOPLEFT", slot._baseX, slot._baseY)
+            g._icon:SetTexture(Spells.Icon(ns, barKey, e.r.eb.id) or 134400)
+            g._icon:SetTexCoord(z, 1 - z, z, 1 - z)
+            Spells.GhostFrame(g, w, h)
+            g:Show()
+            Spells.Dress(g, barKey, e.key, e.r.name, { { part = e.r.name, a = L("None"), b = L("Tracked"), only = "b",
+                onlyText = Lf("Only in '%1$s'", ShortName(S.bName)) } }, nil, vert, true)
         end
     end
     -- slot's mark for a spell; ghost: its own frame is the sign, no line
@@ -5059,6 +5019,12 @@ do
         if Spells.ListsChanged() and EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
         local res = Spells.Bar(barKey)
         if not res then return end
+        local only = Spells.OnlyB(res)
+        -- laid out for another number of them (the compare just started)
+        if (pf._extraAsked or 0) ~= #only then
+            local repaint = PreviewRepaint(CDM_FOLDER)
+            if repaint then pcall(repaint) end
+        end
         local bd = ns.barDataByKey and ns.barDataByKey[barKey]
         -- the preview's axis rule: a Centered bar follows Vertical Orientation
         local grow = type(bd) == "table" and bd.growDirection or "CENTER"
@@ -5075,7 +5041,7 @@ do
                 end
             end
         end
-        Spells.MarkGhosts(pf, ns, barKey, bd, res, vert)
+        Spells.MarkGhosts(pf, ns, barKey, bd, only, vert)
     end
 end
 
@@ -8259,7 +8225,10 @@ End = function(keep)
     -- A peek showing B's build: the page is built under A again.
     if peekBuilt then EllesmereUI:RefreshPage(true)
     elseif wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
-    local repaint = wasPeeking and PreviewRepaint(EllesmereUI:GetActiveModule())
+    -- the CDM preview gives up the places it kept for B's spells
+    local pf = EllesmereUI._cdmHeaderPreview
+    local kept = not keep and pf and (pf._extraAsked or 0) > 0
+    local repaint = (wasPeeking or kept) and PreviewRepaint(EllesmereUI:GetActiveModule())
     if repaint then pcall(repaint) end
 end
 

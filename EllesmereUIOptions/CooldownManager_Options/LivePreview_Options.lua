@@ -1727,7 +1727,13 @@ local function BuildCDMLivePreview(parent, yOff)
             end
             if keptFv then tracked, pf._buffDispGroups = keptFv, dispFv end
         end
-        local count = #tracked
+        -- Compare Profiles: places kept after the last icon for the spells only
+        -- the other profile has on this bar (it draws them there); 0 otherwise.
+        -- count is the layout's, spells the slots that hold one.
+        local spells = #tracked
+        local extra = EllesmereUI.CompareExtraIcons and EllesmereUI.CompareExtraIcons(bd.key) or 0
+        self._spellCount, self._extraAsked = spells, extra
+        local count = spells + math.max(0, math.min(extra, MAX_PREVIEW_ICONS - spells))
 
         -- Use the same stride logic as the runtime (ComputeTopRowStride).
         -- Top and Bottom custom-row overrides are mutually exclusive; the
@@ -1874,7 +1880,7 @@ local function BuildCDMLivePreview(parent, yOff)
             end
             PosAtGrid(slot, col, row)
 
-            if i <= count then
+            if i <= spells then
                 -- Spell slot
                 local id = tracked[i]
                 slot._previewSpellID = nil  -- reset each update
@@ -2042,7 +2048,7 @@ local function BuildCDMLivePreview(parent, yOff)
             -- Talent Conditions corner mark (built on first use; slots are shared across bars, so always
             -- repainted once it exists). After the style pass: it sits just under the text overlay's level.
             if tcSet or slot._tcMark then
-                ns.PaintTalentCondMark(slot, tcSet and i <= count and tcSet[tracked[i]] or nil)
+                ns.PaintTalentCondMark(slot, tcSet and i <= spells and tcSet[tracked[i]] or nil)
             end
             -- For custom shapes, ensure the square highlight border stays hidden
             -- (ApplyShapeToCDMIcon hides the slot's own PP border but not _hlBrd)
@@ -2069,7 +2075,7 @@ local function BuildCDMLivePreview(parent, yOff)
 
             -- Stack count preview text
             if slot._stackText then
-                if i <= count then
+                if i <= spells then
                     -- Show charge count for charge-based spells (default: on)
                     -- Match real bar styling exactly (RefreshCDMIconAppearance)
                     local scFont = ns.GetCDMFont and ns.GetCDMFont() or FONT_PATH
@@ -2135,7 +2141,7 @@ local function BuildCDMLivePreview(parent, yOff)
                 ns.ShowCDMKeybindBadge(slot._keybindText, bd)
             end
 
-            if i <= count then
+            if i <= spells then
                 slot:Show()
             else
                 slot:Hide()
@@ -2325,7 +2331,6 @@ local function BuildCDMLivePreview(parent, yOff)
     end
 
     pf._previewSlots = previewSlots
-    pf._addBtns = { addBtn, buffAddBtn }   -- Compare Profiles moves them behind its pale icons
     optState._cdmPreview = pf
     pf:Update()
     -- This module's own header preview slot (its readers: the CDM options and
