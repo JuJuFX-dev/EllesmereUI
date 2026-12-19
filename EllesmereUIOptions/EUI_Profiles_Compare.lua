@@ -1740,8 +1740,17 @@ do
             -- an order too long for its cell: lines of the cell's width
             local chunks = { r[2], r[3] }
             if d.aList and nat[i][1] + nat[i][2] > room then
-                aw, bw = room / 2, room / 2
-                chunks = { Chunks(ln.a, d.aList, aw, esc), Chunks(ln.b, d.bList or {}, bw, esc) }
+                -- the first cell as wide as its widest line, at most half: the
+                -- arrow follows it and the other cell gets the rest
+                local ca = Chunks(ln.a, d.aList, math.max(room / 2, room - nat[i][2]), esc)
+                aw = 0
+                for _, t in ipairs(ca) do
+                    ln.a:SetText(t)
+                    aw = math.max(aw, ln.a:GetUnboundedStringWidth() or 0)
+                end
+                aw = math.min(aw, math.max(room / 2, room - nat[i][2]))
+                bw = room - aw
+                chunks = { ca, Chunks(ln.b, d.bList or {}, bw, esc) }
                 r.aChunks, r.bChunks = chunks[1], chunks[2]
             end
             local more = 0
@@ -3763,7 +3772,7 @@ do
                         bar = not famOver and bs.barSettings or nil,
                         all = not famOver and type(bd) == "table" and bd.barSpellSettings or nil,
                         empty = ns.IsEmptySlotMarker and ns.IsEmptySlotMarker(key) or nil,
-                        rank = rk and not isB and rk or nil, idx = i }
+                        rank = rk and not isB and rk or nil, idx = i, id = id }
                     if type(key) == "number" and (key < 0 or (ns._myRacialsSet and ns._myRacialsSet[key])
                         or (type(bs.customSpellIDs) == "table" and bs.customSpellIDs[key])) then
                         e.casKey = ns.ResolveCustomActiveKey and ns.ResolveCustomActiveKey(key) or key
@@ -3902,7 +3911,7 @@ do
         end
         for i, key in ipairs(B.order) do
             if A.eff[key] == nil and not B.eff[key].empty then
-                res[key] = { name = SpellName(key), onlyB = true, ord = #A.order + i }
+                res[key] = { name = SpellName(key), onlyB = true, ord = #A.order + i, eb = B.eff[key] }
                 n = n + 1
             end
         end
@@ -4736,14 +4745,14 @@ do
         m:SetAllPoints()
         m:SetFrameLevel(slot:GetFrameLevel() + 12)
         m:EnableMouse(false)
-        -- at rest a 2px underline 2px under the icon, shorter than the icon
-        -- (2px in from each side); hovered, a 1px outline 1px outside the
+        -- at rest a 2px line 2px under the icon (m._vert, a vertical bar: left
+        -- of it), 2px in from each end; hovered, a 1px outline 1px outside the
         -- icon and the card docked under it (the slot's own hover and
         -- clicks pass through the gate, as on a row). Physical pixels of the
         -- preview's own scale (UIParent's, not the panel's): m._seat.
         m._edge = m:CreateTexture(nil, "OVERLAY", nil, 7)
         m._edge:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
-        -- a spell that only changed place (m._dashed): the same line dotted
+        -- a spell that only changed place (m._dashed): the same line dashed
         m._dash = {}
         local frame = {}
         -- top, bottom, left, right: two corners each, 2px out (1px gap + line)
@@ -4758,15 +4767,23 @@ do
         function m._seat()
             local es, perfect = m:GetEffectiveScale(), EllesmereUI.PP and EllesmereUI.PP.perfect
             local px = (type(es) == "number" and es > 0 and type(perfect) == "number") and perfect / es or 1
+            local vert = m._vert
             m._edge:ClearAllPoints()
-            m._edge:SetPoint("TOPLEFT", m, "BOTTOMLEFT", 2 * px, -2 * px)
-            m._edge:SetPoint("TOPRIGHT", m, "BOTTOMRIGHT", -2 * px, -2 * px)
-            m._edge:SetHeight(2 * px)
-            m._edge:SetShown(not m._dashed)
-            -- dots of 2 x 2 px, 3 px apart, centred over the line's length
-            local w = math.floor((m:GetWidth() or 0) / px + 0.5) - 4
-            local n = m._dashed and math.max(3, math.floor((w + 3) / 5)) or 0
-            local x0 = 2 + math.max(0, math.floor((w - (5 * n - 3)) / 2))
+            if vert then
+                m._edge:SetPoint("TOPRIGHT", m, "TOPLEFT", -2 * px, -2 * px)
+                m._edge:SetPoint("BOTTOMRIGHT", m, "BOTTOMLEFT", -2 * px, 2 * px)
+                m._edge:SetWidth(2 * px)
+            else
+                m._edge:SetPoint("TOPLEFT", m, "BOTTOMLEFT", 2 * px, -2 * px)
+                m._edge:SetPoint("TOPRIGHT", m, "BOTTOMRIGHT", -2 * px, -2 * px)
+                m._edge:SetHeight(2 * px)
+            end
+            m._edge:SetShown(not m._dashed and not m._ghost)
+            -- dashes of about 10 px, 4 px apart, centred over the line's length
+            local w = math.floor(((vert and m:GetHeight() or m:GetWidth()) or 0) / px + 0.5) - 4
+            local n = m._dashed and math.max(2, math.floor((w + 4) / 14 + 0.5)) or 0
+            local len = n > 0 and math.max(2, math.floor((w - 4 * (n - 1)) / n)) or 0
+            local x0 = 2 + math.max(0, math.floor((w - (len + 4) * n + 4) / 2))
             for i = 1, math.max(n, #m._dash) do
                 local t = m._dash[i]
                 if not t then
@@ -4774,9 +4791,15 @@ do
                     t:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
                     m._dash[i] = t
                 end
+                local at = (x0 + (len + 4) * (i - 1)) * px
                 t:ClearAllPoints()
-                t:SetPoint("TOPLEFT", m, "BOTTOMLEFT", (x0 + 5 * (i - 1)) * px, -2 * px)
-                t:SetSize(2 * px, 2 * px)
+                if vert then
+                    t:SetPoint("TOPRIGHT", m, "TOPLEFT", -2 * px, -at)
+                    t:SetSize(2 * px, len * px)
+                else
+                    t:SetPoint("TOPLEFT", m, "BOTTOMLEFT", at, -2 * px)
+                    t:SetSize(len * px, 2 * px)
+                end
                 t:SetShown(i <= n)
             end
             for i, pt in ipairs(FRAME_PTS) do
@@ -4806,12 +4829,12 @@ do
                 end
                 if acts.all then acts.take = nil end
             end
-            -- nothing to import on the icon itself (moved, or only in A): the
+            -- nothing to import on the icon itself (moved, or in one profile only): the
             -- page's dialog, with only the bar's spell list ticked
             if not (acts and (acts.all or (acts.take and next(acts.take) ~= nil))) and not Take.Why() then
                 local res = Spells.Bar(m._cmpSpellBar)
                 local r = res and res[m._cmpSpellKey]
-                if r and (r.movedOnly or r.onlyA) and Spells.ListSlot(m._cmpSpellBar) then
+                if r and (r.movedOnly or r.onlyA or r.onlyB) and Spells.ListSlot(m._cmpSpellBar) then
                     acts = { dock = m, hit = hit, allText = L("Open Import"),
                         all = function() HideCard(); Take.OpenDialog({ list = true }) end }
                 end
@@ -4841,15 +4864,190 @@ do
             if Take.cardOwner == m then HideCard() end
             m:Hide(); m._diffs = nil
         end
+        for _, g in ipairs(Spells.ghosts) do g:Hide() end
+    end
+    -- A's lists of the current spec changed since the last look: a write (the
+    -- picker, a drag and a removal tell no one), so every bar counts again.
+    function Spells.ListsChanged()
+        local ns = CDM()
+        local ok, sp = pcall(ns and ns.GetActiveSpecProfiles)
+        local prof = ok and Spec(sp)
+        local t = {}
+        for k, bs in pairs(prof and type(prof.barSpells) == "table" and prof.barSpells or {}) do
+            if type(bs) == "table" then
+                t[#t + 1] = tostring(k) .. "=" .. table.concat(type(bs.assignedSpells) == "table" and bs.assignedSpells or {}, ",")
+                    .. "|" .. table.concat(type(bs.buffDisplayOrder) == "table" and bs.buffDisplayOrder or {}, ",")
+            end
+        end
+        table.sort(t)
+        local sig, was = table.concat(t, ";"), S.listSig
+        S.listSig = sig
+        return was ~= nil and was ~= sig
+    end
+    -- The preview redrawn (its slots hold other spells now): marked again.
+    -- Update is set anew by each build of the header, so it is hooked anew.
+    function Spells.Watch(pf)
+        if not pf.Update or pf._cmpUpdate == pf.Update then return end
+        hooksecurefunc(pf, "Update", function()
+            if not S.active or S.peeking or EllesmereUI._prebuilding or EllesmereUI._cdmCompareSpecProfiles then return end
+            if Spells.ListsChanged() then EllesmereUI.CompareWrite() else RequestWalk() end
+        end)
+        pf._cmpUpdate = pf.Update
+    end
+    -- The icon of a bar list entry, as the preview draws it.
+    function Spells.Icon(ns, barKey, id)
+        if type(id) ~= "number" then return nil end
+        local cd = ns.CdClaimMarkerToCdID and ns.CdClaimMarkerToCdID(id)
+        local sid = not cd and ns.HostedBuffMarkerToSpell and ns.HostedBuffMarkerToSpell(id) or nil
+        if cd then
+            local CV = _G.C_CooldownViewer
+            local ok, info = pcall(CV and CV.GetCooldownViewerCooldownInfo, cd)
+            sid = ok and type(info) == "table" and info.spellID or nil
+            if issecretvalue and issecretvalue(sid) then sid = nil end
+        elseif not sid and id <= -100 then
+            local ok, tex = pcall(ns.ItemEntryPreview, barKey, id)
+            return ok and tex or nil
+        elseif not sid and id < 0 then
+            local item = GetInventoryItemID and GetInventoryItemID("player", -id)
+            return item and C_Item.GetItemIconByID(item) or nil
+        end
+        sid = sid or (id > 0 and id) or nil
+        if not (sid and C_Spell and C_Spell.GetSpellTexture) then return nil end
+        local env = ns._CDMO_OptEnv
+        local ok, art = pcall(env and env.ResolveIconArt, sid, cd or nil)
+        return C_Spell.GetSpellTexture(ok and art or sid) or C_Spell.GetSpellTexture(sid)
+    end
+    -- Spells only B has on this bar: pale icons in a dashed frame, in B's
+    -- order, after the bar's add buttons (a vertical bar: in their column, from
+    -- the top). Only as many as the preview has room for, none on a row that
+    -- scrolls; the list row of the dialog names them all.
+    Spells.ghosts = {}
+    function Spells.Ghost(i, origin, level)
+        local g = Spells.ghosts[i]
+        if not g then
+            g = CreateFrame("Frame", nil, origin)
+            g:EnableMouse(false)
+            g._icon = g:CreateTexture(nil, "ARTWORK")
+            g._icon:SetAllPoints()
+            g._icon:SetAlpha(0.38)
+            g._dash = {}
+            Spells.ghosts[i] = g
+        end
+        if g:GetParent() ~= origin then g:SetParent(origin) end
+        local Pool = EllesmereUI._Pool
+        if Pool and Pool.Attach and Pool.Gen and Pool.Gen(origin) then
+            Pool.Attach(origin, g, nil, function(h) h:Hide() end)
+        end
+        g:SetFrameLevel(level)
+        return g
+    end
+    -- g's frame: dashes of 6 px, 4 px apart, 1 px wide on its edge
+    function Spells.GhostFrame(g, w, h)
+        local es, perfect = g:GetEffectiveScale(), EllesmereUI.PP and EllesmereUI.PP.perfect
+        local px = (type(es) == "number" and es > 0 and type(perfect) == "number") and perfect / es or 1
+        local n = 0
+        local function Put(x, y, tw, th)
+            n = n + 1
+            local t = g._dash[n]
+            if not t then
+                t = g:CreateTexture(nil, "OVERLAY")
+                t:SetColorTexture(CMP_R, CMP_G, CMP_B, 0.8)
+                g._dash[n] = t
+            end
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", g, "TOPLEFT", x, -y)
+            t:SetSize(tw, th)
+            t:Show()
+        end
+        for x = 0, w - px, 10 * px do
+            local l = math.min(6 * px, w - x)
+            Put(x, 0, l, px); Put(x, h - px, l, px)
+        end
+        for y = 0, h - px, 10 * px do
+            local l = math.min(6 * px, h - y)
+            Put(0, y, px, l); Put(w - px, y, px, l)
+        end
+        for i = n + 1, #g._dash do g._dash[i]:Hide() end
+    end
+    function Spells.MarkGhosts(pf, ns, barKey, bd, res, vert)
+        local origin, only = pf._gridOrigin, {}
+        if not origin or (pf._hMax or 0) > 0 then return end
+        for key, r in pairs(res) do
+            if r.onlyB and r.eb then only[#only + 1] = { key = key, r = r } end
+        end
+        if #only == 0 then return end
+        table.sort(only, function(x, y) return x.r.ord < y.r.ord end)
+        bd = type(bd) == "table" and bd or {}
+        local x0, y0, w, h, level
+        for _, slot in pairs(pf._previewSlots) do
+            if type(slot) == "table" and slot.IsShown and slot:IsShown() and slot._baseX then
+                x0, y0 = math.min(x0 or slot._baseX, slot._baseX), math.max(y0 or slot._baseY, slot._baseY)
+                w, h, level = slot:GetWidth(), slot:GetHeight(), slot:GetFrameLevel()
+            end
+        end
+        local width, sp = pf:GetWidth() or 0, bd.spacing or 2
+        local rows, stride = pf._numRows or 1, pf._stride or 1
+        -- the add buttons: one on a buff bar and the kick bar, else two
+        local btns = (ns.IsBarBuffFamily(bd) or bd.barType == "custom_buff" or barKey == "focuskick") and 1 or 2
+        if not x0 then
+            -- an empty bar: the buttons sit alone in the middle
+            w = bd.iconSize or 36
+            h, level = w, origin:GetFrameLevel() + 1
+            x0, y0, rows, stride, vert = math.floor((width - w) / 2), -5, 1, 0, false
+        end
+        local n, cell = 0, 0
+        while n < #only do
+            local x, y
+            if vert then
+                local c, rw = math.floor(cell / stride), cell % stride
+                x, y = x0 + (rows + c) * (w + sp), y0 - rw * (h + sp)
+                if c < btns and rw == stride - 1 then y = nil end   -- a button's place
+            else
+                x, y = x0 + (stride + btns + cell) * (w + sp) + 4, y0 - (rows - 1) * (h + sp)
+            end
+            if x + w > width then break end
+            cell = cell + 1
+            if y then
+                n = n + 1
+                local e = only[n]
+                local g = Spells.Ghost(n, origin, level)
+                g:SetSize(w, h)
+                g:ClearAllPoints()
+                g:SetPoint("TOPLEFT", origin, "TOPLEFT", x, y)
+                local z = bd.iconZoom or 0.08
+                g._icon:SetTexture(Spells.Icon(ns, barKey, e.r.eb.id) or 134400)
+                g._icon:SetTexCoord(z, 1 - z, z, 1 - z)
+                Spells.GhostFrame(g, w, h)
+                g:Show()
+                Spells.Dress(g, barKey, e.key, e.r.name, { { part = e.r.name, a = L("None"), b = L("Tracked"), only = "b",
+                    onlyText = Lf("Only in '%1$s'", ShortName(S.bName)) } }, nil, vert, true)
+            end
+        end
+    end
+    -- slot's mark for a spell; ghost: its own frame is the sign, no line
+    function Spells.Dress(slot, barKey, key, name, diffs, dashed, vert, ghost)
+        local m = Mark(slot)
+        m._diffs, m._title, m._dashed, m._vert, m._ghost = diffs, name, dashed, vert, ghost
+        m._cmpSpellBar, m._cmpSpellKey = barKey, key
+        m:SetFrameLevel(slot:GetFrameLevel() + 12)
+        m._hit:SetFrameLevel(m:GetFrameLevel() + 1)
+        m:Show()
+        m._seat()
     end
     function Spells.MarkPreview(barKey)
         Spells.ClearMarks()
         local pf = EllesmereUI._cdmHeaderPreview
         local ns = CDM()
         if not (S.active and pf and pf._previewSlots and ns and barKey) then return end
+        Spells.Watch(pf)
+        if Spells.ListsChanged() and EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
         local res = Spells.Bar(barKey)
         if not res then return end
         local bd = ns.barDataByKey and ns.barDataByKey[barKey]
+        -- the preview's axis rule: a Centered bar follows Vertical Orientation
+        local grow = type(bd) == "table" and bd.growDirection or "CENTER"
+        local vert = not (grow == "RIGHT" or grow == "LEFT"
+            or (grow == "CENTER" and not (type(bd) == "table" and bd.verticalOrientation)))
         local byIdx = {}
         for k, r in pairs(res) do if r.ea and r.ea.rank then byIdx[r.ea.idx] = k end end
         for _, slot in pairs(pf._previewSlots) do
@@ -4857,16 +5055,11 @@ do
                 local key = byIdx[slot._slotIdx] or SlotKey(ns, slot, bd, barKey)
                 local e = key ~= nil and res[key]
                 if e and e.diffs then
-                    local m = Mark(slot)
-                    m._diffs, m._title, m._dashed = e.diffs, e.name, e.movedOnly or nil
-                    m._cmpSpellBar, m._cmpSpellKey = barKey, key
-                    m:SetFrameLevel(slot:GetFrameLevel() + 12)
-                    m._hit:SetFrameLevel(m:GetFrameLevel() + 1)
-                    m:Show()
-                    m._seat()
+                    Spells.Dress(slot, barKey, key, e.name, e.diffs, e.movedOnly or nil, vert)
                 end
             end
         end
+        Spells.MarkGhosts(pf, ns, barKey, bd, res, vert)
     end
 end
 
@@ -5721,6 +5914,11 @@ do
             -- without a step (a noUndo row) this notice is the barrier
             Notify(frame)
             if u then EllesmereUI._UndoEnd(u) end
+            -- a page refresh only re-reads the rows: the preview shows the new list now
+            for _, it in ipairs(live) do
+                local repaint = it.list and PreviewRepaint(module)
+                if repaint then pcall(repaint); break end
+            end
         end
         local rows, n = {}, 0
         for _, it in ipairs(live) do
@@ -5924,25 +6122,24 @@ do
         -- a spell's circle in the CDM preview: its slot, as its click reads it
         local spell = region._cmpSpellKey
         local s = MarkAsks(spell ~= nil and Spells.Slots(region._cmpSpellBar, spell) or Take.Snap({ region }))[1]
-        -- a spell that changed place or is only in A: grey, the dialog row
+        -- a spell that changed place or is in one profile only: grey, the dialog row
         -- (the bar's spell list) that imports it
         local function Moved()
             local res = spell ~= nil and Spells.Bar(region._cmpSpellBar)
             local r = res and res[spell]
-            local ls = r and (r.moved or r.onlyA) and Spells.ListSlot(region._cmpSpellBar)
+            local ls = r and (r.moved or r.onlyA or r.onlyB) and Spells.ListSlot(region._cmpSpellBar)
             if not ls then return nil end
             -- the default buff bar's list leaves a buff in place: no promise
             local line = r.moved and Lf("'%1$s' in the Import dialog sets this position", ls.title)
                 or region._cmpSpellBar == "buffs" and Lf("See '%1$s' in the Import dialog", ls.title)
+                or r.onlyB and Lf("'%1$s' in the Import dialog adds it to this bar", ls.title)
                 or Lf("'%1$s' in the Import dialog removes it from this bar", ls.title)
             return { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] }
         end
         if not s and spell ~= nil then
             local res = Spells.Bar(region._cmpSpellBar)
             local r = res and res[spell]
-            if r and (r.movedOnly or r.onlyA) then return { Moved() } end
-            -- only in B: the card has no other line
-            return r and r.onlyB and { { Lf("Only in '%1$s'", S.bName or "?"), CMP_R, CMP_G, CMP_B } } or nil
+            return r and (r.movedOnly or r.onlyA or r.onlyB) and { Moved() } or nil
         end
         if not s then return nil end
         local out, seen, any = {}, {}, false
@@ -8022,6 +8219,7 @@ End = function(keep)
     if S.cancelPass then S.cancelPass(); S.cancelPass = nil end
     S.passDone, S.filterPending = false, false
     wipe(S.rows); wipe(S.passDirty); wipe(passQueue)
+    S.listSig = nil
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
     S.aRoot, S.bRoot, S.bGid, S.root, S.spellB = nil, nil, nil, nil, nil
     S.ovA, S.ovB, S.ovName = nil, nil, nil
