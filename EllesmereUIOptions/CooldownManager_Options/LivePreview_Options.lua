@@ -2325,6 +2325,7 @@ local function BuildCDMLivePreview(parent, yOff)
     end
 
     pf._previewSlots = previewSlots
+    pf._addBtns = { addBtn, buffAddBtn }   -- Compare Profiles moves them behind its pale icons
     optState._cdmPreview = pf
     pf:Update()
     -- This module's own header preview slot (its readers: the CDM options and

@@ -4865,6 +4865,12 @@ do
             m:Hide(); m._diffs = nil
         end
         for _, g in ipairs(Spells.ghosts) do g:Hide() end
+        -- the add buttons back in place, unless the preview placed them anew
+        for b, m in pairs(Spells.shifted) do
+            local p, rel, rp, x, y = b:GetPoint(1)
+            if x and math.abs(x - m.to) < 0.5 then b:SetPoint(p, rel, rp, m.from, y) end
+            Spells.shifted[b] = nil
+        end
     end
     -- A's lists of the current spec changed since the last look: a write (the
     -- picker, a drag and a removal tell no one), so every bar counts again.
@@ -4889,6 +4895,7 @@ do
     function Spells.Watch(pf)
         if not pf.Update or pf._cmpUpdate == pf.Update then return end
         hooksecurefunc(pf, "Update", function()
+            wipe(Spells.shifted)   -- it placed its buttons itself
             if not S.active or S.peeking or EllesmereUI._prebuilding or EllesmereUI._cdmCompareSpecProfiles then return end
             if Spells.ListsChanged() then EllesmereUI.CompareWrite() else RequestWalk() end
         end)
@@ -4918,10 +4925,10 @@ do
         return C_Spell.GetSpellTexture(ok and art or sid) or C_Spell.GetSpellTexture(sid)
     end
     -- Spells only B has on this bar: pale icons in a dashed frame, in B's
-    -- order, after the bar's add buttons (a vertical bar: in their column, from
-    -- the top). Only as many as the preview has room for, none on a row that
-    -- scrolls; the list row of the dialog names them all.
-    Spells.ghosts = {}
+    -- order, right after the last icon; the bar's add buttons move behind them
+    -- (a vertical bar: in the buttons' column, from the top). Only as many as
+    -- the preview has room for, none on a row that scrolls.
+    Spells.ghosts, Spells.shifted = {}, {}
     function Spells.Ghost(i, origin, level)
         local g = Spells.ghosts[i]
         if not g then
@@ -4996,6 +5003,7 @@ do
             x0, y0, rows, stride, vert = math.floor((width - w) / 2), -5, 1, 0, false
         end
         local n, cell = 0, 0
+        local room = vert and 0 or btns * (w + sp)   -- kept for the buttons
         while n < #only do
             local x, y
             if vert then
@@ -5003,9 +5011,9 @@ do
                 x, y = x0 + (rows + c) * (w + sp), y0 - rw * (h + sp)
                 if c < btns and rw == stride - 1 then y = nil end   -- a button's place
             else
-                x, y = x0 + (stride + btns + cell) * (w + sp) + 4, y0 - (rows - 1) * (h + sp)
+                x, y = x0 + (stride + cell) * (w + sp), y0 - (rows - 1) * (h + sp)
             end
-            if x + w > width then break end
+            if x + w + room > width then break end
             cell = cell + 1
             if y then
                 n = n + 1
@@ -5021,6 +5029,14 @@ do
                 g:Show()
                 Spells.Dress(g, barKey, e.key, e.r.name, { { part = e.r.name, a = L("None"), b = L("Tracked"), only = "b",
                     onlyText = Lf("Only in '%1$s'", ShortName(S.bName)) } }, nil, vert, true)
+            end
+        end
+        for _, b in ipairs(not vert and n > 0 and pf._addBtns or {}) do
+            local p, rel, rp, x, y = b:GetPoint(1)
+            if x and b:IsShown() then
+                local to = x + n * (w + sp)
+                b:SetPoint(p, rel, rp, to, y)
+                Spells.shifted[b] = { from = x, to = to }
             end
         end
     end
