@@ -110,6 +110,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             tex:SetTexture(texPath)
             tex:SetVertexColor(br, bg, bb, 1)
         else
+            -- clear the tint or gradient a texture state left on the region
+            tex:SetVertexColor(1, 1, 1, 1)
             tex:SetColorTexture(br, bg, bb, 1)
         end
     end
