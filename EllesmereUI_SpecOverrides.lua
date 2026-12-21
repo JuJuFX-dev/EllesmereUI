@@ -802,6 +802,7 @@ local function WriteLive(fkey, v)
     -- demand too, nil-guarding sparse tier tables so fabricate-and-write is safe.
     local isRaidSizeOv = fkey:sub(1, #RAID_SIZE_OV_PREFIX) == RAID_SIZE_OV_PREFIX
     local segs = { strsplit(PS, path) }
+    local up, upKey
     for i = 1, #segs - 1 do
         local k = SegKey(t, segs[i])
         local nxt = t[k]
@@ -828,6 +829,7 @@ local function WriteLive(fkey, v)
             if type(k) == "string" and n ~= nil then k = n end
             t[k] = nxt
         end
+        up, upKey = t, k
         t = nxt
     end
     local k = SegKey(t, segs[#segs])
@@ -836,6 +838,12 @@ local function WriteLive(fkey, v)
         if type(k) == "string" and n ~= nil then k = n end
     end
     t[k] = v
+    -- A color with its last channel removed is unset again: consumers test
+    -- the table and read its channels raw, so {} would error in them. Never
+    -- an array entry (removing it would shift or hole the list).
+    if v == nil and up and next(t) == nil and segs[#segs]:find("^[rgba]$") and not tonumber(upKey) then
+        up[upKey] = nil
+    end
     return true
 end
 
