@@ -143,6 +143,8 @@ local PRIVATE_ADDON_KEYS = {
     ["EllesmereUIDataBars"] = { "characters" },  -- gold record -> EllesmereUIDB.goldLedger
     ["EllesmereUIQoL"]      = { "chars" },       -- upgrade calc -> EllesmereUIDB.chars[guid].upgradeCalc
 }
+-- Read-only; Compare Profiles leaves these keys out of its counts.
+EllesmereUI._PrivateAddonKeys = PRIVATE_ADDON_KEYS
 
 -- Settings a shared string never carries, though the player's own backups
 -- keep them (BackupExport): switches that act on the importer's items. A
@@ -768,6 +770,8 @@ local function SnapshotUnlockLayout()
     end
     return snap
 end
+-- Read-only; Compare Profiles counts the active profile's live links with it.
+EllesmereUI._SnapshotUnlockLayout = SnapshotUnlockLayout
 
 --- Stamp-on-first-touch: a profile with NO unlockLayout snapshot gets one
 --- recorded the moment it is activated, sourced from the current (baseline-

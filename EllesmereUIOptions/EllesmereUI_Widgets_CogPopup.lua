@@ -102,18 +102,19 @@ local function BuildCogPopup(opts)
     -- row.captureRows: plain rows captured in place of a row the capture cannot hold (a checkbox dropdown
     -- that is a view over settings captured before as toggles: Corner Radius Sides, EllesmereUI_RoundedCorners.lua).
     if opts.captureRegion and EllesmereUI.AddCaptureAccessor and allRows then
-        local function Capture(row)
+        local function Capture(row, host)
             EllesmereUI.AddCaptureAccessor(opts.captureRegion, {
                 type = row.type, text = row.label, getValue = row.get, setValue = row.set,
                 min = row.min, max = row.max, step = row.step,
                 values = row.values, order = row.order,
                 -- Grouping kept so the Spec Overrides page mirrors the slot 1:1 with a real inline cog.
                 fromCog = true, cogTitle = opts.title,
+                cmpRow = host or row,   -- Compare Profiles marks this popup row
             })
         end
         for _, row in ipairs(allRows) do
             if row.captureRows and not row.noCapture then
-                for _, cr in ipairs(row.captureRows) do Capture(cr) end
+                for _, cr in ipairs(row.captureRows) do Capture(cr, row) end
             elseif row.get and row.set and not row.noCapture
                and row.type ~= "button" and row.type ~= "reorder"
                and row.type ~= "reordercheck" and row.type ~= "checkdropdown" then
@@ -490,6 +491,10 @@ local function BuildCogPopup(opts)
             dis:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             return dis
         end
+        -- Compare Profiles: per row a tint and bar, shown by the refresh
+        -- while the row's setting differs (EllesmereUI.CompareCogRows)
+        local cmpBands = {}
+        pf._cmpBands = cmpBands
         for i, row in ipairs(rows) do
             local col = colStart[i]
             if col then
@@ -503,6 +508,7 @@ local function BuildCogPopup(opts)
                     curY = curY - HDR_H - HDR_GAP
                 end
             elseif i > 1 then curY = curY - GAP end
+            local rowTop = curY
 
             if row.type == "slider" then
                 local srow = PixelizeSliderCfg(row)
@@ -1311,6 +1317,7 @@ local function BuildCogPopup(opts)
                     local keys = {}
                     for _, rf in ipairs(rowFrames) do keys[#keys + 1] = rf._key end
                     if row.set then row.set(keys) end
+                    if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end   -- Compare Profiles
                 end
 
                 -- Runs on the pressed row only, from mouse down to mouse up.
@@ -1498,6 +1505,12 @@ local function BuildCogPopup(opts)
                 rowWidgets[#rowWidgets + 1] = { type = 'reorder', btn = ddBtn, menu = menu, disOverlay = reorderDis, disCheck = row.disabled }
                 curY = curY - DROPDOWN_ROW_H
             end
+            if rowTop > curY then
+                -- the caller's row under this popup's notifying wrapper
+                local mt = getmetatable(row)
+                local orig = mt and notifying and notifying[mt.__index] == row and mt.__index or row
+                cmpBands[#cmpBands + 1] = { row = orig, ca = ca, top = rowTop, bottom = curY }
+            end
         end
         -- Columns: the footer goes under the last band.
         if multi then curY = contentBottom end
@@ -1670,6 +1683,20 @@ local function BuildCogPopup(opts)
                     end
                     if rw.refresh then rw.refresh(rw.dynamicItems) end
                 end
+            end
+            local diff = EllesmereUI.CompareCogRows and EllesmereUI.CompareCogRows(pf._owner)
+            for _, b in ipairs(pf._cmpBands) do
+                local on = diff and diff[b.row] or false
+                if on and not b.tint then   -- drawn on the row's first difference
+                    local c = EllesmereUI.COMPARE_RGB or { 12/255, 210/255, 157/255 }
+                    b.tint = SolidTex(pf, "BORDER", c[1], c[2], c[3], 0.08)
+                    b.tint:SetPoint("TOPLEFT", b.ca, "TOPLEFT", 1, b.top)
+                    b.tint:SetPoint("BOTTOMRIGHT", b.ca, "TOPRIGHT", -1, b.bottom)
+                    b.bar = SolidTex(pf, "OVERLAY", c[1], c[2], c[3], 0.95)
+                    b.bar:SetPoint("TOPLEFT", b.ca, "TOPLEFT", 3, b.top)
+                    b.bar:SetPoint("BOTTOMRIGHT", b.ca, "TOPLEFT", 5, b.bottom)
+                end
+                if b.tint then b.tint:SetShown(on); b.bar:SetShown(on) end
             end
             -- A change made inside flipped a row.hidden: the matching frame takes over.
             if dynamic and pf:IsShown() and HiddenSig() ~= pf._sig then SwapVariant() end

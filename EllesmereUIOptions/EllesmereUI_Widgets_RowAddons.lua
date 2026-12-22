@@ -627,7 +627,34 @@ end
 local function BuildInlineCog(rgn, opts)
     -- No-op until the optional EllesmereUI_GlobalSearch.lua defines it.
     local searchKey = EllesmereUI._RegisterCogSearch and EllesmereUI._RegisterCogSearch(rgn, opts)
-    if EllesmereUI._prebuilding then return end
+    EllesmereUI.CompareCogChecklists(rgn, opts)
+    if EllesmereUI._prebuilding then
+        -- Compare Profiles' row pass: the rows BuildCogPopup's capture adds to
+        -- captureRegion (EllesmereUI_Widgets_CogPopup.lua, same row rules).
+        local cap = EllesmereUI._comparePrebuild and EllesmereUI._PrebuildCapture
+        if cap and opts.captureRegion then
+            local rows = opts.rows
+            if opts.sections then
+                rows = {}
+                for _, sec in ipairs(opts.sections) do
+                    for _, row in ipairs(sec.rows) do rows[#rows + 1] = row end
+                end
+            end
+            local function Capture(row)
+                cap(opts.captureRegion, { type = row.type, text = row.label, getValue = row.get, setValue = row.set,
+                    min = row.min, max = row.max, step = row.step, values = row.values, order = row.order })
+            end
+            for _, row in ipairs(rows or {}) do
+                if row.captureRows and not row.noCapture then
+                    for _, cr in ipairs(row.captureRows) do Capture(cr) end
+                elseif row.get and row.set and not row.noCapture and row.type ~= "button"
+                   and row.type ~= "reorder" and row.type ~= "reordercheck" and row.type ~= "checkdropdown" then
+                    Capture(row)
+                end
+            end
+        end
+        return
+    end
     -- A disabled cog with no tooltip of its own explains itself with its host control's requirement.
     local tipSrc = (opts.disabled and not opts.disabledTooltip) and rgn._cfg or opts
     if opts.disabled and not (tipSrc and tipSrc.disabledTooltip) and EllesmereUI.IsDevModeActive() then
@@ -1252,11 +1279,30 @@ EllesmereUI.INLINE_SWATCH_SIZE = 21
 local function BuildInlineSwatches(region, swatches, opts)
     EllesmereUI._RegisterGradientSearch(region, swatches)
     -- Hidden search pre-build: swatches index nothing more and the pre-built page is never shown, so none are built (its regions are stand-ins with no frame to build on).
-    if EllesmereUI._prebuilding then return end
+    if EllesmereUI._prebuilding then
+        -- Compare Profiles' row pass: the settings the swatches would add to the slot, in build order.
+        local cap = EllesmereUI._comparePrebuild and EllesmereUI._PrebuildCapture
+        if cap then
+            for i = #swatches, 1, -1 do
+                local sc = swatches[i]
+                if sc.gradientPicker and EllesmereUI._GradientCaptureAccessors then
+                    for _, acc in ipairs(EllesmereUI._GradientCaptureAccessors(sc)) do cap(region, acc) end
+                elseif sc.getValue and sc.setValue then
+                    cap(region, { type = "colorpicker", hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue,
+                        text = EllesmereUI.SwatchName(sc.tooltip) })
+                end
+            end
+            if rawget(region, "_noCapture") ~= true then EllesmereUI.CompareSwatchChoice(region, swatches, nil, "Color") end
+        end
+        return
+    end
     opts = opts or {}
     local level = region:GetFrameLevel() + 3
     local anchorTo = region._lastInline or region._control
     local gsc = EllesmereUI.GradientOf(swatches)
+    -- Compare Profiles: the swatch the list's clicks chose
+    local choiceFrames = {}
+    if not region._noCapture then EllesmereUI.CompareSwatchChoice(region, swatches, choiceFrames, "Color") end
     for i = #swatches, 1, -1 do
         local sc = swatches[i]
         local swatch, updateSwatch
@@ -1265,10 +1311,14 @@ local function BuildInlineSwatches(region, swatches, opts)
             swatch, updateSwatch = EllesmereUI.BuildGradientSwatch(region, level, sc, size)
         else
             swatch, updateSwatch = BuildColorSwatch(region, level, sc.getValue, sc.setValue, sc.hasAlpha, size, sc.bindPicker)
+            -- Compare Profiles: the swatch's tooltip names its card line
+            local nm = EllesmereUI.SwatchName(sc.tooltip)
+            if nm then EllesmereUI.NameCaptureAccessor(region, sc.getValue, nm) end
         end
         PP.Point(swatch, "RIGHT", anchorTo, "LEFT", -8, 0)
         anchorTo = swatch
         region._lastInline = swatch
+        choiceFrames[i] = swatch
         if sc.gradient then PaintSwatchGradient(swatch, sc.gradient) end
         if sc.onClick then
             swatch._eabOrigClick = swatch:GetScript("OnClick")
@@ -1347,13 +1397,29 @@ local FILL_STOPS = {
     { def = { r = 0xE3/255, g = 0x30/255, b = 0x30/255 }, tip = "Health bar color at empty (0%) health" },
 }
 local function BuildFillColorSwatches(region, opts)
-    if EllesmereUI._prebuilding then return end
-    local level = region:GetFrameLevel() + 3
-    local anchor = region._lastInline or region._control
-    local custom, updateCustom = BuildColorSwatch(region, level, function()
+    local function GetCustom()
         local r, g, b = opts.getCustom()
         return r, g, b, 1
-    end, opts.setCustom, false, EllesmereUI.INLINE_SWATCH_SIZE)
+    end
+    local function StopGetter(i)
+        local def, key = FILL_STOPS[i].def, opts.keys[i]
+        return function()
+            local c = opts.getStop(key) or def
+            return c.r, c.g, c.b, 1
+        end
+    end
+    if EllesmereUI._prebuilding then
+        -- Compare Profiles' row pass: the colors the swatches below add, in their order.
+        EllesmereUI.PrebuildSwatchCapture(region, GetCustom, opts.setCustom, false)
+        for i = 3, 1, -1 do
+            local key = opts.keys[i]
+            EllesmereUI.PrebuildSwatchCapture(region, StopGetter(i), function(r, g, b) opts.setStop(key, r, g, b) end, false)
+        end
+        return
+    end
+    local level = region:GetFrameLevel() + 3
+    local anchor = region._lastInline or region._control
+    local custom, updateCustom = BuildColorSwatch(region, level, GetCustom, opts.setCustom, false, EllesmereUI.INLINE_SWATCH_SIZE)
     PP.Point(custom, "RIGHT", anchor, "LEFT", -8, 0)
     region._lastInline = custom
     local block = CreateFrame("Frame", nil, custom)
@@ -1368,10 +1434,7 @@ local function BuildFillColorSwatches(region, opts)
     local prev = anchor
     for i = 3, 1, -1 do
         local stop, key = FILL_STOPS[i], opts.keys[i]
-        local sw, update = BuildColorSwatch(region, level, function()
-            local c = opts.getStop(key) or stop.def
-            return c.r, c.g, c.b, 1
-        end, function(r, g, b) opts.setStop(key, r, g, b) end, false, 18)
+        local sw, update = BuildColorSwatch(region, level, StopGetter(i), function(r, g, b) opts.setStop(key, r, g, b) end, false, 18)
         PP.Point(sw, "RIGHT", prev, "LEFT", (prev == anchor) and -8 or -6, 0)
         sw:HookScript("OnEnter", function() ShowWidgetTooltip(sw, stop.tip) end)
         sw:HookScript("OnLeave", function() HideWidgetTooltip() end)

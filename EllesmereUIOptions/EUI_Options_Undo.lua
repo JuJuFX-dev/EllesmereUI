@@ -1645,11 +1645,24 @@ local function BackTo(e, t)
     return EllesmereUI.Lf("%1$s back to %2$s", RowName(e), ValueText(e, t))
 end
 
+-- Opens a page also where Compare Profiles locks it (_navForced), then draws
+-- the locks that jump lifted again.
+local function ForcePage(module, page)
+    EllesmereUI._navForced = true
+    local ok, err = pcall(function()
+        EllesmereUI:SelectModule(module)
+        if page then EllesmereUI:SelectPage(page) end
+    end)
+    EllesmereUI._navForced = nil
+    if not ok then geterrorhandler()(err) end
+    if EllesmereUI.ProfileCompareActive and EllesmereUI.ProfileCompareActive() then EllesmereUI.RefreshCompareLocks() end
+end
+
 -- Opens the step's own page: a setter may read the open tab (Raid Frames party/raid).
+-- A step whose page does not open is dropped, and an older one undone in its place.
 local function OnPage(e)
     if e.module and (e.module ~= EllesmereUI:GetActiveModule() or e.page ~= EllesmereUI:GetActivePage()) then
-        EllesmereUI:SelectModule(e.module)
-        if e.page then EllesmereUI:SelectPage(e.page) end
+        ForcePage(e.module, e.page)
     end
     return EllesmereUI:GetActiveModule() == e.module and EllesmereUI:GetActivePage() == e.page
 end
@@ -1833,8 +1846,7 @@ function EllesmereUI.UndoLast()
     -- Buff Manager lands on All Specs), then selects what it showed.
     local function BackToStart()
         if startMod and (startMod ~= EllesmereUI:GetActiveModule() or startPage ~= EllesmereUI:GetActivePage()) then
-            EllesmereUI:SelectModule(startMod)
-            if startPage then EllesmereUI:SelectPage(startPage) end
+            ForcePage(startMod, startPage)
         end
         if startView and EllesmereUI:GetActiveModule() == startMod and EllesmereUI:GetActivePage() == startPage then
             ShowView(startView)
