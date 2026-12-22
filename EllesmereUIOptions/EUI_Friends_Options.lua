@@ -152,6 +152,7 @@ initFrame:SetScript("OnEvent", function(self)
         );  y = y - h
 
         -- Border Size | Border Color
+        local borderMark = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent)
         _, h = W:DualRow(parent, y,
             Gate({ type="slider", text="Border Size", min=0, max=4, step=1,
               disabled=function() return ns.FR_ChromeShell() end,
@@ -218,6 +219,12 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
               } })
         );  y = y - h
+        -- While a window skin (Blizzard Skins+, account-wide) draws the border,
+        -- the row takes no effect in either profile: Compare leaves it out.
+        if borderMark and EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(parent, borderMark, function() return not ns.FR_ChromeShell() end,
+                EllesmereUI.CompareRowMark(parent), true)
+        end
 
         -- Enable Accent Colors | Enable Faction Banners
         _, h = W:DualRow(parent, y,

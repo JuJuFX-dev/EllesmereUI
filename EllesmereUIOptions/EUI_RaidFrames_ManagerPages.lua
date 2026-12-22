@@ -125,19 +125,23 @@ function ns.RFO_AuraBorderSettings(parent, y, W, get, set, apply, disabled, disp
     EllesmereUI.BuildInlineCog(row._rightRegion, EllesmereUI.AuraRadiusCogCfg(tex,
         function() return Val("CornerRadius", 0) end,
         function(v) set("CornerRadius", v); apply() end, disabled, "Hide Icons"))
+    local colorGet = function()
+        local c = Val("Color", {})
+        return c.r or 0, c.g or 0, c.b or 0, c.a or 1
+    end
+    local colorSet = function(r, g, b, a) set("Color", { r=r, g=g, b=b, a=a }); apply() end
+    EllesmereUI.PrebuildSwatchCapture(row._rightRegion, colorGet, colorSet, true)
     if not EllesmereUI._prebuilding then
         local rgn = row._rightRegion
         local swatch, refresh = EllesmereUI.BuildColorSwatch(rgn, row:GetFrameLevel() + 3,
-            function()
-                local c = Val("Color", {})
-                return c.r or 0, c.g or 0, c.b or 0, c.a or 1
-            end,
-            function(r, g, b, a) set("Color", { r=r, g=g, b=b, a=a }); apply() end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+            colorGet,
+            colorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         EllesmereUI.RegisterWidgetRefresh(refresh)
     end
-    if EllesmereUI._prebuilding or (tex ~= "solid" and tex ~= "") then
+    -- The search indexes the cog on every style; Compare's pass counts what the page shows.
+    if (EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild) or (tex ~= "solid" and tex ~= "") then
         local rows = {}
         for i, axis in ipairs({ "X", "Y" }) do
             rows[#rows + 1] = { type="slider", label="Shift " .. axis, min=-10, max=10, step=1,
@@ -307,20 +311,27 @@ local TILE_FILTER_ITEMS = {
 -- (`claim` is the effect entry's claim-shaped target set). The two dispel
 -- entries are mutually exclusive and steer dm.dispelMode. Tile dropdowns use
 -- the full two-lane build below instead.
-local function BuildFilterCBDropdown(rgn, claim, dm)
+-- Compare Profiles: claimFn() -> the entry's set in the profile that shows.
+local function BuildFilterCBDropdown(rgn, claim, dm, claimFn)
     local PP = EllesmereUI.PP or EllesmereUI.PanelPP
     if rgn._control then rgn._control:Hide() end
+    local function On(c, d, k)
+        if k == "dispel_you" then
+            return (c.dispel and true or false) and d.dispelMode ~= "typed"
+        elseif k == "dispel_typed" then
+            return (c.dispel and true or false) and d.dispelMode == "typed"
+        end
+        return c[k] and true or false
+    end
+    if claimFn and EllesmereUI.CompareCheckItems then
+        EllesmereUI.CompareCheckItems(rgn, "Filters", TILE_FILTER_ITEMS, function(k)
+            return On(claimFn() or {}, DmTable() or {}, k)
+        end)
+    end
     local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
         rgn, 190, rgn:GetFrameLevel() + 2,
         TILE_FILTER_ITEMS,
-        function(k)
-            if k == "dispel_you" then
-                return (claim.dispel and true or false) and dm.dispelMode ~= "typed"
-            elseif k == "dispel_typed" then
-                return (claim.dispel and true or false) and dm.dispelMode == "typed"
-            end
-            return claim[k] and true or false
-        end,
+        function(k) return On(claim, dm, k) end,
         function(k, v)
             if k == "dispel_you" or k == "dispel_typed" then
                 if v then
@@ -468,37 +479,43 @@ local function WithOwnerHints(items, t)
     end
     return out
 end
-local function BuildTileFiltersDD(rgn, t, dm)
+-- tileFn() -> the same tile in the profile that shows (Compare Profiles).
+local function BuildTileFiltersDD(rgn, t, dm, tileFn)
     local PP = EllesmereUI.PP or EllesmereUI.PanelPP
     if rgn._control then rgn._control:Hide() end
     if not t.claim then t.claim = {} end
     local claim = t.claim
+    EllesmereUI.CompareRebind(function()
+        t = (tileFn and tileFn()) or t; claim = t.claim or {}; dm = DmTable() or dm
+    end)
     local function NegHas(cat) return t.neg ~= nil and t.neg[cat] == true end
     local warnClosed
+    local items = WithOwnerHints(TileLaneItems(t), t)
+    local function FilterGet(k, neg)
+        if k == TILE_MATCH_ALL then return t.match == "all" end
+        if k == TILE_MATCH_ANY then return t.match ~= "all" end
+        if k == TILE_CA_ALL then return t.all == true end
+        if k == TILE_CA_DUR then return t.hasDuration == true end
+        if k == "dispel_you" then
+            if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
+            return (claim.dispel and true or false) and dm.dispelMode ~= "typed"
+        elseif k == "dispel_typed" then
+            if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
+            return (claim.dispel and true or false) and dm.dispelMode == "typed"
+        end
+        -- Two flavors of ONE nonplayer category (global dm.nonplayerMode).
+        if k == "nonplayer" or k == "anyplayer" then
+            if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
+            if neg then return NegHas("nonplayer") end
+            return claim.nonplayer and true or false
+        end
+        if neg then return NegHas(k) end
+        return claim[k] and true or false
+    end
+    EllesmereUI.CompareCheckItems(rgn, "Filters", items, FilterGet)
     local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
         rgn, 190, rgn:GetFrameLevel() + 2,
-        WithOwnerHints(TileLaneItems(t), t),
-        function(k, neg)
-            if k == TILE_MATCH_ALL then return t.match == "all" end
-            if k == TILE_MATCH_ANY then return t.match ~= "all" end
-            if k == TILE_CA_ALL then return t.all == true end
-            if k == TILE_CA_DUR then return t.hasDuration == true end
-            if k == "dispel_you" then
-                if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
-                return (claim.dispel and true or false) and dm.dispelMode ~= "typed"
-            elseif k == "dispel_typed" then
-                if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
-                return (claim.dispel and true or false) and dm.dispelMode == "typed"
-            end
-            -- Two flavors of ONE nonplayer category (global dm.nonplayerMode).
-            if k == "nonplayer" or k == "anyplayer" then
-                if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
-                if neg then return NegHas("nonplayer") end
-                return claim.nonplayer and true or false
-            end
-            if neg then return NegHas(k) end
-            return claim[k] and true or false
-        end,
+        items, FilterGet,
         function(k, v, neg)
             if k == TILE_MATCH_ANY or k == TILE_MATCH_ALL then
                 -- Radio pair: the clicked row wins whatever its checked state.
@@ -544,7 +561,8 @@ local function BuildTileFiltersDD(rgn, t, dm)
         EllesmereUI.L("These filters can never match together."),
         function() return not ns.DM_TileMatchEmpty(t) end)
 end
-local function BuildFxEffects(frame, sy, fxOwner)
+-- ownerFn() -> fxOwner in the profile that shows (Compare Profiles).
+local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PP or EllesmereUI.PanelPP
     if not (W and PP) then return sy end
@@ -566,15 +584,33 @@ local function BuildFxEffects(frame, sy, fxOwner)
 
     local GO = EllesmereUI.GlowOptions
 
+    -- Compare Profiles: entries bind by index; one the shown profile lacks
+    -- reads as unset, and Hold to Peek keeps A's extra ones (struck).
+    local function FxAt(i)
+        local o = ownerFn and ownerFn()
+        return o and o.fxList and o.fxList[i]
+    end
+    local CIA = EllesmereUI.CompareInA
+    local aList = CIA and CIA(function() local o = ownerFn and ownerFn(); return o and o.fxList end)
+    local n = math.max(#list, type(aList) == "table" and #aList or 0)
+    local inPeek = CIA and CIA(function() return true end)
+
     -- One "ICON EFFECTS" section block per list entry.
-    for bi = 1, #list do
+    for bi = 1, n do
         local e = list[bi]
+        local kept = not e
+        if kept then e = aList[bi] end
         if not e.filters then e.filters = {} end
+        local rowFrom = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(frame)
+        if ownerFn and EllesmereUI.CompareRebind then
+            EllesmereUI.CompareRebind(function() local x = FxAt(bi); if x then e = x end end)
+        end
 
         local hdrRgn
         hdrRgn, hh = W:SectionHeader(frame, "ICON EFFECTS", sy); sy = sy - hh
-        -- Remove X right after the section title text
-        if hdrRgn then
+        -- Remove X right after the section title text (none on a hidden
+        -- build's absorber row)
+        if hdrRgn and not EllesmereUI._prebuilding and not inPeek then
             local del = CreateFrame("Button", nil, hdrRgn)
             del:SetSize(14, 14)
             if hdrRgn._label then
@@ -619,7 +655,8 @@ local function BuildFxEffects(frame, sy, fxOwner)
             -- The SAME filter dropdown as Assigned Debuffs / tile panes
             -- (shared items incl. the split dispel entries + tooltips).
             if not e.filters then e.filters = {} end
-            BuildFilterCBDropdown(row._leftRegion, e.filters, DmTable() or {})
+            BuildFilterCBDropdown(row._leftRegion, e.filters, DmTable() or {},
+                ownerFn and function() return e.filters end)
         end
         GO.AttachInline(row._rightRegion, glowDesc)
 
@@ -650,31 +687,69 @@ local function BuildFxEffects(frame, sy, fxOwner)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
+        if rowFrom and ownerFn and EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(frame, rowFrom, function() return FxAt(bi) ~= nil end)
+        end
     end
 
-    -- "Add Icon Effects Per-Filter" accent text link (centered)
+    -- "Add Icon Effects Per-Filter" accent text link (centered); an entry
+    -- only the other profile has counts on a slot around it (Compare
+    -- Profiles; clear of the override marks at the row's right edge).
     do
-        local ar, ag, ab = 1, 0.82, 0.30
-        if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
-        local addBtn = CreateFrame("Button", nil, frame)
-        addBtn:SetHeight(22)
-        addBtn:SetPoint("TOP", frame, "TOP", 0, sy - 17)
-        addBtn:SetFrameLevel(frame:GetFrameLevel() + 2)
-        local lbl = addBtn:CreateFontString(nil, "OVERLAY")
-        local fp = (EllesmereUI.GetFontPath("options")) or "Fonts\\FRIZQT__.TTF"
-        lbl:SetFont(fp, 16, "")
-        lbl:SetPoint("CENTER", addBtn, "CENTER", 0, 0)
-        lbl:SetText(EllesmereUI.L("Add Icon Effects Per-Filter"))
-        lbl:SetTextColor(ar, ag, ab)
-        lbl:SetAlpha(0.9)
-        addBtn:SetWidth(lbl:GetStringWidth() + 8)
-        addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
-        addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
-        addBtn:SetScript("OnClick", function()
-            if not fxOwner.fxList then fxOwner.fxList = {} end
-            fxOwner.fxList[#fxOwner.fxList + 1] = { filters = {} }
-            EllesmereUI:RefreshPage(true)
-        end)
+        -- A hidden build only counts the slot's entries: no link, a bare table.
+        local addBtn
+        if not EllesmereUI._prebuilding then
+            local ar, ag, ab = 1, 0.82, 0.30
+            if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
+            addBtn = CreateFrame("Button", nil, frame)
+            addBtn:SetHeight(22)
+            addBtn:SetPoint("TOP", frame, "TOP", 0, sy - 17)
+            addBtn:SetFrameLevel(frame:GetFrameLevel() + 2)
+            local lbl = addBtn:CreateFontString(nil, "OVERLAY")
+            local fp = (EllesmereUI.GetFontPath("options")) or "Fonts\\FRIZQT__.TTF"
+            lbl:SetFont(fp, 16, "")
+            lbl:SetPoint("CENTER", addBtn, "CENTER", 0, 0)
+            lbl:SetText(EllesmereUI.L("Add Icon Effects Per-Filter"))
+            lbl:SetTextColor(ar, ag, ab)
+            lbl:SetAlpha(0.9)
+            addBtn:SetWidth(lbl:GetStringWidth() + 8)
+            addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
+            addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
+            addBtn:SetScript("OnClick", function()
+                if not fxOwner.fxList then fxOwner.fxList = {} end
+                fxOwner.fxList[#fxOwner.fxList + 1] = { filters = {} }
+                EllesmereUI:RefreshPage(true)
+            end)
+        end
+        if ownerFn and EllesmereUI.CompareItems then
+            local slot = {}
+            if addBtn then
+                slot = CreateFrame("Frame", nil, frame)
+                slot:SetPoint("TOPLEFT", addBtn, "TOPLEFT", -36, 9)
+                slot:SetPoint("BOTTOMRIGHT", addBtn, "BOTTOMRIGHT", 36, -9)
+            end
+            EllesmereUI.CompareItems(slot, "Add Icon Effects Per-Filter", function()
+                local o, out = ownerFn(), {}
+                local l = o and o.fxList or {}
+                for i = n + 1, #l do
+                    out[#out + 1] = { key = i, text = EllesmereUI.Lf("Icon Effects %1$d", i), value = l[i] }
+                end
+                return out
+            end, function(i, e)
+                -- an import appends the other profile's entry; undo removes it
+                local o = ownerFn()
+                if not o then return end
+                o.fxList = o.fxList or {}
+                if e then
+                    if i == #o.fxList + 1 then o.fxList[i] = e end
+                elseif o.fxList[i] then table.remove(o.fxList, i) end
+                if ns.ReloadFrames then ns.ReloadFrames() end
+            end, function(i)
+                -- entries keep their number: the ones before it come first
+                local o = ownerFn()
+                if i > #(o and o.fxList or {}) + 1 then return "Import the entries before it first" end
+            end)
+        end
         sy = sy - 17 - 22 - 8
     end
     return sy
@@ -700,6 +775,8 @@ local function BuildBaseDetailDM(frame, fontPath)
     local p = DmProfile()
     local dm = DmTable()
     if not (W and p and dm) then return 0 end
+    -- Compare Profiles: the getters below read the other profile while it shows.
+    EllesmereUI.CompareRebind(function() p = DmProfile() or p; dm = DmTable() or dm end)
     frame._showRowDivider = true
     local sy, hh = 0, 0
     -- A local _: the global _ would hold the last row, and through it the page.
@@ -866,31 +943,32 @@ local function BuildBaseDetailDM(frame, fontPath)
             end
             return false
         end
+        local function FilterGet(k, neg)
+            if k == DM_ALL_KEY then return AllOn() end
+            if k == DM_DUR_KEY then return dm.hasDuration == true end
+            if k == DM_HIDE_EXH then return p.hideLustDebuff ~= false end
+            if k == DM_MATCH_ALL then return dm.match == "all" end
+            if k == DM_MATCH_ANY then return dm.match ~= "all" end
+            if k == "dispel_you" then
+                if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
+                return dm.dispel == true and dm.dispelMode ~= "typed"
+            elseif k == "dispel_typed" then
+                if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
+                return dm.dispel == true and dm.dispelMode == "typed"
+            end
+            -- Two flavors of ONE nonplayer category (dm.nonplayerMode).
+            if k == "nonplayer" or k == "anyplayer" then
+                if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
+                if neg then return NegHas("nonplayer") end
+                return dm.nonplayer == true
+            end
+            if neg then return NegHas(k) end
+            return dm[k] == true
+        end
+        EllesmereUI.CompareCheckItems(rgn, "Filters", FILTER_ITEMS, FilterGet)
         local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
-            FILTER_ITEMS,
-            function(k, neg)
-                if k == DM_ALL_KEY then return AllOn() end
-                if k == DM_DUR_KEY then return dm.hasDuration == true end
-                if k == DM_HIDE_EXH then return p.hideLustDebuff ~= false end
-                if k == DM_MATCH_ALL then return dm.match == "all" end
-                if k == DM_MATCH_ANY then return dm.match ~= "all" end
-                if k == "dispel_you" then
-                    if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
-                    return dm.dispel == true and dm.dispelMode ~= "typed"
-                elseif k == "dispel_typed" then
-                    if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
-                    return dm.dispel == true and dm.dispelMode == "typed"
-                end
-                -- Two flavors of ONE nonplayer category (dm.nonplayerMode).
-                if k == "nonplayer" or k == "anyplayer" then
-                    if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
-                    if neg then return NegHas("nonplayer") end
-                    return dm.nonplayer == true
-                end
-                if neg then return NegHas(k) end
-                return dm[k] == true
-            end,
+            FILTER_ITEMS, FilterGet,
             function(k, v, neg)
                 if k == DM_ALL_KEY then
                     -- Lanes persist across mode flips (the hide lane subtracts in
@@ -1155,13 +1233,23 @@ local function BuildBaseDetailDM(frame, fontPath)
         end
     end
 
-    sy = BuildFxEffects(frame, sy, dm)
+    sy = BuildFxEffects(frame, sy, dm, DmTable)
     return sy
 end
 
 local function BuildTileDetail(frame, fontPath, t)
     local W = EllesmereUI.Widgets
     if not W then return 0 end
+    -- Compare Profiles: the same tile (by id) in the profile that shows
+    -- (in the bucket this build shows: a pass job moves the selection meanwhile)
+    local tileId, bucket = t.id, dmSpecSel
+    local function TileNow()
+        local list = ns.DM_BucketTiles and ns.DM_BucketTiles(bucket)
+        for i = 1, #(list or {}) do
+            if list[i].id == tileId then return list[i] end
+        end
+    end
+    EllesmereUI.CompareRebind(function() t = TileNow() or t end)
     frame._showRowDivider = true
     local sy, hh = 0, 0
     -- A local _: the global _ would hold the last row, and through it the page.
@@ -1175,6 +1263,7 @@ local function BuildTileDetail(frame, fontPath, t)
         -- (nil = inherit; getters show the effective value).
         local p = DmProfile() or {}
         local dm = DmTable() or {}
+        EllesmereUI.CompareRebind(function() p = DmProfile() or p; dm = DmTable() or dm end)
         local function TEff(key, baseKey, default)
             local v = t[key]
             if key == "borderSizePx" and v == nil and (t.borderSize ~= nil or t.borderTexture ~= nil) then return false end
@@ -1203,7 +1292,7 @@ local function BuildTileDetail(frame, fontPath, t)
                 function() return t.maxDurSec end,
                 function(v) t.maxDurSec = v end,
                 DmApply)); sy = sy - hh
-        BuildTileFiltersDD(fRow._leftRegion, t, dm)
+        BuildTileFiltersDD(fRow._leftRegion, t, dm, TileNow)
 
         _, hh = W:SectionHeader(frame, "CORE", sy); sy = sy - hh
 
@@ -1384,7 +1473,7 @@ local function BuildTileDetail(frame, fontPath, t)
                 { type = "label", text = "" }); sy = sy - hh
         end
 
-        sy = BuildFxEffects(frame, sy, t)
+        sy = BuildFxEffects(frame, sy, t, TileNow)
         return sy
     end
 
@@ -1404,7 +1493,7 @@ local function BuildTileDetail(frame, fontPath, t)
           setValue = function() end },
         glowDesc and GO.DropdownSpec(glowDesc, "Glow")
             or { type = "label", text = (t.type == "bar" or t.type == "glow") and "" or "Color" }); sy = sy - hh
-    BuildTileFiltersDD(catRow._leftRegion, t, DmTable() or {})
+    BuildTileFiltersDD(catRow._leftRegion, t, DmTable() or {}, TileNow)
     if glowDesc then
         GO.AttachInline(catRow._rightRegion, glowDesc)
     elseif t.type ~= "bar" then
@@ -2101,14 +2190,154 @@ function ns.DMP_RefreshPreview()
     pv._dmGlowUsed = nil
 end
 
+-- Compare Profiles: one variant per Debuff Manager entry ("base", then every
+-- tile id of every editing-spec bucket). The setter selects the entry in its
+-- own bucket; restore puts the sidebar selection back as it was when read.
+function ns.DMP_CompareVariants()
+    -- Read only: DmTable() would create the table.
+    local p = DmProfile()
+    if not p then return nil end
+    local dm = p.dmDebuff or {}
+    local keys, names, buckets = { "base" }, { base = L("Base Icons") }, { base = "allspecs" }
+    local function AddList(list, bucket)
+        for i = 1, #(list or {}) do
+            local t = list[i]
+            if t.id ~= nil and not names[t.id] then
+                keys[#keys + 1], names[t.id], buckets[t.id] = t.id, TileName(t), bucket
+            end
+        end
+    end
+    AddList(dm.tiles, "allspecs")
+    local order = {}
+    for bk in pairs(dm.specTiles or {}) do order[#order + 1] = bk end
+    table.sort(order)
+    for _, bk in ipairs(order) do AddList(dm.specTiles[bk].tiles, bk) end
+    -- An inherited row shows its owner entry: that entry's key.
+    local cur = dmInhSel and dmInhSel.id or dmSel
+    if not names[cur] then cur = nil end
+    local spec, sel = dmSpecSel, dmSel
+    local inh = dmInhSel and { group = dmInhSel.group, id = dmInhSel.id }
+    return {
+        keys = keys, currentKey = cur,
+        label = function(k) return names[k] end,
+        -- the Editing Spec entry a tile sits in
+        group = function(k) return buckets[k] end,
+        -- entries are paired by number: B's copy has A's (DMP_CompareAlign)
+        byContent = function() return true end,
+        -- No page refresh: Compare calls it inside its profile swap.
+        setter = function(k)
+            dmSel, dmInhSel, dmSpecSel = k, nil, buckets[k] or "allspecs"
+        end,
+        restore = function()
+            dmSpecSel, dmSel = spec, sel
+            dmInhSel = inh and { group = inh.group, id = inh.id }
+        end,
+    }
+end
+
+-- Compare Profiles: B's copy takes A's tile numbers (one counter for every
+-- bucket); the per-spec disables follow. Writes the copy only.
+do
+    local function Tiles(p, bk)
+        local dm = p and p.dmDebuff
+        if type(dm) ~= "table" then return nil end
+        if bk == "allspecs" then return dm.tiles end
+        local b = type(dm.specTiles) == "table" and dm.specTiles[bk]
+        return type(b) == "table" and b.tiles or nil
+    end
+    function ns.DMP_CompareAlign(copy, live)
+        local dm, la = copy.dmDebuff, live and live.dmDebuff or {}
+        if type(dm) ~= "table" then return end
+        local function Same(a, b) return a.type == b.type and a.name == b.name end
+        local groups, dead = {}, {}
+        local buckets = { allspecs = true }
+        for bk in pairs(dm.specTiles or {}) do buckets[bk] = true end
+        for bk, b in pairs(la.specTiles or {}) do
+            buckets[bk] = true
+            for id in pairs(type(b) == "table" and b.inhDis or {}) do dead[id] = true end
+        end
+        local order = {}
+        for bk in pairs(buckets) do order[#order + 1] = bk end
+        table.sort(order)
+        for i, bk in ipairs(order) do groups[i] = { a = Tiles(live, bk), b = Tiles(copy, bk), same = Same } end
+        local map = EllesmereUI.CompareRenumber(groups, la.nextTileId, dead)
+        for _, b in pairs(dm.specTiles or {}) do
+            if type(b) == "table" and type(b.inhDis) == "table" then
+                local t = {}
+                for id, v in pairs(b.inhDis) do
+                    if type(id) ~= "number" then t[id] = v elseif map[id] then t[map[id]] = v end
+                end
+                b.inhDis = t
+            end
+        end
+    end
+
+    -- The tiles only B has (EllesmereUI.CompareGhostTiles).
+    local function Find(e)
+        for _, t in ipairs(Tiles(DmProfile(), e.bucket) or {}) do if t.id == e.src.id then return t end end
+    end
+    EllesmereUI._compareTiles = EllesmereUI._compareTiles or {}
+    local pages = EllesmereUI._compareTiles.EllesmereUIRaidFrames or {}
+    EllesmereUI._compareTiles.EllesmereUIRaidFrames = pages
+    pages["Debuff Manager"] = {
+        title = "New indicators", new = "New indicator", keep = { nextTileId = true }, after = DmApply,
+        entries = function(p)
+            local out = {}
+            local function Add(bk, group)
+                for _, t in ipairs(Tiles(p, bk) or {}) do
+                    if t.id ~= nil then out[#out + 1] = { key = t.id, bucket = bk, src = t, name = TileName(t), group = group } end
+                end
+            end
+            Add(dmSpecSel)
+            for _, g in ipairs(ns.BM_InheritedGroupsFor and ns.BM_InheritedGroupsFor(dmSpecSel, true) or {}) do
+                local info = ns.BM_GROUP_BUCKET_INFO and ns.BM_GROUP_BUCKET_INFO[g]
+                Add(g, info and L(info.name) or g)
+            end
+            return out
+        end,
+        face = function(t)
+            local head = L(TYPE_NAMES[t.type] or t.type)
+            if t.type == "icons" or t.type == "square" or t.type == "bar" then
+                head = head .. ", " .. L(POS_VALUES[t.position or "top"] or "")
+            end
+            return TileFaceTexture(t), { head, TileSubtitle(t) }
+        end,
+        has = function(e) return Find(e) ~= nil end,
+        add = function(e)
+            local id = e.src.id
+            local t = not Find(e) and ns.DM_AddTile(e.src.type, e.bucket)
+            if not t then return end
+            for k in pairs(t) do t[k] = nil end
+            for k, v in pairs(CopyTable(e.src)) do t[k] = v end
+            local dm = DmTable()
+            dm.nextTileId = max(dm.nextTileId or 1, id + 1)
+        end,
+    }
+end
+
 function ns.DMP_BuildPage(pageName, parent, yOffset)
+    -- A Compare hidden build: the selected entry's rows on `parent`, with
+    -- none of the page's live parts (root, preview, override prelude, undo view).
+    if EllesmereUI._comparePrebuild then
+        local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
+        if dmSel ~= "base" then
+            local list = ns.DM_BucketTiles and ns.DM_BucketTiles(dmSpecSel) or {}
+            for i = 1, #list do
+                if list[i].id == dmSel then return math.abs(BuildTileDetail(parent, fontPath, list[i]) or 0) end
+            end
+            return 0
+        end
+        return math.abs(BuildBaseDetailDM(parent, fontPath) or 0)
+    end
     local scrollFrame = EllesmereUI._scrollFrame
     if not scrollFrame then return 0 end
     local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
     local PP = EllesmereUI.PanelPP
 
     local parentW = scrollFrame:GetWidth()
-    local fullH = scrollFrame:GetHeight()
+    -- Compare Profiles' preview banner covers the page's top
+    local cmpTop = EllesmereUI.ComparePreviewTop and EllesmereUI.ComparePreviewTop() or 0
+    local fullH = scrollFrame:GetHeight() - cmpTop
     local sidebarW = floor(parentW * 0.28)
     local leftW = parentW - sidebarW
 
@@ -2119,6 +2348,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     -- it again; its reset is the previous render's teardown.
     local outerRoot = PoolKept(ns, "dmRoot", "Frame", scrollFrame)
     outerRoot:SetAllPoints(scrollFrame)
+    if cmpTop > 0 then outerRoot:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, -cmpTop) end
     outerRoot:SetFrameLevel(scrollFrame:GetFrameLevel() + 5)
     if ns._dmAddPopup then ns._dmAddPopup:Hide() end
     if EllesmereUI._pickMenu then EllesmereUI._pickMenu:Hide() end
@@ -2219,6 +2449,8 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
 
     local p = DmProfile()
     if not p then EllesmereUI._EndRootRender("rf.dm"); return 0 end
+    -- Compare Profiles: the getters below read the other profile while it shows.
+    EllesmereUI.CompareRebind(function() p = DmProfile() or p end)
 
     -- No header bar (matches the redesigned Buff Manager page): content
     -- starts at the top of the viewport.
@@ -2254,16 +2486,26 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     end)
 
     local tileY = 0
+    -- A sidebar tile with its Compare Profiles count (opts.cmpKey: the
+    -- entry's key, as DMP_CompareVariants names it).
+    local function Tile(y, opts)
+        local h, tile = EllesmereUI.BuildManagerTile(sidebarChild, y, opts)
+        if EllesmereUI.CompareTile then
+            EllesmereUI.CompareTile(tile, "EllesmereUIRaidFrames", "Debuff Manager", opts.cmpKey)
+        end
+        return h
+    end
 
     -- Pinned Base Icons tile (All Specs view): undeletable, no toggle (an
     -- empty grid is expressed through the filters).
     if baseOwn then
-        tileY = tileY - EllesmereUI.BuildManagerTile(sidebarChild, tileY, {
+        tileY = tileY - Tile(tileY, {
             width = sidebarW, fontPath = fontPath,
             icon = SampleDebuffTexture(1),
             title = L("Base Icons"),
             posText = "(" .. L(POS_VALUES[p.debuffPosition or "bottomright"] or "") .. ")",
             subtitle = L("The standard debuff grid"),
+            cmpKey = "base",
             selected = (dmSel == "base" and not dmInhSel),
             enabled = true,
             onSelect = function()
@@ -2276,12 +2518,13 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         -- Concrete spec view: the All Specs base grid as an INHERITED row
         -- (read-only here; the pill is this spec's own on/off).
         local disHere = ns.DM_BaseDisabled and ns.DM_BaseDisabled(dmSpecSel)
-        tileY = tileY - EllesmereUI.BuildManagerTile(sidebarChild, tileY, {
+        tileY = tileY - Tile(tileY, {
             width = sidebarW, fontPath = fontPath,
             icon = SampleDebuffTexture(1),
             title = L("Base Icons"),
             posText = "(" .. L(POS_VALUES[p.debuffPosition or "bottomright"] or "") .. ")",
             subtitle = allSpecsName,
+            cmpKey = "base",
             inheritedTooltip = EllesmereUI.Lf("Inherited from %1$s. Editable only there.", allSpecsName),
             selected = inhSelBase,
             enabled = (not disHere) and true or false,
@@ -2313,12 +2556,13 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                     posText = "(" .. L(POS_VALUES[t.position or "top"] or "") .. ")"
                 end
                 local disHere = ns.DM_InhDisabled and ns.DM_InhDisabled(dmSpecSel, t.id)
-                tileY = tileY - EllesmereUI.BuildManagerTile(sidebarChild, tileY, {
+                tileY = tileY - Tile(tileY, {
                     width = sidebarW, fontPath = fontPath,
                     icon = TileFaceTexture(t),
                     title = TileName(t),
                     posText = posText,
                     subtitle = gname,
+                    cmpKey = t.id,
                     inheritedTooltip = EllesmereUI.Lf("Inherited from %1$s. Editable only there.", gname),
                     selected = (dmInhSel and dmInhSel.group == gkey
                         and dmInhSel.id == t.id) and true or false,
@@ -2350,7 +2594,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         if t.type == "icons" or t.type == "square" or t.type == "bar" then
             posText = "(" .. L(POS_VALUES[t.position or "top"] or "") .. ")"
         end
-        tileY = tileY - EllesmereUI.BuildManagerTile(sidebarChild, tileY, {
+        tileY = tileY - Tile(tileY, {
             width = sidebarW, fontPath = fontPath,
             icon = TileFaceTexture(t),
             -- User-typed name over the type-name default. Display-only
@@ -2360,6 +2604,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
             posText = posText,
             -- Live: filter and Match Mode clicks refresh without a rebuild.
             subtitleFn = function() return TileSubtitle(t) end,
+            cmpKey = t.id,
             selected = (dmSel == t.id and not dmInhSel),
             enabled = t.enabled and true or false,
             showToggle = true,
@@ -2423,6 +2668,11 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         })
     end
 
+    -- Compare Profiles: the tiles only the other profile has
+    if EllesmereUI.CompareGhostTiles then
+        tileY = EllesmereUI.CompareGhostTiles(sidebarChild, tileY, { width = sidebarW, fontPath = fontPath })
+    end
+
     -------------------------------------------------------------------
     --  "Add New" button at bottom of sidebar tiles (BM parity: green
     --  accent button + dark type-picker popup on the BM popup chrome)
@@ -2450,6 +2700,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         addLabel:SetPoint("CENTER")
         addLabel:SetText(L("Add New"))
         addLabel:SetTextColor(1, 1, 1)
+        EllesmereUI.DimInPreview(addBtn)
 
         addBtn:SetScript("OnEnter", function()
             addBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 1)
@@ -2668,6 +2919,13 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     --  + accent title) + scrollable settings below -- a clone of the BM
     --  page's left column, band split 65/35 like the BM's.
     -------------------------------------------------------------------
+    -- (other: a Compare Profiles preview builds it from the other profile, with
+    -- the entry only that one has selected)
+    local function LeftColumn(other)
+    local tiles, inhSelTile, inhSelBase = tiles, inhSelTile, inhSelBase
+    if other then
+        tiles, inhSelTile, inhSelBase = ns.DM_BucketTiles and ns.DM_BucketTiles(dmSpecSel) or {}, nil, false
+    end
     local PAD = 20
     local leftFixed = CreateFrame("Frame", nil, root)
     leftFixed:SetSize(leftW, 10) -- height set after content
@@ -2686,6 +2944,9 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
           overrideTips = { raid = ovRaid, party = ovParty } })
     ns._dmPreviewFrame = pvFrame
     pvFrame._dmFontPath = fontPath
+    -- Hold to Peek at an entry the other profile lacks
+    local peekGone = EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone()
+    if peekGone then pvFrame:SetAlpha(0.35) end
 
     -- Eyeball toggle: show all tiles at full opacity (BM parity)
     do
@@ -2762,6 +3023,18 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         -- Switches the view only: no undo step (a step keeps its own view).
         specDD._undoView = true
         specDD:SetPoint("TOP", specLabel, "BOTTOM", 0, -7)
+        -- Compare Profiles: each spec counts its differing entries
+        if EllesmereUI.CompareGroupMenu then
+            EllesmereUI.CompareGroupMenu(specDD, "EllesmereUIRaidFrames", "Debuff Manager", specDDValues._menuOpts)
+        end
+        -- a previewed tile the other profile keeps in another group
+        local fromGroup = other and EllesmereUI.ComparePreviewGroup()
+        if fromGroup then
+            local c = EllesmereUI.COMPARE_RGB
+            local fromFS = EllesmereUI.MakeFont(leftFixed, 11, nil, c[1], c[2], c[3], 1)
+            fromFS:SetPoint("TOP", specDD, "BOTTOM", 0, -6)
+            fromFS:SetText(EllesmereUI.Lf("Preview from %1$s", fromGroup))
+        end
     end
 
     -- No text under the DM preview (user call 2026-07-24): the "Edit
@@ -2808,7 +3081,10 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     -- Group views (not All Specs, not a concrete spec) list no base grid: a
     -- "base" selection there means nothing is selected.
     local groupEmpty = (dmSel == "base" and not dmInhSel and not baseOwn and not baseInherited)
-    if dmInhSel and inhSelTile then
+    if peekGone then
+        settingsTitle:SetText("")
+        subTitle:SetText("")
+    elseif dmInhSel and inhSelTile then
         local ginfo2 = ns.BM_GROUP_BUCKET_INFO and ns.BM_GROUP_BUCKET_INFO[dmInhSel.group]
         local gname2 = ginfo2 and L(ginfo2.name) or dmInhSel.group
         settingsTitle:SetTextColor(0.55, 0.72, 1)
@@ -2899,7 +3175,9 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
 
     -- Detail rows build inside the scroll child
     local sy
-    if dmInhSel and inhSelTile then
+    if peekGone and EllesmereUI.ComparePeekNote(settingsChild, -60) then
+        sy = -100
+    elseif dmInhSel and inhSelTile then
         local ginfo2 = ns.BM_GROUP_BUCKET_INFO and ns.BM_GROUP_BUCKET_INFO[dmInhSel.group]
         local gname2 = ginfo2 and L(ginfo2.name) or dmInhSel.group
         sy = BuildInheritedPane(gname2, dmInhSel.group, dmInhSel.id)
@@ -2928,6 +3206,8 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
 
     -- First render of the preview content
     if ns.DMP_RefreshPreview then ns.DMP_RefreshPreview() end
+    end
+    if EllesmereUI.ComparePreviewPart then EllesmereUI.ComparePreviewPart(LeftColumn) else LeftColumn() end
 
     -- Override-session overlay (mirror of the Buff Manager page's): built
     -- LAST so it covers the whole page incl. the sidebar. High frame level;
@@ -3087,13 +3367,16 @@ function ns.BMP_ShowFilterEditor(show, hide)
     end
     if not fdSel and filters[1] then fdSel = filters[1].id end
 
+    -- Compare Profiles counts a filter's name and spells
     local function Rebuild()
         ns.BMP_ShowFilterEditor()
+        if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
     end
     local function Apply()
         if ns.BM2_Invalidate then ns.BM2_Invalidate() end
         if ns.ReloadFrames then ns.ReloadFrames() end
         if ns.BM2_RanksEnabled() then EllesmereUI:RefreshPage() end
+        if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
     end
     -- The standard input popup is a lazily-created singleton that predates
     -- this (later-created) editor, so at equal strata it renders BEHIND it.
@@ -3723,6 +4006,12 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PP or EllesmereUI.PanelPP
     if not (W and PP) then return sy end
+    -- Compare Profiles: the closures below read the indicator of the profile read
+    -- (in the bucket this build shows: a pass job moves the selection meanwhile)
+    if EllesmereUI.CompareRebind and ns.BM_RawIndicator then
+        local bucket = ns._bmSelectedSpecKey
+        EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(bucket, ind.id) or ind end)
+    end
     local hh
     local _r
     _r, hh = W:SectionHeader(parent, "ASSIGNED BUFFS", sy); sy = sy - hh
@@ -3784,53 +4073,145 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             end
             return items
         end
+        local function FilterGet(k, neg)
+            if neg then
+                return ind.negFilters and ind.negFilters[k] == true
+            end
+            return ind.filters and ind.filters[k] and true or false
+        end
+        local function FilterSet(k, v, neg)
+            local hadSources = HasRankSources()
+            local hadDefault = ns.BM2_RanksEnabled() and ns.BM2_HasDefaultFilter(ind)
+            -- Two-lane write: checking one lane clears the other.
+            if neg then
+                ind.negFilters = ind.negFilters or {}
+                ind.negFilters[k] = v and true or nil
+                if not next(ind.negFilters) then ind.negFilters = nil end
+                if v and ind.filters then ind.filters[k] = nil end
+            else
+                if not ind.filters then ind.filters = {} end
+                ind.filters[k] = v and true or nil
+                if v and ind.negFilters then
+                    ind.negFilters[k] = nil
+                    if not next(ind.negFilters) then ind.negFilters = nil end
+                end
+            end
+            UpdateRankChoices()
+            if ns.BM2_Invalidate then ns.BM2_Invalidate() end
+            -- Frames and preview now, then the selected tile's icon and
+            -- spell list (a widget refresh keeps this menu open).
+            if ns._bmReloadAndUpdate then
+                ns._bmReloadAndUpdate()
+            elseif ns.ReloadFrames then
+                ns.ReloadFrames()
+            end
+            EllesmereUI:RefreshPage()
+            if ns.BM2_RanksEnabled()
+                and (hadSources ~= HasRankSources() or hadDefault ~= ns.BM2_HasDefaultFilter(ind)) then
+                C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+            end
+        end
+        local function FiltersUndone()
+            UpdateRankChoices()
+            if ns.BM2_Invalidate then ns.BM2_Invalidate() end
+            if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate() elseif ns.ReloadFrames then ns.ReloadFrames() end
+            if ns.BM2_RanksEnabled() then EllesmereUI:RefreshPage(true) end
+        end
+        -- Compare Profiles: both lanes of every filter in the saved library (read
+        -- as saved: BM2_Filters writes), paired by name, a shipped one by its key:
+        -- each profile numbers its filters itself. One only the other profile uses
+        -- here is an element of its own; its import creates the filter in A.
+        if EllesmereUI.CompareItems then
+            local function Lib()
+                local p = ns.db and ns.db.profile
+                return p and type(p.bm2) == "table" and type(p.bm2.filters) == "table" and p.bm2.filters.list or {}
+            end
+            local function KeyOf(f) return type(f.preset) == "string" and "p:" .. f.preset or "n:" .. tostring(f.name) end
+            local function Find(key)
+                for _, f in ipairs(Lib()) do if KeyOf(f) == key then return f end end
+            end
+            -- Filled when Compare reads the boxes, which it does before the elements.
+            local boxed = {}
+            local function Items()
+                local items = {}
+                for _, f in ipairs(Lib()) do
+                    local key = KeyOf(f)
+                    if not boxed[key] and not ns.BM2_HiddenPresetFilter(f.id) then
+                        boxed[key] = true
+                        items[#items + 1] = { key = key, label = f.name, dual = true }
+                    end
+                end
+                return items
+            end
+            EllesmereUI.CompareCheckItems(rgn, "Filters", Items, function(key, neg)
+                local f = Find(key)
+                return f ~= nil and FilterGet(f.id, neg) or false
+            end, nil, function(key, v, neg)
+                local f = Find(key)
+                if f then FilterSet(f.id, v, neg) end
+            end)
+            EllesmereUI.CompareItems(rgn, "Filters", function()
+                local out, seen = {}, {}
+                for _, f in ipairs(Lib()) do
+                    local key = KeyOf(f)
+                    local lane = not (boxed[key] or seen[key] or ns.BM2_HiddenPresetFilter(f.id))
+                        and (FilterGet(f.id, true) and "hide" or FilterGet(f.id) and "show") or nil
+                    seen[key] = true
+                    if lane then
+                        -- without its number: A holds the filter under its own
+                        local data = {}
+                        for k, v in pairs(f) do if k ~= "id" then data[k] = v end end
+                        out[#out + 1] = { key = key, text = f.name, value = lane,
+                            chip = EllesmereUI.L(lane == "hide" and "Hide" or "Show"), copy = { lane = lane, filter = data } }
+                    end
+                end
+                -- the spells of a filter both have (as ns.PABMP_CompareFilters): ticked ones count
+                wipe(seen)
+                for _, f in ipairs(Lib()) do
+                    local key = KeyOf(f)
+                    if boxed[key] and not seen[key] then
+                        local on, n = {}, 0
+                        for id, v in pairs(f.spells or {}) do if v then on[id], n = true, n + 1 end end
+                        out[#out + 1] = { key = "s:" .. key, text = EllesmereUI.Lf("Filter '%1$s': spells", f.name), value = on,
+                            chip = n .. " " .. EllesmereUI.L("spells"), pairOnly = true, diffTip = EllesmereUI.CompareSpellDiff,
+                            idle = not (FilterGet(f.id, true) or FilterGet(f.id)),
+                            copy = { spells = f.spells or {}, custom = f.custom or {}, exact = f.exact } }
+                    end
+                    seen[key] = true
+                end
+                return out
+            end, function(key, data)
+                local DeepCopy = EllesmereUI.Lite.DeepCopy
+                if key:sub(1, 2) == "s:" then
+                    local f = Find(key:sub(3))
+                    if f and type(data) == "table" then
+                        f.spells, f.custom = DeepCopy(data.spells), DeepCopy(data.custom)
+                        f.exact = data.exact and DeepCopy(data.exact) or nil
+                        if ns.BM2_Invalidate then ns.BM2_Invalidate() end
+                    end
+                    return
+                end
+                local f = Find(key)
+                if type(data) ~= "table" then
+                    -- an undo without the import's step: the lanes go off
+                    if f then FilterSet(f.id, false, true); FilterSet(f.id, false) end
+                    return
+                end
+                if not f and type(data.filter) == "table" then
+                    f = ns.BM2_AddFilter(data.filter.name)
+                    for k, v in pairs(f and data.filter or {}) do
+                        f[k] = type(v) == "table" and DeepCopy(v) or v
+                    end
+                end
+                if f then FilterSet(f.id, true, data.lane == "hide" or nil) end
+            end, nil, true, FiltersUndone)
+        end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
             FilterItems,
-            function(k, neg)
-                if neg then
-                    return ind.negFilters and ind.negFilters[k] == true
-                end
-                return ind.filters and ind.filters[k] and true or false
-            end,
-            function(k, v, neg)
-                local hadSources = HasRankSources()
-                local hadDefault = ns.BM2_RanksEnabled() and ns.BM2_HasDefaultFilter(ind)
-                -- Two-lane write: checking one lane clears the other.
-                if neg then
-                    ind.negFilters = ind.negFilters or {}
-                    ind.negFilters[k] = v and true or nil
-                    if not next(ind.negFilters) then ind.negFilters = nil end
-                    if v and ind.filters then ind.filters[k] = nil end
-                else
-                    if not ind.filters then ind.filters = {} end
-                    ind.filters[k] = v and true or nil
-                    if v and ind.negFilters then
-                        ind.negFilters[k] = nil
-                        if not next(ind.negFilters) then ind.negFilters = nil end
-                    end
-                end
-                UpdateRankChoices()
-                if ns.BM2_Invalidate then ns.BM2_Invalidate() end
-                -- Frames and preview now, then the selected tile's icon and
-                -- spell list (a widget refresh keeps this menu open).
-                if ns._bmReloadAndUpdate then
-                    ns._bmReloadAndUpdate()
-                elseif ns.ReloadFrames then
-                    ns.ReloadFrames()
-                end
-                EllesmereUI:RefreshPage()
-                if ns.BM2_RanksEnabled()
-                    and (hadSources ~= HasRankSources() or hadDefault ~= ns.BM2_HasDefaultFilter(ind)) then
-                    C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
-                end
-            end,
-            nil, 12, nil, nil, nil, { undoDeep = function() return ind end, undoAfter = function()
-                UpdateRankChoices()
-                if ns.BM2_Invalidate then ns.BM2_Invalidate() end
-                if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate() elseif ns.ReloadFrames then ns.ReloadFrames() end
-                if ns.BM2_RanksEnabled() then EllesmereUI:RefreshPage(true) end
-            end })
+            FilterGet,
+            FilterSet,
+            nil, 12, nil, nil, nil, { undoDeep = function() return ind end, undoAfter = FiltersUndone })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -3889,6 +4270,21 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id) }
         end
         local function ByLabel(a, b) return a.label < b.label end
+        -- Compare Profiles: every direct spell, one element each (WoW Forever:
+        -- a family's ranks as one, under the menu's key)
+        if EllesmereUI.CompareItems then
+            EllesmereUI.CompareItems(rgn, "Extra Spells", function()
+                local out, seen = {}, {}
+                for _, sid in ipairs(ind.spells or {}) do
+                    local id = ns.BM2_ForeverPrimary(sid)
+                    if not seen[id] then
+                        seen[id] = true
+                        out[#out + 1] = { key = id, text = SpellEntry(id).label, value = true }
+                    end
+                end
+                return out
+            end, true)   -- an import ticks the id in the dropdown below
+        end
         local function ExtraItems()
             -- WoW Forever: a rank alternate stands for its family's primary
             -- (BM2_ResolveSpellsOwn), so Presets offers no second row for a
@@ -4004,7 +4400,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             local v = ind.showIn
             if ind.anchorTo ~= nil and ns.BM2_EffectiveShowIn then
                 local key = ns._bmSelectedSpecKey
-                v = ns.BM2_EffectiveShowIn(ind, key and ns.BM2_SpecInds and ns.BM2_SpecInds(key) or nil)
+                v = ns.BM2_EffectiveShowIn(ind, key and ((ns.BM_RawInds and ns.BM_RawInds(key))
+                    or (ns.BM2_SpecInds and ns.BM2_SpecInds(key))) or nil)
             end
             return (v == "raid" or v == "party") and v or "both"
         end,
@@ -4131,7 +4528,13 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                           if ns.ReloadFrames then ns.ReloadFrames() end
                       end,
                       disabled = function() return ind.customOrder ~= true end,
-                      disabledTooltip = "Custom Order" },
+                      disabledTooltip = "Custom Order",
+                      -- Compare Profiles: the arrangement in effect
+                      cmpOrder = function()
+                          local keys = {}
+                          for _, it in ipairs(OrderItems()) do keys[#keys + 1] = it.key end
+                          return keys
+                      end },
                 },
             })
         end

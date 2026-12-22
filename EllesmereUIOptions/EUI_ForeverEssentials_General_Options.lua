@@ -455,21 +455,24 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         row, h = W:DualRow(parent, y,
             Slot("First Name", "A module checked in both lists shows the full name."),
             Slot("Last Name", "A module checked in both lists shows the full name."));  y = y - h
+        -- A module that is switched off stays greyed out and out of "All".
+        local items = {}
+        for i = 1, #sources do
+            local src = sources[i]
+            items[i] = { key = i, label = src.text, tooltip = src.tooltip,
+                lockedFn = src.disabled, excludeFromSummaryFn = src.disabled,
+                lockedTooltip = src.disabled and function()
+                    if src.rawTooltip then return EllesmereUI.L(src.disabledTooltip) end
+                    return EllesmereUI.DisabledTooltip(src.disabledTooltip)
+                end or nil }
+        end
+        -- Whether a row value shows that part of the name ("mixed" shows neither box).
+        local function Has(m, part) return m == part or m == "full" end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(row._leftRegion, "First Name", items, function(i) return Has(sources[i].get(), "first") end)
+        EllesmereUI.CompareCheckItems(row._rightRegion, "Last Name", items, function(i) return Has(sources[i].get(), "last") end)
         if not EllesmereUI._prebuilding then
             local PP = EllesmereUI.PanelPP
-            -- A module that is switched off stays greyed out and out of "All".
-            local items = {}
-            for i = 1, #sources do
-                local src = sources[i]
-                items[i] = { key = i, label = src.text, tooltip = src.tooltip,
-                    lockedFn = src.disabled, excludeFromSummaryFn = src.disabled,
-                    lockedTooltip = src.disabled and function()
-                        if src.rawTooltip then return EllesmereUI.L(src.disabledTooltip) end
-                        return EllesmereUI.DisabledTooltip(src.disabledTooltip)
-                    end or nil }
-            end
-            -- Whether a row value shows that part of the name ("mixed" shows neither box).
-            local function Has(m, part) return m == part or m == "full" end
             local function List(rgn, part)
                 local other = (part == "first") and "last" or "first"
                 if rgn._control then rgn._control:Hide() end
@@ -809,17 +812,20 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                   apply = AF.Apply }
             );  y = y - h
 
+            local borderColorGet = function()
+                return AF.Get("borderR"), AF.Get("borderG"), AF.Get("borderB"), AF.Get("borderA")
+            end
+            local borderColorSet = function(r, g, b, a)
+                local c = AF.Cfg()
+                c.borderR, c.borderG, c.borderB, c.borderA = r, g, b, a or 1
+                AF.Apply()
+            end
+            EllesmereUI.PrebuildSwatchCapture(borderRow._rightRegion, borderColorGet, borderColorSet, true)
             if not EllesmereUI._prebuilding then
                 local rgn = borderRow._rightRegion
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                    function()
-                        return AF.Get("borderR"), AF.Get("borderG"), AF.Get("borderB"), AF.Get("borderA")
-                    end,
-                    function(r, g, b, a)
-                        local c = AF.Cfg()
-                        c.borderR, c.borderG, c.borderB, c.borderA = r, g, b, a or 1
-                        AF.Apply()
-                    end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                    borderColorGet,
+                    borderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -12, 0)
                 rgn._lastInline = swatch
                 EllesmereUI.RegisterWidgetRefresh(updateSwatch)

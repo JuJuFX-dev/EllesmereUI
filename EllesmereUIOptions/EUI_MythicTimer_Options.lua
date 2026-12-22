@@ -596,18 +596,21 @@ initFrame:SetScript("OnEvent", function(self)
                 })
                 end
                 -- Inline color swatch on Border Size (right region)
+                local borderColorGet = function()
+                    return Cfg("borderR") or 0, Cfg("borderG") or 0, Cfg("borderB") or 0, Cfg("borderA") or 1
+                end
+                local borderColorSet = function(r, g, b, a)
+                    local p = DB(); if p then ns.MTO_PickBorderColor(p, r, g, b, a) end
+                    ApplyBorder()
+                end
+                EllesmereUI.PrebuildSwatchCapture(bsRow._rightRegion, borderColorGet, borderColorSet, true)
                 if not EllesmereUI._prebuilding then
                     local rgn = bsRow._rightRegion
                     local ctrl = rgn._control
                     local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                         rgn, rgn:GetFrameLevel() + 3,
-                        function()
-                            return Cfg("borderR") or 0, Cfg("borderG") or 0, Cfg("borderB") or 0, Cfg("borderA") or 1
-                        end,
-                        function(r, g, b, a)
-                            local p = DB(); if p then ns.MTO_PickBorderColor(p, r, g, b, a) end
-                            ApplyBorder()
-                        end,
+                        borderColorGet,
+                        borderColorSet,
                         true, EllesmereUI.INLINE_SWATCH_SIZE)
                     PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
                     -- Disabled block: swallows clicks and shows the requirement tooltip.
@@ -635,19 +638,20 @@ initFrame:SetScript("OnEvent", function(self)
         -- + dimmed via overlay when isDisabled() is true, mirroring the cog pattern.
         local function _AttachInlineSwatch(rgn, colorKey, defR, defG, defB, afterSet, isDisabled, disabledTip)
             local PP = EllesmereUI.PanelPP
+            local function GetColor()
+                local c = Cfg(colorKey)
+                if c then return c.r or defR, c.g or defG, c.b or defB, 1 end
+                return defR, defG, defB, 1
+            end
+            local function SetColor(r, g, b)
+                Set(colorKey, { r = r, g = g, b = b })
+                if afterSet then afterSet(r, g, b) end
+                Refresh()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, GetColor, SetColor, false)
+            if EllesmereUI._prebuilding then return end
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local c = Cfg(colorKey)
-                    if c then return c.r or defR, c.g or defG, c.b or defB, 1 end
-                    return defR, defG, defB, 1
-                end,
-                function(r, g, b)
-                    Set(colorKey, { r = r, g = g, b = b })
-                    if afterSet then afterSet(r, g, b) end
-                    Refresh()
-                end,
-                false, 18)
+                rgn, rgn:GetFrameLevel() + 5, GetColor, SetColor, false, 18)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control or rgn, "LEFT", -8, 0)
             rgn._lastInline = swatch
             local block = CreateFrame("Frame", nil, swatch)
@@ -809,10 +813,8 @@ initFrame:SetScript("OnEvent", function(self)
               get=function() return Cfg("affixSize") or 12 end,
               set=function(v) Set("affixSize", v); Refresh() end },
         }, disabled = function() return Cfg("enabled") == false or Cfg("showAffixes") == false end, disabledTooltip = ModuleOr("Show Affix") })
-        if not EllesmereUI._prebuilding then
         _AttachInlineSwatch(row._leftRegion, "affixTextColor", 1, 1, 1, nil,
             function() return Cfg("enabled") == false or Cfg("showAffixes") == false end, "Show Affix")
-        end
         -- Title/Affix Spacing cog on Position (now the right-side widget)
         EllesmereUI.BuildInlineCog(row._rightRegion, { title = "Title/Affix Spacing", gap = 6, rows = {
             { type="slider", pixel=true, label="Death Gap", min=-10, max=30, step=1,
@@ -1060,19 +1062,15 @@ initFrame:SetScript("OnEvent", function(self)
               get=function() return Cfg("timerBarSegmentGap") or 2 end,
               set=function(v) Set("timerBarSegmentGap", v); Refresh() end },
         }, disabled = function() return Cfg("enabled") == false or Cfg("showTimerBar") == false end, disabledTooltip = ModuleOr("Show Timer Bar") })
-        if not EllesmereUI._prebuilding then
         _AttachInlineSwatch(row._leftRegion, "timerTickColor", 1, 1, 1, nil,
             function() return Cfg("enabled") == false or Cfg("showTimerBar") == false or (Cfg("timerBarStyle") or "TICKS") ~= "TICKS" end, "Ticks")
         p3attach(row._rightRegion)
-        end
         y = y - h
 
         -- Row 2: +2 Threshold | +1 Threshold
         row, h = W:DualRow(parent, y, p2cfg, p1cfg)
-        if not EllesmereUI._prebuilding then
         p2attach(row._leftRegion)
         p1attach(row._rightRegion)
-        end
         y = y - h
 
         _, h = W:SectionHeader(parent, "FORCES", y); y = y - h
@@ -1343,6 +1341,14 @@ initFrame:SetScript("OnEvent", function(self)
         if ns.TFB_Refresh then ns.TFB_Refresh() end
         PvRepaint(tfbPv)
     end
+    -- Compare Profiles' peek repaints the shown header sample under the other
+    -- profile, never the runtime bars (each repaint skips a hidden header).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIMythicTimer = function()
+        PvRepaint(tsbPv)
+        PvRepaint(tfbPv)
+        if ns._KT_PreviewRepaint then ns._KT_PreviewRepaint() end
+    end
 
     -- Where to Show labels, keyed by the content keys of ns.MTWhere: one
     -- table for every Where to Show list of the module (Targeted Spell Bars,
@@ -1495,6 +1501,8 @@ initFrame:SetScript("OnEvent", function(self)
               disabled=Off, disabledTooltip=REQ,
               values={ _placeholder="..." }, order={ "_placeholder" },
               getValue=function() return "_placeholder" end, setValue=function() end });  y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(row._rightRegion, "Where to Show", TSB_WHERE_ITEMS, TSBWhereGet)
         if not EllesmereUI._prebuilding then
             local rrgn = row._rightRegion
             if rrgn._control then rrgn._control:Hide() end

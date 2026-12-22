@@ -788,5 +788,29 @@ function ECME:CDMFinishSetup()
     ns._pendingApplyOnReanchor = true
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the bars of the profile in
+-- use that would get a mover, as plain geometry in UIParent units, read only,
+-- so a bar of the other profile gets a ghost where it has no mover. The size
+-- is an estimate: how many of the spells show is known in game only.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUICooldownManager = function()
+    local p = ECME.db and ECME.db.profile
+    local positions = (p and p.cdmBarPositions) or {}
+    local out = {}
+    for _, bd in ipairs((p and p.cdmBars and p.cdmBars.bars) or {}) do
+        local at = bd.anchorTo
+        if bd.enabled and not bd.isGhostBar and bd.key ~= FOCUSKICK_BAR_KEY
+            and at ~= "partyframe" and at ~= "playerframe" and at ~= "mouse" then
+            local w, h = GetStableCDMBarSize(bd.key, nil, bd)   -- no frame: from its settings and spells
+            local pos = positions[bd.key]
+            out[#out + 1] = { key = "CDM_" .. bd.key, label = EllesmereUI.Lf("CDM: %1$s", tostring(bd.name or bd.key)),
+                w = w, h = h, est = true,
+                point = pos and pos.point ~= "" and pos.point or nil, relPoint = pos and (pos.relPoint or pos.point),
+                x = pos and pos.x or 0, y = pos and pos.y or 0 }
+        end
+    end
+    return out
+end
+
 I.RequestUpdate = RequestUpdate
 I.broken = false

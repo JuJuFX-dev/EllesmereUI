@@ -397,6 +397,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     end
     -- Rows below are hidden while visibility is Never (a Never flip rebuilds).
     if K.BarIsNever(XP) then return math.abs(y) end
+    local gateFrom = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
 
     y = K.SizeRow(y, XP)
 
@@ -668,11 +669,14 @@ local function BuildXPBarPage(pageName, parent, yOffset)
 
     -- The texts that show something, in position order; a position's second
     -- and third are numbered.
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile shows keeps its entry there (struck, EllesmereUI.CompareInA).
+    local CIA = EllesmereUI.CompareInA
     local entries = {}
     for _, p in ipairs(POSITIONS) do
         local rank = 0
         for i = 1, TEXTS_PER_POS do
-            if Shows(p.stem, i) then
+            if Shows(p.stem, i) or (CIA and CIA(Shows, p.stem, i)) then
                 rank = rank + 1
                 entries[#entries + 1] = { pos = p, i = i, rank = rank }
             end
@@ -717,6 +721,8 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         return { type="dropdown", text=EntryLabel(e), values=PH_VALUES, order=PH_ORDER,
               disabled=function() return EntryLocked(e) end, disabledTooltip=SlotLockTip, rawTooltip=_blizzDis,
               getValue=function() return SlotRaw(stem, i) or "none" end,
+              -- Compare Profiles: Remove shows nothing in that profile
+              cmpGone=function(v) return v == "none" end,
               setValue=function(v)
                   S()[SlotKey(stem, i)] = v
                   ns.ApplyDataBarLayout(XP)
@@ -1413,6 +1419,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             rawTooltip = _blizzDis })
     end
 
+    K.GateNever(gateFrom, XP)
     return math.abs(y)
 end
 

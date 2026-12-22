@@ -538,7 +538,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     --  CONTENT HEADER  (dropdown + live preview)
     -------------------------------------------------------------------
     EllesmereUI:ClearContentHeader()
-    optState._cdmPreview = nil
+    -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps the
+    -- live preview and header builder: the page on screen and a later cache
+    -- restore use them.
+    local keepLive = EllesmereUI._comparePrebuild
+    local liveHeader = optState._cdmHeaderBuilder
+    if not keepLive then optState._cdmPreview = nil end
 
     optState._cdmHeaderBuilder = function(hdr, hdrW)
         local PAD = EllesmereUI.CONTENT_PAD or 10
@@ -954,6 +959,21 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     end)
                 end
 
+                -- Compare Profiles: the bar's differing rows (or "only in")
+                -- as a pill left of the inline buttons.
+                local cmpNote = EllesmereUI.CompareMenuNote
+                    and EllesmereUI.CompareMenuNote("EllesmereUICooldownManager", "CDM Bars", b.key)
+                if cmpNote then
+                    local pill = EllesmereUI.DropdownNotePill(item, cmpNote, EllesmereUI.CompareMenuTip
+                        and EllesmereUI.CompareMenuTip("EllesmereUICooldownManager", "CDM Bars", b.key))
+                    pill:SetPoint("RIGHT", editBtn or item, editBtn and "LEFT" or "RIGHT", editBtn and -4 or -8, 0)
+                    iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                end
+                -- A bar only in the active profile: struck through (red, faded).
+                local cmpStrike = EllesmereUI.CompareMenuStrike
+                    and EllesmereUI.CompareMenuStrike("EllesmereUICooldownManager", "CDM Bars", b.key)
+                if cmpStrike then EllesmereUI.SetStrike(iLbl, true) end
+
                 item:SetScript("OnEnter", function()
                     iLbl:SetTextColor(1, 1, 1, 1)
                     iHl:SetAlpha(hlA)
@@ -964,6 +984,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     if delBtn and delBtn:IsMouseOver() then return end
                     if editBtn and editBtn:IsMouseOver() then return end
                     iLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                    if cmpStrike then EllesmereUI.SetStrike(iLbl, true) end
                     iHl:SetAlpha(idx == optState.selectedCDMBarIndex and selA or 0)
                     if delBtn then delBtn:SetAlpha(0.75) end
                     if editBtn then editBtn:SetAlpha(0.75) end
@@ -979,6 +1000,51 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 mH = mH + ITEM_H
             end -- else (not ghost bar)
             end -- for displayList
+
+            -- Compare Profiles: B's bars missing in A (CompareExtraRow): a click
+            -- shows B's settings of the bar (read only), Import on hover opens
+            -- the import dialog for it.
+            local cmpExtras = EllesmereUI.CompareMenuExtras
+                and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", "CDM Bars")
+            for _, e in ipairs(cmpExtras or {}) do
+                local row = CreateFrame("Frame", nil, menu)
+                row:SetHeight(ITEM_H)
+                row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, -mH)
+                row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -1, -mH)
+                row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                local lbl = row:CreateFontString(nil, "OVERLAY")
+                lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
+                lbl:SetJustifyH("LEFT")
+                lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
+                lbl:SetText(e.text)
+                -- beside reorderable bars: a dimmed grip, not draggable
+                if reorderable then
+                    local grip = row:CreateFontString(nil, "OVERLAY")
+                    grip:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                    grip:SetPoint("CENTER", row, "LEFT", 12, 0)
+                    grip:SetText("=")
+                    grip:SetTextColor(1, 1, 1, 0.1)
+                    lbl:SetPoint("LEFT", row, "LEFT", 24, 0)
+                end
+                if e.style then
+                    local imp, why
+                    if EllesmereUI.CompareImportEntry then imp, why = EllesmereUI.CompareImportEntry(e.key, true) end
+                    local onImport = imp and function()
+                        menu:Hide()
+                        EllesmereUI.CompareImportEntry(e.key)
+                    end or nil
+                    row:EnableMouse(true)
+                    row:SetScript("OnMouseUp", function(_, button)
+                        if button ~= "LeftButton" then return end
+                        menu:Hide()
+                        EllesmereUI.ComparePreviewEntry(e.key, e.text, onImport)
+                    end)
+                    e.style(row, lbl, onImport, why)
+                end
+                mH = mH + ITEM_H
+            end
 
             -- Divider before add-bar options
             local div = menu:CreateTexture(nil, "ARTWORK")
@@ -1072,12 +1138,18 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             if ddMenu and ddMenu:IsShown() then ddMenu:Hide() else BuildDDMenu() end
         end)
         ddBtn:HookScript("OnHide", function() if ddMenu then ddMenu:Hide() end end)
+        -- Compare Profiles closes the menu when its notes go stale (built on every open).
+        ddBtn._invalidateMenu = function() if ddMenu then ddMenu:Hide() end end
+        ddBtn._compareMenuOpen = function() return ddMenu ~= nil and ddMenu:IsShown() end
+        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn, "EllesmereUICooldownManager", "CDM Bars") end
 
         PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
         fy = fy - DD_H - PV_PAD
 
-        -- Live CDM bar preview
-        local previewH = BuildCDMLivePreview(hdr, fy)
+        -- Live CDM bar preview (none while Compare Profiles peeks at a bar
+        -- only the active profile has)
+        local gone = EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone()
+        local previewH = gone and 0 or BuildCDMLivePreview(hdr, fy)
         fy = fy - previewH - PV_PAD
 
         optState._cdmHeaderFixedH = 20 + DD_H + PV_PAD + PV_PAD
@@ -1085,6 +1157,8 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         return math.abs(fy)
     end
     EllesmereUI:SetContentHeader(optState._cdmHeaderBuilder)
+    if keepLive then optState._cdmHeaderBuilder = liveHeader end
+    if EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone() then return math.abs(y) end
 
     -- Refresh preview icons on mount/dismount (mountLive above): listening while this page
     -- shows, from now on and whenever it shows again. Skipped during a hidden search
@@ -3071,14 +3145,17 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             },
         })
 
+        local cooldownTextColorGet = function() return BD().cooldownTextR or 1, BD().cooldownTextG or 1, BD().cooldownTextB or 1 end
+        local cooldownTextColorSet = function(r, g, b)
+            BD().cooldownTextR = r; BD().cooldownTextG = g; BD().cooldownTextB = b
+            ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(leftRgn, cooldownTextColorGet, cooldownTextColorSet)
         if not EllesmereUI._prebuilding then
             local durSwatch, updateDurSwatch = EllesmereUI.BuildColorSwatch(
                 leftRgn, durationRow:GetFrameLevel() + 3,
-                function() return BD().cooldownTextR or 1, BD().cooldownTextG or 1, BD().cooldownTextB or 1 end,
-                function(r, g, b)
-                    BD().cooldownTextR = r; BD().cooldownTextG = g; BD().cooldownTextB = b
-                    ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                end,
+                cooldownTextColorGet,
+                cooldownTextColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(durSwatch, "RIGHT", leftRgn._lastInline or ctrl, "LEFT", -8, 0)
             leftRgn._lastInline = durSwatch
@@ -3172,14 +3249,17 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         if not isBuffGlowBar then table.remove(scPopupSpec.rows, 3) end
         EllesmereUI.BuildInlineCog(rightRgn, scPopupSpec)
 
+        local stackCountColorGet = function() return BD().stackCountR or 1, BD().stackCountG or 1, BD().stackCountB or 1 end
+        local stackCountColorSet = function(r, g, b)
+            BD().stackCountR = r; BD().stackCountG = g; BD().stackCountB = b
+            ns.RefreshCDMIconAppearance(BD().key); ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, stackCountColorGet, stackCountColorSet)
         if not EllesmereUI._prebuilding then
             local scSwatch, updateScSwatch = EllesmereUI.BuildColorSwatch(
                 rightRgn, durationRow:GetFrameLevel() + 3,
-                function() return BD().stackCountR or 1, BD().stackCountG or 1, BD().stackCountB or 1 end,
-                function(r, g, b)
-                    BD().stackCountR = r; BD().stackCountG = g; BD().stackCountB = b
-                    ns.RefreshCDMIconAppearance(BD().key); ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
-                end,
+                stackCountColorGet,
+                stackCountColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(scSwatch, "RIGHT", rightRgn._lastInline or ctrl, "LEFT", -8, 0)
             rightRgn._lastInline = scSwatch

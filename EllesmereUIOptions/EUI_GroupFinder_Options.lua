@@ -141,7 +141,7 @@ initFrame:SetScript("OnEvent", function(self)
                   -- the swatch greys out at 0
                   if was ~= (v == 0) then EUI:RefreshPage() end
               end });  y = y - h
-        if not EUI._prebuilding and not EUI.IS_FOREVER then
+        if not EUI.IS_FOREVER then
             EUI.BuildInlineSwatches(bgRow._rightRegion, {
                 { tooltip = "Background tint color and strength.",
                   hasAlpha = true,
@@ -613,6 +613,8 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return "__placeholder" end,
               setValue = function() end })
         y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EUI.CompareCheckItems(applicantRow._rightRegion, "Hide Applicant Info", HIDE_INFO_ITEMS, function(key) return ns.OwnListGet(key) == true end)
         if not EUI._prebuilding then
             local rgn = applicantRow._rightRegion
             if rgn._control then rgn._control:Hide() end
@@ -726,12 +728,14 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return APGet("texture", "none") end,
               setValue=function(v) APSet("texture", v) end });  y = y - h
 
+        local function VisGet(key) return APGet(key, true) == true end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EUI.CompareCheckItems(visRow._leftRegion, VIS_LABEL, VIS_ITEMS, VisGet)
         if not EUI._prebuilding then
             local rgn = visRow._leftRegion
             if rgn._control then rgn._control:Hide() end
             local visDD, visDDRefresh = EUI.BuildVisOptsCBDropdown(
-                rgn, 210, rgn:GetFrameLevel() + 2, VIS_ITEMS,
-                function(key) return APGet(key, true) == true end,
+                rgn, 210, rgn:GetFrameLevel() + 2, VIS_ITEMS, VisGet,
                 function(key, v) APSet(key, v and true or false) end,
                 nil, nil, nil, nil, nil, { undo = true, disabled = APOff, disabledTooltip = APOffTip })
             EUI.PanelPP.Point(visDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -769,6 +773,13 @@ initFrame:SetScript("OnEvent", function(self)
             nil, offOpts)
         y = y - h
         return y
+    end
+
+    -- Compare Profiles' peek repaints the own-listing header preview under
+    -- the other profile (it skips itself while hidden, sizes the header).
+    EUI._comparePreview = EUI._comparePreview or {}
+    EUI._comparePreview[ADDON_NAME] = function()
+        if ns.OwnListPreviewPaint then ns.OwnListPreviewPaint() end
     end
 
     EUI:RegisterModule(ADDON_NAME, {

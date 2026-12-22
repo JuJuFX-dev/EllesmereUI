@@ -163,10 +163,12 @@ for _, b in ipairs(Data.craftedBands) do Data.craftedBandByName[b.name] = b end
 -- Set on PLAYER_LOGIN once the profile system initialises.
 -- All persistent reads/writes go through DB() and Opts() which use this.
 local _euicProfileRef = nil
--- Cached direct references to the sub-tables, set once in PLAYER_LOGIN so that
--- every subsequent DB()/Opts() call is a simple local read with no table traversal.
+-- Cached direct reference, set once in PLAYER_LOGIN so that every subsequent
+-- DB() call is a simple local read with no table traversal. Opts() reads its
+-- table from the profile DB on each call: Compare Profiles points profile at
+-- the other profile while it reads the page.
 local _dbCache   = nil
-local _optsCache = nil
+local _profileDB = nil
 -- (Character key used only locally in PLAYER_LOGIN to index per-character storage;
 --  not retained as a module variable since _dbCache is set directly.)
 
@@ -189,10 +191,9 @@ local function DB()
 end
 
 local function Opts()
-    if _optsCache then return _optsCache end
     local store
-    if _euicProfileRef then
-        store = _euicProfileRef
+    if _profileDB then
+        store = _profileDB.profile
     else
         EllesmereUIQoLDB     = EllesmereUIQoLDB or {}
         store                = EllesmereUIQoLDB
@@ -1873,7 +1874,7 @@ _firstRunEvt:SetScript("OnEvent", function(self)
         db.crestManualAdds      = db.crestManualAdds    or {}
         store.upgradeCalcOpts   = store.upgradeCalcOpts or {}
         _dbCache   = db
-        _optsCache = store.upgradeCalcOpts
+        _profileDB = profileDB
     end
     local opts = Opts()
     if opts.firstRunV2 then return end

@@ -350,6 +350,8 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         local y = yOffset
         local _, h, row
         local p = EAB.db.profile
+        -- Compare Profiles: the getters below read the other profile while it shows.
+        EllesmereUI.CompareRebind(function() p = EAB.db.profile end)
 
         -- No content header for animations page (global settings, no bar selector)
         EllesmereUI:ClearContentHeader()
@@ -701,29 +703,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                 _assistGlowPreview._icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             end
 
-            -- The custom glow's color, chained left of the preview icon; the
-            -- class color owns it while Use Class Color is on.
             leftRgn._lastInline = _assistGlowPreview
-            EllesmereUI.BuildInlineSwatches(leftRgn, {
-                { tooltip = "Assisted Highlight Glow Color", hasAlpha = false,
-                  getValue = function()
-                      local c = p.assistGlowColor or { r = 0.15, g = 0.5, b = 1 }
-                      return c.r, c.g, c.b
-                  end,
-                  setValue = function(r, g, b)
-                      p.assistGlowColor = { r = r, g = g, b = b }
-                      ns.UpdateAssistHighlights()
-                      UpdateAssistGlowPreview(_assistGlowPreview)
-                  end },
-            }, {
-                disabled = function() return AssistOff() or not assistCustomSelected() or p.assistGlowUseClassColor end,
-                disabledTooltip = function()
-                    if AssistOff() then return "This option requires Blizzard's Assisted Highlight to be enabled" end
-                    if not assistCustomSelected() then return "This option requires a custom Assisted Highlight glow to be selected" end
-                    return EllesmereUI.DisabledTooltip("Use Class Color", "disabled")
-                end,
-                rawTooltip = true,
-            })
 
             -- Keep animated preview hosts out of the central glow driver while
             -- this page is hidden; restart them from the current values on show.
@@ -735,6 +715,28 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             UpdateAssistGlowPreview(_assistGlowPreview)
             EllesmereUI.RegisterWidgetRefresh(function() UpdateAssistGlowPreview(_assistGlowPreview) end)
         end
+        -- The custom glow's color, chained left of the preview icon; the
+        -- class color owns it while Use Class Color is on.
+        EllesmereUI.BuildInlineSwatches(assistRow._leftRegion, {
+            { tooltip = "Assisted Highlight Glow Color", hasAlpha = false,
+              getValue = function()
+                  local c = p.assistGlowColor or { r = 0.15, g = 0.5, b = 1 }
+                  return c.r, c.g, c.b
+              end,
+              setValue = function(r, g, b)
+                  p.assistGlowColor = { r = r, g = g, b = b }
+                  ns.UpdateAssistHighlights()
+                  UpdateAssistGlowPreview(_assistGlowPreview)
+              end },
+        }, {
+            disabled = function() return AssistOff() or not assistCustomSelected() or p.assistGlowUseClassColor end,
+            disabledTooltip = function()
+                if AssistOff() then return "This option requires Blizzard's Assisted Highlight to be enabled" end
+                if not assistCustomSelected() then return "This option requires a custom Assisted Highlight glow to be selected" end
+                return EllesmereUI.DisabledTooltip("Use Class Color", "disabled")
+            end,
+            rawTooltip = true,
+        })
         y = y - h
 
         -- Row 3: Overlay Opacity (+ overlay color) | Fit Ring to Cropped Buttons
@@ -760,23 +762,21 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                   p.assistGlowFitCropped = v
                   ns.UpdateAssistHighlights()
               end })
-        if not EllesmereUI._prebuilding then
-            EllesmereUI.BuildInlineSwatches(overlayRow._leftRegion, {
-                { tooltip = "Button Overlay Color", hasAlpha = false,
-                  getValue = function()
-                      local c = p.assistGlowOverlayColor or { r = 0.15, g = 0.5, b = 1 }
-                      return c.r, c.g, c.b
-                  end,
-                  setValue = function(r, g, b)
-                      p.assistGlowOverlayColor = { r = r, g = g, b = b }
-                      ns.UpdateAssistHighlights()
-                      UpdateAssistGlowPreview(_assistGlowPreview)
-                  end },
-            }, {
-                disabled = OverlayOff,
-                disabledTooltip = "This option requires the Button Overlay or Ring + Overlay style",
-            })
-        end
+        EllesmereUI.BuildInlineSwatches(overlayRow._leftRegion, {
+            { tooltip = "Button Overlay Color", hasAlpha = false,
+              getValue = function()
+                  local c = p.assistGlowOverlayColor or { r = 0.15, g = 0.5, b = 1 }
+                  return c.r, c.g, c.b
+              end,
+              setValue = function(r, g, b)
+                  p.assistGlowOverlayColor = { r = r, g = g, b = b }
+                  ns.UpdateAssistHighlights()
+                  UpdateAssistGlowPreview(_assistGlowPreview)
+              end },
+        }, {
+            disabled = OverlayOff,
+            disabledTooltip = "This option requires the Button Overlay or Ring + Overlay style",
+        })
         y = y - h
 
         -- Row 4: the custom glow's color source (its swatch sits beside the

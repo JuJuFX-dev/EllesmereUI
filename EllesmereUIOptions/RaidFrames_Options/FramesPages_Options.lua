@@ -977,22 +977,23 @@ local function BuildMainPage(pageName, parent, yOffset)
                 autoResizeSlot);  y = y - h
         end
         -- Overlay the checkbox dropdown onto the right region, mirroring the "Hover Borders" conversion pattern.
+        local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
+        local arItems = {
+            { key = "indicators",   label = "Indicators & Auras" },
+            { key = "trackedBuffs", label = "Tracked Buffs" },
+        }
+        local function ARGet(k)
+            -- Tracked Buffs defaults on, Indicators & Auras off.
+            if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
+            return SVal(arKeyMap[k], false)
+        end
+        EllesmereUI.CompareCheckItems(autoResizeRow._rightRegion, "Auto Resize Icons", arItems, ARGet)
         if not EllesmereUI._prebuilding then
             local rightRgn = autoResizeRow._rightRegion
             if rightRgn._control then rightRgn._control:Hide() end
-            local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
-            local arItems = {
-                { key = "indicators",   label = "Indicators & Auras" },
-                { key = "trackedBuffs", label = "Tracked Buffs" },
-            }
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
-                arItems,
-                function(k)
-                    -- Tracked Buffs defaults on, Indicators & Auras off.
-                    if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
-                    return SVal(arKeyMap[k], false)
-                end,
+                arItems, ARGet,
                 function(k, v) SSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
@@ -1223,18 +1224,21 @@ local function BuildMainPage(pageName, parent, yOffset)
         local rightRgn = hoverBordersRow._rightRegion
         local UpdateHBSwatchVis  -- forward declare; assigned after swatches
         local cbDD
+        local hbItems = {
+            { key = "hover",  label = "Hover Border" },
+            { key = "target", label = "Target Border" },
+        }
+        local hbKeyMap = { hover = "hoverBorderEnabled", target = "targetBorderEnabled" }
+        local function HBGet(k) return SVal(hbKeyMap[k], true) end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(rightRgn, "Hover Borders", hbItems, HBGet)
         if not EllesmereUI._prebuilding then
             if rightRgn._control then rightRgn._control:Hide() end
-            local hbItems = {
-                { key = "hover",  label = "Hover Border" },
-                { key = "target", label = "Target Border" },
-            }
-            local hbKeyMap = { hover = "hoverBorderEnabled", target = "targetBorderEnabled" }
             local cbDDRefresh
             cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
                 hbItems,
-                function(k) return SVal(hbKeyMap[k], true) end,
+                HBGet,
                 function(k, v)
                     SSet(hbKeyMap[k], v)
                     if UpdateHBSwatchVis then UpdateHBSwatchVis() end
@@ -1284,37 +1288,45 @@ local function BuildMainPage(pageName, parent, yOffset)
             },
         })
 
+        local hoverBorderColorGet = function()
+            local c = SGet("hoverBorderColor") or { r = 1, g = 1, b = 1 }
+            return c.r, c.g, c.b, SVal("hoverBorderAlpha", 1)
+        end
+        local hoverBorderColorSet = function(r, g, b, a)
+            SWrite("hoverBorderColor", { r=r, g=g, b=b }); SWrite("hoverBorderAlpha", a); ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, hoverBorderColorGet, hoverBorderColorSet, true, "Hover")
+        local targetBorderColorGet = function()
+            local c = SGet("targetBorderColor") or { r = 1, g = 1, b = 1 }
+            return c.r, c.g, c.b, SVal("targetBorderAlpha", 1)
+        end
+        local targetBorderColorSet = function(r, g, b, a)
+            SWrite("targetBorderColor", { r=r, g=g, b=b }); SWrite("targetBorderAlpha", a); ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, targetBorderColorGet, targetBorderColorSet, true, "Target")
         if not EllesmereUI._prebuilding then
             -- Hover sits nearest the cog (the dropdown while the cog is hidden),
             -- Target to its left.
             local lvl = hoverBordersRow:GetFrameLevel() + 3
             local hoverSwatch, updHover = EllesmereUI.BuildColorSwatch(
                 rightRgn, lvl,
-                function()
-                    local c = SGet("hoverBorderColor") or { r = 1, g = 1, b = 1 }
-                    return c.r, c.g, c.b, SVal("hoverBorderAlpha", 1)
-                end,
-                function(r, g, b, a)
-                    SWrite("hoverBorderColor", { r=r, g=g, b=b }); SWrite("hoverBorderAlpha", a); ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                hoverBorderColorGet,
+                hoverBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             hoverSwatch:SetPoint("RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
             local hoverAnchor = rightRgn._lastInline or rightRgn._control  -- memo: what Hover hangs from
             rightRgn._lastInline = hoverSwatch
             hoverSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hoverSwatch, "Hover") end)
+            EllesmereUI.NameCaptureAccessor(rightRgn, hoverBorderColorGet, "Hover")
             hoverSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
 
             local targetSwatch, updTarget = EllesmereUI.BuildColorSwatch(
                 rightRgn, lvl,
-                function()
-                    local c = SGet("targetBorderColor") or { r = 1, g = 1, b = 1 }
-                    return c.r, c.g, c.b, SVal("targetBorderAlpha", 1)
-                end,
-                function(r, g, b, a)
-                    SWrite("targetBorderColor", { r=r, g=g, b=b }); SWrite("targetBorderAlpha", a); ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                targetBorderColorGet,
+                targetBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             targetSwatch:SetPoint("RIGHT", rightRgn._lastInline, "LEFT", -8, 0)
             rightRgn._lastInline = targetSwatch
             targetSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(targetSwatch, "Target") end)
+            EllesmereUI.NameCaptureAccessor(rightRgn, targetBorderColorGet, "Target")
             targetSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             -- Stock styles: the stock selection ring carries its own color.
             local targetBlocked = EllesmereUI.BlizzStyle
@@ -1567,6 +1579,13 @@ local function BuildMainPage(pageName, parent, yOffset)
             ReloadAndUpdate()
         end
 
+        -- Compare Profiles reads the boxes, frameless pass included, and the
+        -- group order where it applies (custom order, not merged).
+        EllesmereUI.CompareCheckItems(rgn, "Show Groups", groupItems, GroupVisible, function()
+            local p = db.profile
+            if not p.customGroupOrder or p.mergeGroups then return nil end
+            return ns._RFValidatedGroupOrder(p.groupOrder) or { 1, 2, 3, 4, 5, 6, 7, 8 }
+        end)
         if not EllesmereUI._prebuilding then
             local cbDD, cbDDRefresh
             if useCustomOrder then
@@ -1867,6 +1886,14 @@ local function BuildPartyPage(pageName, parent, yOffset)
     end
 
     -- Left dropdown becomes a per-section sync checkbox dropdown.
+    -- Checked = synced (using raid settings); default: all synced.
+    local function Synced(k)
+        local ss = db.profile.partySyncSections
+        if not ss then return true end
+        return ss[k] ~= false
+    end
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(syncRow._leftRegion, "Use Raid Settings For", syncItems, Synced)
     if not EllesmereUI._prebuilding then
         local rgn = syncRow._leftRegion
         if rgn._control then rgn._control:Hide() end
@@ -1875,12 +1902,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             syncItems,
-            function(k)
-                -- Checked = synced (using raid settings).
-                local ss = db.profile.partySyncSections
-                if not ss then return true end  -- default: all synced
-                return ss[k] ~= false
-            end,
+            Synced,
             function(k, v)
                 local function ApplySync()
                     if not db.profile.partySyncSections then
@@ -2110,22 +2132,23 @@ local function BuildPartyPage(pageName, parent, yOffset)
               end,
               disabled=PartyCompactBlocked, disabledTooltip=PARTY_COMPACT_TIP },
         } })
+        local arKeyMap = { indicators = "partyAutoResizeIndicators", trackedBuffs = "partyAutoResizeTrackedBuffs" }
+        local arItems = {
+            { key = "indicators",   label = "Indicators & Auras" },
+            { key = "trackedBuffs", label = "Tracked Buffs" },
+        }
+        local function ARGet(k)
+            -- Tracked Buffs defaults on, Indicators & Auras off.
+            if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
+            return SVal(arKeyMap[k], false)
+        end
+        EllesmereUI.CompareCheckItems(partyAutoResizeRow._leftRegion, "Auto Resize Icons", arItems, ARGet)
         if not EllesmereUI._prebuilding then
             local leftRgn = partyAutoResizeRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
-            local arKeyMap = { indicators = "partyAutoResizeIndicators", trackedBuffs = "partyAutoResizeTrackedBuffs" }
-            local arItems = {
-                { key = "indicators",   label = "Indicators & Auras" },
-                { key = "trackedBuffs", label = "Tracked Buffs" },
-            }
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 leftRgn, 170, leftRgn:GetFrameLevel() + 2,
-                arItems,
-                function(k)
-                    -- Tracked Buffs defaults on, Indicators & Auras off.
-                    if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
-                    return SVal(arKeyMap[k], false)
-                end,
+                arItems, ARGet,
                 function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil,
                 -- Custom Icon Scale replaces both checkboxes on the party frames.
                 { undo = true, disabled = function() return db.profile.partyCustomIconScale == true end,

@@ -347,6 +347,8 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
     local EG = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
     local ma = MA()
     if not ma then return 0 end
+    -- Compare Profiles: the getters below read the other profile while it shows.
+    EllesmereUI.CompareRebind(function() ma = MA() or ma end)
     local y = yOffset
     local _, h, hdr
 
@@ -425,26 +427,29 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
 
     -- Enabled-classes checkbox dropdown (same widget/storage convention as
     -- the Resource Bars Totem Bar): nothing checked = zero-cost disabled.
+    local classItems = {}
+    for _, cf in ipairs(CLASS_ORDER) do
+        -- WoW Forever lists only the classes it has.
+        if not EllesmereUI.IS_FOREVER or EllesmereUI.FOREVER_CLASS_SPEC[cf] then
+            local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cf]
+            local name = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cf])
+                or (cf:sub(1, 1):upper() .. cf:sub(2):lower())
+            local hex = color and color.colorStr or "ffffffff"
+            classItems[#classItems + 1] = { key = cf, label = "|c" .. hex .. name .. "|r" }
+        end
+    end
+    local function ClassOn(key)
+        return ma.enabledClasses and ma.enabledClasses[key] or false
+    end
+    -- Compare Profiles reads the boxes, hidden build included.
+    EllesmereUI.CompareCheckItems(enableRow._leftRegion, "Enable Movement Alerts", classItems, ClassOn)
     if not EllesmereUI._prebuilding then
         local leftRgn = enableRow._leftRegion
-        local classItems = {}
-        for _, cf in ipairs(CLASS_ORDER) do
-            -- WoW Forever lists only the classes it has.
-            if not EllesmereUI.IS_FOREVER or EllesmereUI.FOREVER_CLASS_SPEC[cf] then
-                local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cf]
-                local name = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cf])
-                    or (cf:sub(1, 1):upper() .. cf:sub(2):lower())
-                local hex = color and color.colorStr or "ffffffff"
-                classItems[#classItems + 1] = { key = cf, label = "|c" .. hex .. name .. "|r" }
-            end
-        end
         local cbDD, cbDDRefresh
         cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             leftRgn, 210, leftRgn:GetFrameLevel() + 2,
             classItems,
-            function(key)
-                return ma.enabledClasses and ma.enabledClasses[key] or false
-            end,
+            ClassOn,
             function(key, v)
                 -- Zero classes checked collapses the set back to nil, which is THE
                 -- disabled state: the backend's MovementEnabled() gate drops every
