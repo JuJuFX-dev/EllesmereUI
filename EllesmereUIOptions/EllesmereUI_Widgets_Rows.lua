@@ -221,7 +221,7 @@ function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text, gate)
     end
     if #idx < 2 then return end
     if #unnamed == 1 then values["s" .. unnamed[1]] = "Custom Color" end
-    local acc = { type = "dropdown", text = text, values = values, order = order, cmpGate = gate,
+    local acc = { type = "dropdown", text = text, values = values, order = order, cmpGate = gate, cmpSwatches = swatches,
         getValue = function()
             local on = {}
             for _, i in ipairs(idx) do

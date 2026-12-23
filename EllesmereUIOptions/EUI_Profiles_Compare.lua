@@ -3299,6 +3299,34 @@ local function PartOf(acc, cfg)
         or L(acc.text or cfg.text or "Value")
 end
 
+-- A color B stores without having chosen it (Class Colored is on) shows
+-- nothing there, only its opacity may (a border keeps it in every mode):
+-- A's color with B's opacity, or nil where the swatch has none.
+function Take.OpacityOnly(acc, pa, pb)
+    if not (acc.hasAlpha and pa and pb and type(pa[1]) == "number" and type(pb[1]) == "number") then return nil end
+    return { n = 4, pa[1], pa[2], pa[3], pb[4] or 1 }, pa[4] or 1
+end
+-- The swatches of acc's choice list in cfg, and the lit one clicked: again
+-- where a click on it switched it off.
+function Take.SwatchesOf(cfg, acc)
+    for _, c in ipairs(acc.cmpSwatch and Accessors(cfg) or {}) do
+        for _, sc in ipairs(c.cmpSwatches or {}) do
+            if sc == acc.cmpSwatch then return c.cmpSwatches end
+        end
+    end
+end
+function Take.Lit(sc)
+    if type(sc.onClick) ~= "function" or type(sc.refreshAlpha) ~= "function" then return false end
+    local ok, a = pcall(sc.refreshAlpha)
+    return ok and type(a) == "number" and a >= 0.99
+end
+function Take.ClickLit(sc)
+    for _ = 1, 2 do
+        sc.onClick({ _eabOrigClick = function() end })
+        if Take.Lit(sc) then return end
+    end
+end
+
 -- The settings of one row that differ ({ part, a, b } in accessor order), or nil.
 local function RowDiffs(cfg, aRow, bRow)
     -- a row gated for both (cmpBoth): off in either profile, nothing to compare
@@ -3334,9 +3362,12 @@ local function RowDiffs(cfg, aRow, bRow)
     for j = 1, #accs do
         local acc = accs[j]
         local differs, sa, sb = false, nil, nil
-        -- a color B stores without having chosen it (Class Colored is on) shows
-        -- nothing there, and its setter would switch A to it: no difference
-        if not (GatedOff(acc, j, aRow, bRow) or (bRow.lit and bRow.lit[j] == false)) then
+        local only, was   -- a color B has not chosen: its opacity alone
+        if GatedOff(acc, j, aRow, bRow) then differs = false
+        elseif bRow.lit and bRow.lit[j] == false then
+            only, was = Take.OpacityOnly(acc, aRow[j], bRow[j])
+            differs = only ~= nil and not Same(was, only[4])
+        else
             differs, sa, sb = AccDiffers(acc, aRow[j], bRow[j])
         end
         -- one A only hides, set as in B: nothing to import, no difference (not a
@@ -3348,6 +3379,10 @@ local function RowDiffs(cfg, aRow, bRow)
             -- colour values also hand the card their rgb (its swatch)
             local ta, ar, ag, ab = ChipText(acc, aRow[j])
             local tb, br, bg, bb = ChipText(acc, bRow[j])
+            if only then
+                ta, tb = math.floor(was * 100 + 0.5) .. "%", math.floor(only[4] * 100 + 0.5) .. "%"
+                ar, br = nil, nil
+            end
             local av, bv = aRow[j][1], bRow[j][1]
             local bGone = (Take.Unset(acc, bRow[j]) and av ~= nil) or (GoneIn(acc, bv) and not GoneIn(acc, av))
             -- an order: the shared keys' labels, one card line per few entries
@@ -3360,7 +3395,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 ta, tb, bGone = table.concat(aList, ", "), table.concat(bList, ", "), false
             end
             diffs[#diffs + 1] = {
-                part = parts[j],
+                part = only and Lf("%1$s: %2$s", parts[j], L("Opacity")) or parts[j], opacity = only,
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
                 b = tb or "?", bR = br, bG = bg, bB = bb,
                 -- slotGone: the slot's own content (cmpGone) is missing in B,
@@ -7704,7 +7739,7 @@ do
                         it.deepFn = type(cc) == "table" and type(cc.undoDeep) == "function" and cc.undoDeep or nil
                         it.after = src.after
                     elseif not it.reason then
-                        local p, v = bRow[d.acc], {}
+                        local p, v = d.opacity or bRow[d.acc], {}
                         v.n = p.n
                         for k = 1, p.n do v[k] = DeepCopy(p[k]) end
                         if v[1] == nil and (acc.type == "toggle" or acc.type == "checkbox") then v.n, v[1] = math.max(v.n, 1), false end
@@ -7717,7 +7752,27 @@ do
                         it.closed = acc.cmpClosed
                         -- its setter writes other settings too (a swatch A has not
                         -- chosen: the choice): a step over the profile
+                        local sws = aRow.lit and aRow.lit[d.acc] == false and Take.SwatchesOf(cfgs[i], acc) or nil
                         it.whole = acc.cmpWhole or (aRow.lit and aRow.lit[d.acc] == false) or nil
+                        if sws and d.opacity then
+                            -- the opacity alone: A's choice stays what it is
+                            it.set = function(...)
+                                local lit
+                                for _, sc in ipairs(sws) do lit = lit or Take.Lit(sc) and sc or nil end
+                                local ok, err = pcall(acc.setValue, ...)
+                                if lit and not Take.Lit(lit) then Take.ClickLit(lit) end
+                                if not ok then error(err, 0) end
+                            end
+                        end
+                        -- undo where the module has no full refresh: the choice it put back paints
+                        it.repaint = sws and function()
+                            for _, sc in ipairs(sws) do
+                                if Take.Lit(sc) then
+                                    if sc == acc.cmpSwatch then acc.setValue(acc.getValue()) else Take.ClickLit(sc) end
+                                    return
+                                end
+                            end
+                        end or nil
                         -- what the row's own undo would cover, read before any write
                         local cc = rawget(regions[i], "_captureCfg")
                         local deep = acc.undoDeep or (type(cc) == "table" and cc.undoDeep)
@@ -8044,6 +8099,7 @@ do
                             local ok, err = pcall(it.set, unpack(p, 1, p.n))
                             if not ok then geterrorhandler()(err) end
                         end
+                        if it.repaint then pcall(it.repaint) end
                     end
                 end
                 for _, f in ipairs(afters) do pcall(f) end

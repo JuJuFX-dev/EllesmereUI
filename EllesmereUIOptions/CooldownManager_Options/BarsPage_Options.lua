@@ -3669,6 +3669,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     },
                     {
                         type = "colorpicker", text = "Rotation Assist Custom Color",
+                        -- Compare Profiles: it counts where Custom is the mode
+                        cmpSwatch = { onClick = function() end, refreshAlpha = function()
+                            local c = RotationBars()
+                            return c and c.rotationAssistColorMode == "custom" and 1 or 0.3
+                        end },
                         getValue = function()
                             local c = RotationBars()
                             return (c and c.rotationAssistColorR) or 1,
