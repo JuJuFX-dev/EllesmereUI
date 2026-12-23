@@ -360,7 +360,16 @@ function ns.RegisterTBBUnlockElements()
     end
 
     if #elements > 0 then
+        -- A mover built earlier this session keeps its label: it reads a new
+        -- name (a renamed group or bar, another spec) where that changed.
+        local reg, old = EllesmereUI._unlockRegisteredElements, {}
+        for _, e in ipairs(elements) do old[e.key] = reg and reg[e.key] and reg[e.key].label end
         EllesmereUI:RegisterUnlockElements(elements, "EllesmereUICooldownManager")
+        for _, e in ipairs(elements) do
+            if old[e.key] and old[e.key] ~= e.label and EllesmereUI.RefreshUnlockElementLabel then
+                EllesmereUI.RefreshUnlockElementLabel(e.key)
+            end
+        end
     end
 
     -- Fallback anchors: bars/groups may have appeared or vanished for this spec -- let
