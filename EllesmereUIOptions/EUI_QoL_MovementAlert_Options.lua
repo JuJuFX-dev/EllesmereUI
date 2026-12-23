@@ -710,6 +710,8 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
         local GRID_SIDE_PAD = 20
         local playerClass = select(2, UnitClass("player"))
         if not ma.spellOverrides then ma.spellOverrides = {} end
+        -- (Compare Profiles reads a profile that may hold no list yet)
+        local function OverrideOf(id) return ma.spellOverrides and ma.spellOverrides[id] end
 
         local function GridChanged()
             if EllesmereUI._RebuildMovementSpellLookup then EllesmereUI._RebuildMovementSpellLookup() end
@@ -750,7 +752,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                         spellId = primary,
                         ids = cellIds,
                         getVal = function()
-                            local o = ma.spellOverrides[primary]
+                            local o = OverrideOf(primary)
                             if o and o.enabled ~= nil then return o.enabled ~= false end
                             return not MOVEMENT_DEFAULT_OFF[primary]
                         end,
@@ -767,18 +769,25 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                 end
             end
         end
-        local customIds = {}
-        for spellId in pairs(ma.spellOverrides) do
-            if type(spellId) == "number" and not MOVEMENT_PRESET_IDS[spellId] then
-                customIds[#customIds + 1] = spellId
+        local presetCount = #items
+        local function CustomIds()
+            local ids = {}
+            for spellId in pairs(ma.spellOverrides or {}) do
+                if type(spellId) == "number" and not MOVEMENT_PRESET_IDS[spellId] then
+                    ids[#ids + 1] = spellId
+                end
             end
+            table.sort(ids)
+            return ids
         end
-        table.sort(customIds)
-        for _, spellId in ipairs(customIds) do
-            local o = ma.spellOverrides[spellId]
+        local function CustomName(spellId)
             local info = C_Spell and C_Spell.GetSpellInfo(spellId)
+            return (info and info.name) or EllesmereUI.L("Unknown Spell")
+        end
+        for _, spellId in ipairs(CustomIds()) do
+            local o = ma.spellOverrides[spellId]
             items[#items + 1] = {
-                label = (info and info.name) or EllesmereUI.L("Unknown Spell"),
+                label = CustomName(spellId),
                 classToken = o.class,
                 spellId = spellId,
                 ids = { spellId },
@@ -798,15 +807,50 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
         local totalRows = math.ceil(#items / GRID_COLS)
         local totalW = parent:GetWidth() - GRID_PAD * 2
         local colW = math.floor(totalW / GRID_COLS)
-        -- The spell cells hold nothing the search indexes: none in the index pass.
-        local builtRows = EllesmereUI._prebuilding and 0 or totalRows
+        -- Compare Profiles: one checklist of presets per grid row, so Only
+        -- differences keeps the rows that differ. The added spells, which a
+        -- profile has or lacks, are elements of the last row (+ Add Spell).
+        local function CompareRow(rgn, row)
+            local cells, byKey = {}, {}
+            for i = row * GRID_COLS + 1, math.min((row + 1) * GRID_COLS, presetCount) do
+                local it = items[i]
+                cells[#cells + 1], byKey[it.spellId] = { key = it.spellId, label = it.label }, it
+            end
+            EllesmereUI.CompareCheckItems(rgn, "TRACKED SPELLS", cells, function(id) return byKey[id].getVal() end, nil,
+                function(id, v) byKey[id].setVal(v); GridChanged() end)
+            if row < totalRows - 1 then return end
+            EllesmereUI.CompareItems(rgn, "TRACKED SPELLS", function()
+                local out = {}
+                for _, id in ipairs(CustomIds()) do
+                    local o = ma.spellOverrides[id]
+                    local on, txt = o.enabled ~= false, o.customText ~= "" and o.customText or nil
+                    local chip = EllesmereUI.L(on and "On" or "Off")
+                    out[#out + 1] = { key = id, text = CustomName(id), value = { on, txt }, copy = o,
+                        chip = txt and (chip .. ", " .. txt) or chip }
+                end
+                return out
+            end, function(id, o)
+                ma.spellOverrides = ma.spellOverrides or {}
+                ma.spellOverrides[id] = o
+                GridChanged()
+            end, nil, nil, GridChanged)
+        end
+        -- The spell cells hold nothing the search indexes: none in the index
+        -- pass, Compare's pass reads its rows from bare tables.
+        local builtRows = totalRows
+        if EllesmereUI._prebuilding then
+            for row = 0, totalRows - 1 do CompareRow({}, row) end
+            builtRows = 0
+        end
 
         for row = 0, builtRows - 1 do
             local rowFrame = CreateFrame("Frame", nil, parent)
             PP.Size(rowFrame, totalW, GRID_ROW_H)
             PP.Point(rowFrame, "TOPLEFT", parent, "TOPLEFT", GRID_PAD, y - row * GRID_ROW_H)
             rowFrame._skipRowDivider = true
+            rowFrame._isOptionRow, rowFrame._sectionHeader = true, parent._currentSection
             EllesmereUI.RowBg(rowFrame, parent)
+            CompareRow(rowFrame, row)
 
             for d = 1, GRID_COLS - 1 do
                 local div = rowFrame:CreateTexture(nil, "ARTWORK")

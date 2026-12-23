@@ -808,18 +808,21 @@ function EllesmereUI.BuildModuleCard(parent, y, W, tile, opts)
 
     -- Explicit size + single TOPLEFT anchor (the widget contract; see the
     -- Window Skins card for why a second point would zero the width).
+    -- The index pass makes no frame: tile._hdr and tile._descFS stay nil there.
     local cardW = parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2
-    local hdr = CreateFrame("Button", nil, parent)
-    PP.Size(hdr, cardW, MC_HEADER_H)
-    PP.Point(hdr, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
-    hdr:SetFrameLevel(parent:GetFrameLevel() + 3)
+    local hdr = not EllesmereUI._prebuilding and CreateFrame("Button", nil, parent) or nil
+    if hdr then
+        PP.Size(hdr, cardW, MC_HEADER_H)
+        PP.Point(hdr, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
+        hdr:SetFrameLevel(parent:GetFrameLevel() + 3)
+    end
 
     -- The header is its own pseudo-section, so searching the module name
     -- lands on the card; each page's deep-link pre-hook expands cards first.
     local sDesc = opts.searchDesc
     if sDesc == nil then sDesc = tile.desc or "" end
     local searchName = tile.display .. " " .. sDesc
-    if not opts.noSearch then
+    if hdr and not opts.noSearch then
         hdr._isSectionHeader = true
         hdr._sectionName = searchName
         local searchNameLoc = L(tile.display) .. " " .. L(sDesc)
@@ -837,10 +840,17 @@ function EllesmereUI.BuildModuleCard(parent, y, W, tile, opts)
             searchName, nil, nil, true)
     end
 
+    -- The index pass reads the header entry and an open card's rows; the rest is chrome.
+    if not hdr then
+        y = y - MC_HEADER_H
+        if expanded then y = tile.buildContent(parent, y - 8, W, tile) - 8 end
+        return y - MC_CARD_GAP
+    end
+
     -- The header hover fill sits on the card (built below), inside its corners.
     local hbg
 
-    if not EllesmereUI._prebuilding then opts.glyph(hdr, enabled) end
+    opts.glyph(hdr, enabled)
 
     local title = EllesmereUI.MakeFont(hdr, 14, nil, 1, 1, 1, 0.9)
     PP.Point(title, "TOPLEFT", hdr, "TOPLEFT", 50, -12)
@@ -853,13 +863,6 @@ function EllesmereUI.BuildModuleCard(parent, y, W, tile, opts)
     desc:SetWordWrap(false)
     desc:SetText(L(tile.desc or ""))
     tile._hdr, tile._descFS = hdr, desc
-
-    -- The index pass reads the header entry and an open card's rows; the rest is chrome.
-    if EllesmereUI._prebuilding then
-        y = y - MC_HEADER_H
-        if expanded then y = tile.buildContent(parent, y - 8, W, tile) - 8 end
-        return y - MC_CARD_GAP
-    end
 
     if not enabled then
         title:SetAlpha(0.4)

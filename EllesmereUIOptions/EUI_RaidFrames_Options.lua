@@ -180,6 +180,10 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
     }
 
     local Confirm3D = EllesmereUI.Ask3DPortraits
+    -- Compare Profiles: true where the setter opens that prompt (cmpAsks)
+    local function Asks3D(to3D)
+        return to3D and PV("partyPortraitMode", "2d") ~= "3d" and not (EllesmereUIDB and EllesmereUIDB.dismissed3DWarning)
+    end
 
     -- Row 1: Portrait Mode | Art Style. A mode change can widen the frame
     -- (the full party pass) and shows or hides the rows below (a rebuild).
@@ -193,6 +197,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
               if kit then return "attached" end
               return PV("partyPortraitStyle", "none")
           end,
+          cmpAsks=function(v) return Asks3D(v == "barOverlay") end,
           setValue=function(v)
               local p = db.profile
               local prev = p.partyPortraitStyle or "none"
@@ -230,6 +235,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
               if kit and m == "3d" then return "2d" end
               return m
           end,
+          cmpAsks=function(v) return Asks3D(v == "3d") end,
           setValue=function(v)
               if v == "3d" and PV("partyPortraitMode", "2d") ~= "3d" and Confirm3D(function()
                       SetArt("3d")
@@ -1013,6 +1019,8 @@ initFrame:SetScript("OnEvent", function(self)
     -- Builds the "Preview Mode" row at the top of a page; returns the new y.
     local function BuildPreviewModeRow(parent, y)
         local ROW_H = 50
+        -- The hidden pre-build only indexes rows: no frames, and it never takes a tab's place.
+        if EllesmereUI._prebuilding then return y - 10 - ROW_H end
         local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
         local contentPad = EllesmereUI.CONTENT_PAD or 45
         -- The tab this row belongs to (the page being built sets the context first).
@@ -1082,12 +1090,9 @@ initFrame:SetScript("OnEvent", function(self)
             sizeCtrl:SetPoint("TOP", sizeLabel, "BOTTOM", 0, -9)
         end
 
-        -- The search prebuild's row is a stand-in: it never takes a tab's place.
-        if not EllesmereUI._prebuilding then
-            local d = pvModeDropdowns[pvCtx]
-            if not d then d = {}; pvModeDropdowns[pvCtx] = d end
-            d.lbl, d.ctrl, d.gen = ddLbl, ddCtrl, PoolGen(ddCtrl)
-        end
+        local d = pvModeDropdowns[pvCtx]
+        if not d then d = {}; pvModeDropdowns[pvCtx] = d end
+        d.lbl, d.ctrl, d.gen = ddLbl, ddCtrl, PoolGen(ddCtrl)
 
         -- Override-preview chrome lives on a SEPARATE gold border host: the control's own border is re-asserted by its hover scripts, so never recolor it directly (same pattern as the overrides UI slot marks).
         do
@@ -1097,11 +1102,9 @@ initFrame:SetScript("OnEvent", function(self)
             host:SetFrameLevel(ddCtrl:GetFrameLevel() + 30)
             EllesmereUI.MakeRoundedBorder(host, gold[1], gold[2], gold[3], 0.9)
             host:Hide()
-            if not EllesmereUI._prebuilding then
-                local e = pvModeCtrls[pvCtx]
-                if not e then e = {}; pvModeCtrls[pvCtx] = e end
-                e.ctrl, e.gold, e.gen = ddCtrl, host, PoolGen(ddCtrl)
-            end
+            local e = pvModeCtrls[pvCtx]
+            if not e then e = {}; pvModeCtrls[pvCtx] = e end
+            e.ctrl, e.gold, e.gen = ddCtrl, host, PoolGen(ddCtrl)
         end
         if ns._UpdatePvModeChrome then ns._UpdatePvModeChrome() end
 

@@ -1527,7 +1527,8 @@ end
 --  WalkPageRows(onPage, onDone[, onlyFolder]) -> cancel, for Compare Profiles:
 --  the index pass's frameless builds over every page and selector instance.
 --  onPage(folder, page, key, cfgs) runs inside the job while its variant is
---  selected; a cached page passes (folder, page, nil, nil, entry).
+--  selected; a cached page passes (folder, page, nil, nil, entry). Pages the
+--  mode locks (EllesmereUI.CompareLocked) are not built at all.
 -------------------------------------------------------------------------------
 -- A page's selector for Compare Profiles: getPrebuildVariants(page, true)
 -- read now (setter, keys, currentKey, optional restore and identity), or nil.
@@ -1616,7 +1617,8 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
         if config.pages and config.buildPage and config._searchPrebuild ~= false
            and (not onlyFolder or folder == onlyFolder) then
             for _, page in ipairs(config.pages) do
-                if not (config.pageLinks and config.pageLinks[page]) then
+                if not (config.pageLinks and config.pageLinks[page])
+                   and not (EllesmereUI.CompareLocked(folder) or EllesmereUI.CompareLocked(folder, page)) then
                     local entry = ns.pageCache and ns.pageCache[folder .. "::" .. page]
                     local cached = entry and not entry.stale
                     -- allInstances: one variant per instance, not per shape

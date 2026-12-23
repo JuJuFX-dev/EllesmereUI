@@ -1414,6 +1414,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
               if EllesmereUI.BlizzStyle.Get("unitframes") then return "attached" end
               return SVal("portraitStyle", "attached")
           end,
+          cmpAsks=function(v) return v == "barOverlay" and SVal("portraitMode", "2d") ~= "3d" and ns.UF_AsksStill() end,
           setValue=function(v)
               -- Any mode change flips row visibility below (Size/Position and the
               -- dragon row hidden at None/BarOverlay, Shape detached-only), so a real
@@ -1468,6 +1469,12 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
               local v = SGet("portraitMode")
               if v == "class" then return SVal("classThemeStyle", "modern") end
               return v or "2d"
+          end,
+          cmpAsks=function(v)
+              local now = SVal("portraitMode", "2d")
+              if v == "3d" then return now ~= "3d" and ns.UF_AsksStill() end
+              -- (whatever Mirror Portrait says now: the same import may switch it)
+              return v == "2d" and now ~= "2d" and not EllesmereUI.BlizzStyle.Get("unitframes") and ns.UF_AsksStill(true)
           end,
           setValue=function(v)
               local settings = SDB()
@@ -1671,6 +1678,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
           end,
           itemDisabledTooltip=function(v) if v == "3d" then return "Attached Portrait Mode" end end,
           getValue=function() return SVal("portraitNonPlayer", "2d") end,
+          cmpAsks=function(v) return v == "3d" and SVal("portraitNonPlayer", "2d") ~= "3d" and ns.UF_AsksStill() end,
           setValue=function(v)
               if v == "3d" and SVal("portraitNonPlayer", "2d") ~= "3d" and ns.UF_Ask3DPortraits(function()
                       SSet("portraitNonPlayer", "3d"); EllesmereUI:RefreshPage()
@@ -1848,6 +1856,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                   end,
                   requireState="disabled",
                   get=function() return SVal("portraitMirror", false) end,
+                  cmpAsks=function(v) return v and not SDB().portraitMirror and ns.UF_AsksStill(true) end,
                   set=function(v)
                       local unitKey, settings = optState.selectedUnit, SDB()
                       local function ApplyMirror()

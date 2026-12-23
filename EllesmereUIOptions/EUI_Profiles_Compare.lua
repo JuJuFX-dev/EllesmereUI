@@ -3376,7 +3376,15 @@ local function RowDiffs(cfg, aRow, bRow)
                     return on
                 end
                 local aL, bL, first = Side(aRow), Side(bRow), accs[list[1]]
+                -- the list's own import (CompareCheckItems' group): every box at once
+                local function Changes(t)
+                    local out = {}
+                    for j, v in pairs(t) do out[accs[j].cmpKey] = v end
+                    return out
+                end
                 local ref = { type = "list", cmpList = true, cmpRow = first.cmpRow, cmpNoImport = noImp,
+                    cmpAsks = g.asks and function(t) return g.asks(Changes(t)) end or nil,
+                    cmpClosed = first.cmpClosed,
                     getValue = function()
                         local t = {}
                         for _, j in ipairs(list) do t[j] = accs[j].getValue() end
@@ -3384,7 +3392,7 @@ local function RowDiffs(cfg, aRow, bRow)
                     end,
                     -- cleared boxes first: a radio pair's setter (Match Any /
                     -- Match All) takes the row it is given, whatever the value
-                    setValue = canSet and function(t)
+                    setValue = g.set and function(t) g.set(Changes(t)) end or canSet and function(t)
                         for j, v in pairs(t) do if v == false or v == "off" then accs[j].setValue(v) end end
                         for j, v in pairs(t) do if not (v == false or v == "off") then accs[j].setValue(v) end end
                     end or nil }
@@ -7521,7 +7529,7 @@ do
 
     -- Why one difference cannot be taken, or nil.
     -- src: the slot's elements (EllesmereUI.CompareItems), or nil.
-    local function Reason(d, acc, aRow, held, src)
+    local function Reason(d, acc, aRow, bRow, held, src)
         if d.item then
             if d.bData == nil then return Lf("Only in '%1$s'", S.aName or "?") end
             if not (src and type(src.put) == "function") then return L("This list cannot be imported yet") end
@@ -7533,8 +7541,11 @@ do
             return nil
         end
         if not acc then return L("Cannot be imported") end
-        if acc.cmpNoImport then
-            return L(type(acc.cmpNoImport) == "string" and acc.cmpNoImport or "Ids differ per profile: set it by hand")
+        -- cmpNoImport: true, a reason, or function(bValue) -> a reason or nil
+        local no = acc.cmpNoImport
+        if type(no) == "function" then no = no(bRow[d.acc] and bRow[d.acc][1]) end
+        if no then
+            return L(type(no) == "string" and no or "Ids differ per profile: set it by hand")
         end
         if acc.cmpOrder and not acc.setValue then return L("Order cannot be imported yet") end
         if acc.cmpList and not acc.setValue then return L("This list cannot be imported yet") end
@@ -7605,7 +7616,7 @@ do
                         if bs then it.baseA, it.baseR, it.baseG, it.baseB = bs.a, bs.aR, bs.aG, bs.aB end
                         it.reason = root or OvReason(d, module, regions[i])
                     else
-                        it.reason = root or Reason(d, acc, aRow, held, src)
+                        it.reason = root or Reason(d, acc, aRow, bRow, held, src)
                     end
                     if d.ovr then
                         -- the override store only: B's stored value for the
@@ -7666,6 +7677,7 @@ do
                             for _, j in ipairs(d.list) do v[1][j] = DeepCopy(bRow[j][1]) end
                         end
                         it.val, it.get, it.set, it.acc = v, acc.getValue, acc.setValue, acc
+                        it.closed = acc.cmpClosed
                         -- its setter writes other settings too: a step over the profile
                         it.whole = acc.cmpWhole
                         -- what the row's own undo would cover, read before any write
@@ -7900,7 +7912,11 @@ do
                 break
             end
         end
-        if not root[1] then return nil end
+        -- a page without a profile of its own (Forever Essentials): only rows
+        -- that name the table they write to
+        for _, it in ipairs(not root[1] and live or {}) do
+            if not it.deepFn then return nil end
+        end
         -- CDM: Tracking Bars and per-spell settings live in A's spell store
         -- (BuildSpellCopy's path), not every row of it names undoDeep
         if module == "EllesmereUICooldownManager" then
@@ -7925,7 +7941,7 @@ do
                 end
             end
         end
-        return root
+        return root[1] and root or nil
     end
 
     -- Writes items whose value in A still differs from B's. One plain
@@ -7948,6 +7964,11 @@ do
         end
         for _, it in ipairs(ovr) do live[#live + 1] = it end
         if #live == 0 then return 0 end
+        -- a list that asks: its popup writes later, as a step of its own
+        if #live == 1 and live[1].asks and type(live[1].val[1]) == "table" then
+            Run(live[1])
+            return 0, false, true
+        end
         EllesmereUI._settingsChanged = true
         local Notify = EllesmereUI._NotifySettingWrite
         local one = #live == 1 and not elements and #ovr == 0 and type(live[1].val[1]) ~= "table"
@@ -7979,7 +8000,8 @@ do
             local function after()
                 if not (EllesmereUI.RunModuleRefresh and EllesmereUI.RunModuleRefresh(module)) then
                     for _, it in ipairs(live) do
-                        local p = not (it.item or it.reload or it.ovr) and Pack(pcall(it.get))
+                        -- (a whole one's setter may write more than its getter reads: its undoAfter applies)
+                        local p = not (it.item or it.reload or it.ovr or it.whole) and Pack(pcall(it.get))
                         if p then
                             local ok, err = pcall(it.set, unpack(p, 1, p.n))
                             if not ok then geterrorhandler()(err) end
@@ -8030,6 +8052,15 @@ do
             -- without a step (a noUndo row) this notice is the barrier
             Notify(frame)
             if u and keep then EllesmereUI:RefreshPage(true) end
+            -- a list's menu acts as it closes (a page rebuild, a reload prompt)
+            local shut = {}
+            for _, it in ipairs(live) do
+                if it.closed then shut[it.closed] = shut[it.closed] or it.acc.cmpOrder or false end
+            end
+            for fn, ordered in pairs(shut) do
+                local ok, err = pcall(fn, ordered)
+                if not ok then geterrorhandler()(err) end
+            end
             if u then EllesmereUI._UndoEnd(u) end
             -- a page refresh only re-reads the rows: the preview shows the new list now
             for _, it in ipairs(live) do

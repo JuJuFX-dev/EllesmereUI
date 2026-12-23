@@ -2202,9 +2202,9 @@ initFrame:SetScript("OnEvent", function(self)
 
         -----------------------------------------------------------------
         --  Top action buttons: Show Preview + Clear Run History, two 312x38
-        --  buttons centred with a 40px gap.
+        --  buttons centred with a 40px gap. Not in the hidden pre-build.
         -----------------------------------------------------------------
-        do
+        if not EllesmereUI._prebuilding then
             local PPn = EllesmereUI.PanelPP
             local BTN_W = 312
             local BTN_H = 38

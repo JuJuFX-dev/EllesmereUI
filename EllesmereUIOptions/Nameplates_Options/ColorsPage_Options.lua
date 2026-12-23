@@ -913,8 +913,9 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             searchDesc = "Debuff Coloring",
             glyph = function(hdr) ClassGlyph(hdr, class) end })
         -- The card's title (its description line hangs off it) takes the
-        -- class color at full strength.
-        local _, title = tile._descFS:GetPoint(1)
+        -- class color at full strength (the index pass makes no card).
+        local _, title
+        if tile._descFS then _, title = tile._descFS:GetPoint(1) end
         if title and title.SetTextColor then
             local c = EllesmereUI.GetClassColor(class)
             title:SetTextColor(c.r, c.g, c.b, 1)

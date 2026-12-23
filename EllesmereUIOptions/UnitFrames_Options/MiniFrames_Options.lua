@@ -1524,6 +1524,7 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
                 return (settingsTable.portraitStyle == "barOverlay" and settingsTable.portraitMode == "3d")
                     and "barOverlay" or "attached"
             end,
+            cmpAsks=function(v) return v == "barOverlay" and settingsTable.portraitMode ~= "3d" and ns.UF_AsksStill() end,
             set=function(v)
                 local function ApplyMode()
                     settingsTable.portraitStyle = v
@@ -1545,6 +1546,7 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
         rows[#rows + 1] = { type="dropdown", label="Art Style",
             values={ ["2d"] = "2D Portrait", ["3d"] = "3D Portrait" }, order={ "2d", "3d" },
             get=function() return settingsTable.portraitMode == "3d" and "3d" or "2d" end,
+            cmpAsks=function(v) return v == "3d" and settingsTable.portraitMode ~= "3d" and ns.UF_AsksStill() end,
             set=function(v)
                 local function ApplyArt()
                     settingsTable.portraitMode = v
@@ -1592,6 +1594,11 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
         rows[#rows + 1] = { type="dropdown", label="Art Style",
             values={ ["2d"] = "2D Portrait", ["class"] = "Class" }, order={ "2d", "class" },
             get=function() return settingsTable.portraitMode == "class" and "class" or "2d" end,
+            cmpAsks=function(v)
+                -- (whatever Mirror Portrait says now: the same import may switch it)
+                return v == "2d" and settingsTable.portraitMode == "class"
+                    and not EllesmereUI.BlizzStyle.Get("unitframes") and ns.UF_AsksStill(true)
+            end,
             set=function(v)
                 local function ApplyArt()
                     settingsTable.portraitMode = v
@@ -1651,6 +1658,9 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
             disabledTooltip=function() return EllesmereUI.BlizzStyle.Label("unitframes") end,
             requireState="disabled",
             get=function() return settingsTable.portraitMirror == true end,
+            cmpAsks=function(v)
+                return v and not settingsTable.portraitMirror and ns.UF_AsksStill(true)
+            end,
             set=function(v)
                 local function ApplyMirror()
                     settingsTable.portraitMirror = v or nil

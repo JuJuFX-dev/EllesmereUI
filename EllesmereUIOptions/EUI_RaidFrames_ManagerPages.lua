@@ -3290,12 +3290,30 @@ function ns.BMP_ShowFilterEditor(show, hide)
     dimmer:EnableMouse(true)
     dimmer:EnableMouseWheel(true)
     dimmer:SetScript("OnMouseWheel", function() end)
-    -- Clicking off the popup closes the editor (the popup is mouse-enabled,
-    -- so clicks on it never reach the dimmer).
-    dimmer:SetScript("OnMouseDown", function()
+    local function CloseEditor()
         dimmer:Hide()
         ns._bm2FilterEditor = nil
-    end)
+        -- Compare Profiles names the filters as the page is built. A build
+        -- closes an open Add New popup, so it waits until that hides.
+        if not EllesmereUI.ProfileCompareActive() then return end
+        local add = ns._addNewPopup
+        if not (add and add:IsShown()) then EllesmereUI:RefreshPage(true); return end
+        ns._bmFiltersEdited = true
+        if add._cmpFilterHook then return end
+        add._cmpFilterHook = true
+        add:HookScript("OnHide", function()
+            if not ns._bmFiltersEdited then return end
+            ns._bmFiltersEdited = nil
+            C_Timer.After(0, function()
+                if EllesmereUI.ProfileCompareActive() and EllesmereUI:GetActiveModule() == "EllesmereUIRaidFrames" then
+                    EllesmereUI:RefreshPage(true)
+                end
+            end)
+        end)
+    end
+    -- Clicking off the popup closes the editor (the popup is mouse-enabled,
+    -- so clicks on it never reach the dimmer).
+    dimmer:SetScript("OnMouseDown", CloseEditor)
     local dimTex = EllesmereUI.SolidTex(dimmer, "BACKGROUND", 0, 0, 0, 0.25)
     dimTex:SetAllPoints()
     ns._bm2FilterEditor = dimmer
@@ -3331,10 +3349,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
         closeIcon:SetTexelSnappingBias(0)
         close:SetScript("OnEnter", function() closeIcon:SetAlpha(0.50) end)
         close:SetScript("OnLeave", function() closeIcon:SetAlpha(0.40) end)
-        close:SetScript("OnClick", function()
-            dimmer:Hide()
-            ns._bm2FilterEditor = nil
-        end)
+        close:SetScript("OnClick", CloseEditor)
     end
 
     -- Escape closes the editor alone: the key is swallowed here, so it never
@@ -3352,10 +3367,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
         keys:SetScript("OnKeyDown", function(self, key)
             if InCombatLockdown() then return end
             self:SetPropagateKeyboardInput(key ~= "ESCAPE")
-            if key == "ESCAPE" then
-                dimmer:Hide()
-                ns._bm2FilterEditor = nil
-            end
+            if key == "ESCAPE" then CloseEditor() end
         end)
     end
 

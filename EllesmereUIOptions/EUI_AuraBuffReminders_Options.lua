@@ -896,6 +896,7 @@ initFrame:SetScript("OnEvent", function(self)
     ---------------------------------------------------------------------------
     --  4-column checkbox grid (DualRow-style rows with RowBg + dividers)
     --  items = { { label, classToken, getVal, setVal, tooltip? }, ... }
+    --  section: the header above, the name of the rows in Compare Profiles
     ---------------------------------------------------------------------------
     local GRID_COLS     = 4
     local GRID_ROW_H    = 50
@@ -903,8 +904,26 @@ initFrame:SetScript("OnEvent", function(self)
     local GRID_PAD      = EllesmereUI.CONTENT_PAD or 16
     local GRID_SIDE_PAD = 20
 
-    local function BuildCheckboxGrid(parent, y, items, refreshFn, cellRefTable)
+    local function BuildCheckboxGrid(parent, y, items, refreshFn, cellRefTable, section)
         local totalRows = math.ceil(#items / GRID_COLS)
+        -- Compare Profiles: one checklist per grid row, so Only differences
+        -- keeps the rows that differ. A hidden build makes no frames: its
+        -- rows ride on bare tables.
+        local function CompareRow(rgn, row)
+            local cells, byKey = {}, {}
+            for i = row * GRID_COLS + 1, math.min((row + 1) * GRID_COLS, #items) do
+                cells[#cells + 1], byKey[items[i].key] = items[i], items[i]
+            end
+            EllesmereUI.CompareCheckItems(rgn, section, cells, function(k) return byKey[k].getVal() end, nil,
+                function(k, v)
+                    byKey[k].setVal(v)
+                    if refreshFn then refreshFn() end
+                end)
+        end
+        if EllesmereUI._prebuilding then
+            for row = 0, totalRows - 1 do CompareRow({}, row) end
+            return totalRows * GRID_ROW_H
+        end
         local totalW = parent:GetWidth() - GRID_PAD * 2
         local colW = math.floor(totalW / GRID_COLS)
         local eg = EllesmereUI.ELLESMERE_GREEN or {r=0, g=0.82, b=0.62}
@@ -915,7 +934,9 @@ initFrame:SetScript("OnEvent", function(self)
             PP.Size(rowFrame, totalW, GRID_ROW_H)
             PP.Point(rowFrame, "TOPLEFT", parent, "TOPLEFT", GRID_PAD, y - row * GRID_ROW_H)
             rowFrame._skipRowDivider = true
+            rowFrame._isOptionRow, rowFrame._sectionHeader = true, parent._currentSection
             EllesmereUI.RowBg(rowFrame, parent)
+            CompareRow(rowFrame, row)
 
             -- 1px dividers at column boundaries (full height, matching _showRowDivider style)
             for d = 1, GRID_COLS - 1 do
@@ -2400,7 +2421,7 @@ initFrame:SetScript("OnEvent", function(self)
                     setVal = function(v) local r = RDB(); if r and r.enabled then r.enabled[buff.key] = v end end,
                 }
             end
-            h = BuildCheckboxGrid(parent, y, gridItems, function() RefreshAll(); RebuildPreviewHeader() end, _gridCellRefs)
+            h = BuildCheckboxGrid(parent, y, gridItems, function() RefreshAll(); RebuildPreviewHeader() end, _gridCellRefs, SECTION_RAID_BUFFS)
             y = y - h
         end
 
@@ -2959,7 +2980,7 @@ initFrame:SetScript("OnEvent", function(self)
             h = BuildCheckboxGrid(parent, y, gridItems, function()
                 if _G._EABR_UpdateGroupAuraRegistration then _G._EABR_UpdateGroupAuraRegistration() end
                 RefreshAll(); RebuildPreviewHeader()
-            end, _gridCellRefs)
+            end, _gridCellRefs, SECTION_AURAS)
             y = y - h
         end
 
@@ -2988,7 +3009,7 @@ initFrame:SetScript("OnEvent", function(self)
                     setVal = function(v) local c = CDB(); if c and c.enabled then c.enabled[poison.key] = v end end,
                 }
             end
-            h = BuildCheckboxGrid(parent, y, gridItems, function() RefreshAll(); RebuildPreviewHeader() end, _gridCellRefs)
+            h = BuildCheckboxGrid(parent, y, gridItems, function() RefreshAll(); RebuildPreviewHeader() end, _gridCellRefs, SECTION_ROGUE)
             y = y - h
         end
 
@@ -3017,7 +3038,7 @@ initFrame:SetScript("OnEvent", function(self)
                     setVal = function(v) local c = CDB(); if c and c.enabled then c.enabled[rite.key] = v end end,
                 }
             end
-            h = BuildCheckboxGrid(parent, y, gridItems, function() RefreshAll(); RebuildPreviewHeader() end, _gridCellRefs)
+            h = BuildCheckboxGrid(parent, y, gridItems, function() RefreshAll(); RebuildPreviewHeader() end, _gridCellRefs, SECTION_PALADIN)
             y = y - h
         end
 
@@ -3063,7 +3084,7 @@ initFrame:SetScript("OnEvent", function(self)
             h = BuildCheckboxGrid(parent, y, gridItems, function()
                 if _G._EABR_UpdateGroupAuraRegistration then _G._EABR_UpdateGroupAuraRegistration() end
                 RefreshAll(); RebuildPreviewHeader()
-            end, _gridCellRefs)
+            end, _gridCellRefs, SECTION_SHAMAN)
             y = y - h
         end
 

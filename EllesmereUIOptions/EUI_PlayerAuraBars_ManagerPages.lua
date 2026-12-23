@@ -725,7 +725,8 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
                 apply()
             end
             if cbRefresh then cbRefresh(true) end
-            EllesmereUI:RefreshPage()
+            -- Compare Profiles names the filters as the page is built
+            EllesmereUI:RefreshPage(EllesmereUI.ProfileCompareActive() or nil)
         end
         local function FilterItems()
             local filters = DedupedFilterItems()

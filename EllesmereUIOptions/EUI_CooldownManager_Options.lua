@@ -1526,14 +1526,16 @@ initFrame:SetScript("OnEvent", function(self)
 
             if #buffList == 0 then
                 _, h = W:Spacer(parent, y, 8);  y = y - h
-                local emptyFrame = CreateFrame("Frame", nil, parent)
-                emptyFrame:SetSize(parent:GetWidth(), 30)
-                emptyFrame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
-                local emptyText = emptyFrame:CreateFontString(nil, "OVERLAY")
-                emptyText:SetFont(FONT_PATH, 12, GetCDMOptOutline())
-                emptyText:SetTextColor(0.5, 0.5, 0.5, 1)
-                emptyText:SetPoint("LEFT", 22, 0)
-                emptyText:SetText(EllesmereUI.L("No buffs assigned. Right click a button in the preview to assign buffs."))
+                if not EllesmereUI._prebuilding then
+                    local emptyFrame = CreateFrame("Frame", nil, parent)
+                    emptyFrame:SetSize(parent:GetWidth(), 30)
+                    emptyFrame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+                    local emptyText = emptyFrame:CreateFontString(nil, "OVERLAY")
+                    emptyText:SetFont(FONT_PATH, 12, GetCDMOptOutline())
+                    emptyText:SetTextColor(0.5, 0.5, 0.5, 1)
+                    emptyText:SetPoint("LEFT", 22, 0)
+                    emptyText:SetText(EllesmereUI.L("No buffs assigned. Right click a button in the preview to assign buffs."))
+                end
                 y = y - 30
             else
                 local glowLabels, glowOrder = GetGlowStyleValues()

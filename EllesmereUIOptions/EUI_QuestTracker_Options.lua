@@ -141,8 +141,8 @@ initFrame:SetScript("OnEvent", function(self)
         -- Drag instructions (centered, above settings), Blizzard's page only: the
         -- EUI tracker always stays on screen (owner 2026-11-29). Wrapped in a
         -- Frame so the search system collects it as an orphan and auto-hides it
-        -- during search.
-        if not EUI_TAB then
+        -- during search. Not in the hidden pre-build.
+        if not EUI_TAB and not EllesmereUI._prebuilding then
             local fontPath = EllesmereUI.GetFontPath() or STANDARD_TEXT_FONT
             local infoFrame = CreateFrame("Frame", nil, parent)
             infoFrame:SetSize(parent:GetWidth() or 400, 20)

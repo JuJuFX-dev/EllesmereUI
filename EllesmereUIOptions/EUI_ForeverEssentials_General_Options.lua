@@ -29,8 +29,9 @@ local function Merge(acc, m)
     return "mixed"
 end
 
--- The rows in page order: { text, tooltip, get, set [, disabled, disabledTooltip
--- (the name of the setting it needs, or the whole sentence with rawTooltip)] }.
+-- The rows in page order: { text, tooltip, root (the table set writes to), get,
+-- set (writes only), apply (shows it) [, disabled, disabledTooltip (the name of the setting it needs, or the
+-- whole sentence with rawTooltip)] }.
 local function NameFormatSources()
     local list, MNS = {}, EllesmereUI.ModuleNS
 
@@ -41,7 +42,7 @@ local function NameFormatSources()
     local uf = MNS("EllesmereUIUnitFrames")
     local slots = uf and uf.db and uf.UF_NAME_FORMAT_SLOTS
     if slots then
-        list[#list + 1] = { text = "Unit Frames",
+        list[#list + 1] = { text = "Unit Frames", root = function() return uf.db.profile end,
             get = function()
                 local p, shown, all = uf.db.profile, nil, nil
                 for i = 1, #slots do
@@ -70,8 +71,8 @@ local function NameFormatSources()
                     local s = p[slots[i].unit]
                     if s then s[slots[i].format] = mode end
                 end
-                uf.ReloadFrames()
-            end }
+            end,
+            apply = function() uf.ReloadFrames() end }
     end
 
     -- Raid Frames: the raid key, and the party's while its Text Display is
@@ -79,7 +80,7 @@ local function NameFormatSources()
     local rf = MNS("EllesmereUIRaidFrames")
     if rf and rf.db then
         local function partyOwn() return rf._IsPartySectionCustom("textDisplay") end
-        list[#list + 1] = { text = "Raid & Party Frames",
+        list[#list + 1] = { text = "Raid & Party Frames", root = function() return rf.db.profile end,
             get = function()
                 local p = rf.db.profile
                 local m = ModeOf(p.nameFormat)
@@ -92,6 +93,8 @@ local function NameFormatSources()
                 -- A party key left from an unsync is set too, or a later unsync
                 -- would bring the old value back.
                 if partyOwn() or p.party_nameFormat ~= nil then p.party_nameFormat = v end
+            end,
+            apply = function()
                 rf._BumpAbsorbGen()
                 rf.ReloadFrames()
                 rf.ReloadPartyFrames()
@@ -105,7 +108,7 @@ local function NameFormatSources()
     if np and np.db then
         local slotKeys, formatKey = np.textSlotKeys, {}
         for _, slot in ipairs(slotKeys) do formatKey[slot] = slot .. "NameFormat" end
-        list[#list + 1] = { text = "Enemy Player Nameplates",
+        list[#list + 1] = { text = "Enemy Player Nameplates", root = function() return np.db.profile end,
             get = function()
                 local p, m = np.db.profile, nil
                 local nameSlot, totSlot = np.FindNameSlot(), np._npToTSlot
@@ -126,40 +129,34 @@ local function NameFormatSources()
             set = function(v)
                 local p, mode = np.db.profile, Stored(v)
                 for i = 1, #slotKeys do p[formatKey[slotKeys[i]]] = mode end
-                np.RefreshAllSettings()
-            end }
-        list[#list + 1] = { text = "Friendly Player Nameplates",
+            end,
+            apply = function() np.RefreshAllSettings() end }
+        list[#list + 1] = { text = "Friendly Player Nameplates", root = function() return np.db.profile end,
             disabled = function() return np.db.profile.showFriendlyPlayers == false end,
             disabledTooltip = "Requires Friendly Nameplate Style set to Name Only or Nameplate", rawTooltip = true,
             get = function() return ModeOf(np.db.profile.friendlyNameFormat) end,
-            set = function(v)
-                np.db.profile.friendlyNameFormat = Stored(v)
-                np.NP_SyncFriendlyNameFormat()
-            end }
+            set = function(v) np.db.profile.friendlyNameFormat = Stored(v) end,
+            apply = function() np.NP_SyncFriendlyNameFormat() end }
     end
 
     -- Damage Meters: one key for every window.
     local dm = MNS("EllesmereUIDamageMeters")
     if dm and _G._EDM_DB then
         local DMCfg = dm.EDM.DB
-        list[#list + 1] = { text = "Damage Meters",
+        list[#list + 1] = { text = "Damage Meters", root = function() return DMCfg() end,
             get = function() return ModeOf(DMCfg().nameFormat) end,
-            set = function(v)
-                DMCfg().nameFormat = Stored(v)
-                dm.RefreshNames()
-            end }
+            set = function(v) DMCfg().nameFormat = Stored(v) end,
+            apply = function() dm.RefreshNames() end }
     end
 
     -- The threat meter (this module; account-wide like its other settings).
     local TM = EllesmereUI._ThreatMeter
-    list[#list + 1] = { text = "Threat Meter",
+    list[#list + 1] = { text = "Threat Meter", root = function() return TM.Cfg() end,
         tooltip = "Applies to all your characters.",
         disabled = function() return not TM.Get("enabled") end, disabledTooltip = "Threat Meter",
         get = function() return ModeOf(TM.Get("nameFormat")) end,
-        set = function(v)
-            TM.Cfg().nameFormat = Stored(v)
-            TM.ApplyStyle()
-        end }
+        set = function(v) TM.Cfg().nameFormat = Stored(v) end,
+        apply = function() TM.ApplyStyle() end }
     return list
 end
 
@@ -468,9 +465,25 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         end
         -- Whether a row value shows that part of the name ("mixed" shows neither box).
         local function Has(m, part) return m == part or m == "full" end
-        -- Compare Profiles reads the boxes, frameless pass included.
-        EllesmereUI.CompareCheckItems(row._leftRegion, "First Name", items, function(i) return Has(sources[i].get(), "first") end)
-        EllesmereUI.CompareCheckItems(row._rightRegion, "Last Name", items, function(i) return Has(sources[i].get(), "last") end)
+        -- Compare Profiles: one value per module, on the first half (a box alone
+        -- cannot take over a name whose last box it would clear).
+        rawset(row._leftRegion, "_cmpCfg", function()
+            local accs = {}
+            local values = { full = "Full Name", first = "First Name", last = "Last Name", abbr = "Abbreviated", mixed = "Mixed" }
+            for i = 1, #sources do
+                local src = sources[i]
+                accs[i] = { type = "dropdown", text = src.text, values = values, order = { "full", "first", "last" },
+                    getValue = src.get,
+                    -- one value over several keys: undo puts each key back (cmpWhole)
+                    cmpWhole = true, undoDeep = src.root, undoAfter = src.apply,
+                    setValue = function(v) src.set(v); src.apply(); EllesmereUI:RefreshPage() end,
+                    -- what the boxes cannot set, the module's own page does
+                    cmpNoImport = function(v)
+                        return v ~= "full" and v ~= "first" and v ~= "last" and "Cannot be imported" or nil
+                    end }
+            end
+            return { type = "multi", text = "Name Format", accessors = accs }
+        end)
         if not EllesmereUI._prebuilding then
             local PP = EllesmereUI.PanelPP
             local function List(rgn, part)
@@ -486,6 +499,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                         -- A name always shows: unchecking the last box keeps it.
                         if not (on or theirs) then return end
                         sources[i].set((on and theirs) and "full" or (on and part or other))
+                        sources[i].apply()
                         -- The other list reads the new value too.
                         EllesmereUI:RefreshPage()
                     end, nil, nil, nil, nil, nil, { undo = true })

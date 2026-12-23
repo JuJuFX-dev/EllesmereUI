@@ -43,8 +43,8 @@ initFrame:SetScript("OnEvent", function(self)
                     if bank and bank.RefreshBank then bank:RefreshBank() end
                 end
 
-                -- Info label
-                do
+                -- Info label (not in the hidden pre-build)
+                if not EllesmereUI._prebuilding then
                     local fontPath = (EllesmereUI.GetFontPath("bags")) or "Fonts\\FRIZQT__.TTF"
                     local infoFrame = CreateFrame("Frame", nil, parent)
                     infoFrame:SetSize(parent:GetWidth(), 34)

@@ -201,12 +201,13 @@ end
 -- setFn (optional): setFn(key, on[, hideLane]) ticks or clears one item, so
 -- Compare can import a box (a dual item's lanes as clicks). An item with
 -- noImport (keys that mean another thing in each profile) never gets a setter.
-local function CheckAccessors(accs, items, getFn, prefix, setFn)
+-- group (optional): CompareCheckItems' whole-list import.
+local function CheckAccessors(accs, items, getFn, prefix, setFn, group)
     if type(items) == "function" then
         local ok, r = pcall(items); items = ok and r or nil
     end
     -- cmpGroup: the boxes of one list, one card line and one import in Compare
-    local grp = {}
+    local grp = group or {}
     for _, it in ipairs(type(items) == "table" and items or {}) do
         local k = it.key
         if k ~= nil and not (it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
@@ -295,16 +296,21 @@ end
 -- (optional): setFn(key, on), lets Compare import single boxes. While Compare
 -- is off a build only leaves the function that makes the cfg, which its first
 -- read calls (EllesmereUI.CompareSlotCfg); the search index needs neither.
-function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn, setFn)
+-- group (optional), for a list whose setter may ask first: set(changes) takes
+-- every box of an import at once ({ [key] = on }), asks(changes) is true where
+-- it opens a popup for them.
+function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn, setFn, group)
     if type(rgn) ~= "table" or type(getFn) ~= "function" then return end
     if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
     local function Make()
-        local accs = CheckAccessors({}, items, getFn, nil, type(setFn) == "function" and setFn or nil)
+        local accs = CheckAccessors({}, items, getFn, nil, type(setFn) == "function" and setFn or nil, group)
         if orderFn then OrderAccessor(accs, items, orderFn, getFn, "Order") end
         return #accs > 0 and { type = "multi", text = label, accessors = accs } or nil
     end
     local On = EllesmereUI.ProfileCompareActive
     if On and On() then rawset(rgn, "_cmpCfg", Make()) else rawset(rgn, "_cmpCfg", Make) end
+    -- Compare's frameless pass: a list on a bare table counts like the live one
+    if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
 end
 
 -- Compare Profiles: the settings of the inline cogs on rgn. A build only
@@ -387,7 +393,7 @@ do
             elseif Fn(row.get) and (row.set or cmpOnly) and t ~= "button" then
                 accs[#accs + 1] = { type = t, text = row.label, cmpPre = title, getValue = row.get,
                     setValue = Fn(row.set), hasAlpha = row.hasAlpha, min = row.min, max = row.max, step = row.step,
-                    values = row.values, order = row.order }
+                    values = row.values, order = row.order, cmpAsks = row.cmpAsks }
             end
             -- the popup row a difference marks (CompareCogRows)
             for i = first, #accs do accs[i].cmpRow = accs[i].cmpRow or host or row end
@@ -475,9 +481,11 @@ end
 -- from the other profile writes as a click on the box (then onChanged).
 -- orderFn (optional): the list's order, the reorder list's third argument.
 -- setOrder (optional, a reorder list's): the order accessor's write too.
+-- onClosed (optional): what the menu runs as it closes (a page rebuild, a
+-- reload prompt); an import runs it after its writes.
 -- Elements of EllesmereUI.CompareItems(rgn, label, fn, true) are the list's
 -- items: an import ticks their box.
-local function LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder)
+local function LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder, onClosed)
     if type(rgn) ~= "table" or type(setFn) ~= "function" then return end
     local items = rawget(rgn, "_cmpItems")
     if type(items) == "table" and items.put == true then
@@ -490,7 +498,7 @@ local function LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder)
     if type(cfg) == "function" then
         rawset(rgn, "_cmpCfg", function()
             rawset(rgn, "_cmpCfg", cfg())
-            LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder)
+            LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder, onClosed)
             return rawget(rgn, "_cmpCfg")
         end)
         return
@@ -498,6 +506,7 @@ local function LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder)
     if type(cfg) ~= "table" then return end
     local function Set(k, v, neg) setFn(k, v, neg or (orderFn and orderFn()) or nil) end
     for _, a in ipairs(cfg.accessors or {}) do
+        if a.cmpOrder or a.cmpList then a.cmpClosed = onClosed end
         if a.cmpOrder and not a.setValue and type(setOrder) == "function" then
             a.setValue = function(keys) setOrder(MergedOrder(a, keys)) end
         elseif a.cmpList and a.cmpKey ~= nil and not a.setValue and not a.cmpNoImport then
@@ -521,7 +530,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     -- Search prebuild on an absorber row: the dropdown indexes nothing, so none is built.
     local standIn = StandIn(parentFrame)
     if standIn then return standIn, standIn end
-    LendCompareSetter(parentFrame, setFn, onChanged)
+    LendCompareSetter(parentFrame, setFn, onChanged, nil, nil, onMenuClosed)
     local PP = EllesmereUI.PanelPP
     opts = opts or {}
     -- Opt-in dynamic items: pass a FUNCTION returning the items array and it re-evaluates on every menu OPEN (the menu rebuilds), so lists that depend on other settings never go stale. A table stays static.
@@ -2126,7 +2135,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         for i = 1, #movable do keys[i] = movable[i].key end
         return keys
     end
-    LendCompareSetter(parentFrame, setFn, nil, MovableKeys, opts.setOrder)
+    LendCompareSetter(parentFrame, setFn, nil, MovableKeys, opts.setOrder, opts.onClose)
     local plainPaints = {}
     local function PaintPlainRows()
         for i = 1, #plainPaints do plainPaints[i]() end

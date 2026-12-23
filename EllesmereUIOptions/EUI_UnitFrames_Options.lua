@@ -300,6 +300,12 @@ end
 -- The 3D portrait performance warning (EllesmereUI.Ask3DPortraits, the
 -- parent's one copy). On ns: the page builders sit at their upvalue caps.
 ns.UF_Ask3DPortraits = EllesmereUI.Ask3DPortraits
+-- Compare Profiles (cmpAsks): whether that prompt, or the 2D mirror one below, still opens.
+function ns.UF_AsksStill(mirror2D)
+    local d = EllesmereUIDB
+    if mirror2D then return not (d and d.dismissed2DMirrorWarning) end
+    return not (d and d.dismissed3DWarning)
+end
 
 -- Separate acknowledgement: enabling 3D does not opt into 2D model lookups.
 -- onCancel (optional) replaces the plain page refresh on Cancel; undo as in
@@ -2595,6 +2601,9 @@ initFrame:SetScript("OnEvent", function(self)
     -- withLook (the mini frames) puts the frame's Copy Look From pair beside it,
     -- the two pairs centred as one line.
     local function BuildApplyAllRow(parent, y, groupUnits, curUnit, withLook)
+        local ROW_H = 50
+        -- The hidden pre-build only indexes rows: no frames.
+        if EllesmereUI._prebuilding then return nil, ROW_H end
         local ddValues = { [""] = "Choose Frame..." }
         local ddOrder = {}
         for _, key in ipairs(groupUnits) do
@@ -2604,7 +2613,6 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
-        local ROW_H = 50
         local contentPad = EllesmereUI.CONTENT_PAD or 45
         local row = CreateFrame("Frame", nil, parent)
         PP.Size(row, parent:GetWidth() - contentPad * 2, ROW_H)

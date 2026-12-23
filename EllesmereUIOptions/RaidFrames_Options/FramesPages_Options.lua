@@ -1892,79 +1892,85 @@ local function BuildPartyPage(pageName, parent, yOffset)
         if not ss then return true end
         return ss[k] ~= false
     end
+    -- changes: { [section] = synced }, one box (a click) or several (an import
+    -- of Compare Profiles): asked about once, written together.
+    local syncDD  -- forward declared for the setter closure
+    -- The sections of changes that lose custom party values, in list order.
+    local function CustomSections(changes)
+        local has, out = {}, {}
+        for key, section in pairs(ns._PARTY_KEY_SECTION) do
+            if changes[section] and rawget(db.profile, "party_" .. key) ~= nil then has[section] = true end
+        end
+        for _, it in ipairs(syncItems) do
+            if has[it.key] then out[#out + 1] = it.label end
+        end
+        return out, has
+    end
+    local function SetSync(changes)
+        local function ApplySync()
+            if not db.profile.partySyncSections then
+                db.profile.partySyncSections = {}
+            end
+            for k, v in pairs(changes) do db.profile.partySyncSections[k] = v and true or false end
+            if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+            -- Toggle the overlay directly; no page rebuild needed.
+            for k, v in pairs(changes) do
+                local ov = ns._syncOverlays and ns._syncOverlays[k]
+                if ov then
+                    if v then ov:Show() else ov:Hide() end
+                end
+            end
+            -- The proxy now reads different values.
+            if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+            if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
+                ns.ShowPartyPreview()
+            end
+            if ns._syncDDRefresh then ns._syncDDRefresh() end
+        end
+
+        -- Re-syncing discards custom party values; warn if any exist.
+        local names, custom = CustomSections(changes)
+        if #names == 0 then ApplySync(); return end
+        -- Close the menu before the popup.
+        if syncDD and syncDD._ddMenu then syncDD._ddMenu:Hide() end
+        EllesmereUI:ShowConfirmPopup({
+            title = EllesmereUI.Lf("Re-sync %1$s?", table.concat(names, ", ")),
+            message = "This will discard your custom party settings for this section and use raid settings instead.",
+            confirmText = "Sync",
+            cancelText = "Cancel",
+            -- The confirm drops the sections' party values: one undo step over
+            -- the profile (the click itself wrote nothing, so the prompt
+            -- leaves no barrier).
+            undoOwnStep = true,
+            onConfirm = function()
+                local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
+                    if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+                    if ns._syncDDRefresh then ns._syncDDRefresh() end
+                end, "diff", nil, true)
+                for key, section in pairs(ns._PARTY_KEY_SECTION) do
+                    if custom[section] then
+                        db.profile["party_" .. key] = nil
+                    end
+                end
+                ApplySync()
+                if u then EllesmereUI._UndoInputEnd(u) end
+                if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
+            end,
+        })
+    end
     -- Compare Profiles reads the boxes, frameless pass included.
-    EllesmereUI.CompareCheckItems(syncRow._leftRegion, "Use Raid Settings For", syncItems, Synced)
+    EllesmereUI.CompareCheckItems(syncRow._leftRegion, "Use Raid Settings For", syncItems, Synced, nil, nil,
+        { set = SetSync, asks = function(changes) return #CustomSections(changes) > 0 end })
     if not EllesmereUI._prebuilding then
         local rgn = syncRow._leftRegion
         if rgn._control then rgn._control:Hide() end
 
-        local syncDD  -- forward declared for the setter closure
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             syncItems,
             Synced,
-            function(k, v)
-                local function ApplySync()
-                    if not db.profile.partySyncSections then
-                        db.profile.partySyncSections = {}
-                    end
-                    db.profile.partySyncSections[k] = v and true or false
-                    if ns._RefreshProxyModes then ns._RefreshProxyModes() end
-                    -- Toggle the overlay directly; no page rebuild needed.
-                    local ov = ns._syncOverlays and ns._syncOverlays[k]
-                    if ov then
-                        if v then ov:Show() else ov:Hide() end
-                    end
-                    -- The proxy now reads different values.
-                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
-                    if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
-                        ns.ShowPartyPreview()
-                    end
-                    if ns._syncDDRefresh then ns._syncDDRefresh() end
-                end
-
-                -- Re-syncing discards custom party values; warn if any exist.
-                if v then
-                    local hasCustom = false
-                    for key, section in pairs(ns._PARTY_KEY_SECTION) do
-                        if section == k and rawget(db.profile, "party_" .. key) ~= nil then
-                            hasCustom = true
-                            break
-                        end
-                    end
-                    if hasCustom then
-                        -- Close the menu before the popup.
-                        if syncDD and syncDD._ddMenu then syncDD._ddMenu:Hide() end
-                        EllesmereUI:ShowConfirmPopup({
-                            title = EllesmereUI.Lf("Re-sync %1$s?", SECTION_LABELS[k] or k),
-                            message = "This will discard your custom party settings for this section and use raid settings instead.",
-                            confirmText = "Sync",
-                            cancelText = "Cancel",
-                            -- The confirm drops the section's party values: one
-                            -- undo step over the profile (the click itself wrote
-                            -- nothing, so the prompt leaves no barrier).
-                            undoOwnStep = true,
-                            onConfirm = function()
-                                local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
-                                    if ns._RefreshProxyModes then ns._RefreshProxyModes() end
-                                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
-                                    if ns._syncDDRefresh then ns._syncDDRefresh() end
-                                end, "diff", nil, true)
-                                for key, section in pairs(ns._PARTY_KEY_SECTION) do
-                                    if section == k then
-                                        db.profile["party_" .. key] = nil
-                                    end
-                                end
-                                ApplySync()
-                                if u then EllesmereUI._UndoInputEnd(u) end
-                            end,
-                        })
-                        return
-                    end
-                end
-
-                ApplySync()
-            end, nil, nil, nil, nil, nil, { undo = true })
+            function(k, v) SetSync({ [k] = v }) end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil

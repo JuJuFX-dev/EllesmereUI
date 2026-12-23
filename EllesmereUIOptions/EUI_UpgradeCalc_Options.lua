@@ -42,8 +42,9 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
 
     ---------------------------------------------------------------------------
     --  Top action buttons: Open Calculator + Clear Upgrade Cache
+    --  (not in the hidden pre-build)
     ---------------------------------------------------------------------------
-    do
+    if not EllesmereUI._prebuilding then
         local BTN_W = 312
         local BTN_H = 38
         local GAP = 40
@@ -82,7 +83,7 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
     end
 
     -- Reposition hint
-    do
+    if not EllesmereUI._prebuilding then
         local fontPath = (EllesmereUI.GetFontPath()) or "Fonts\\FRIZQT__.TTF"
         local infoFrame = CreateFrame("Frame", nil, parent)
         infoFrame:SetSize(parent:GetWidth(), 20)
