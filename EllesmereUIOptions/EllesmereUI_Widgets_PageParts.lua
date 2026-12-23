@@ -98,8 +98,18 @@ function EllesmereUI.MaxDurationDropdown(get, set, apply)
         tooltip = "Hides debuffs whose full duration is longer.",
         values = values, order = { "unlimited", "custom" },
         getValue = function() return get() and "custom" or "unlimited" end,
-        -- Custom opens the seconds input: a Compare import waits for its own
-        cmpAsks = function(v) return v == "custom" end,
+        -- Compare Profiles reads and writes the seconds themselves: both on the
+        -- card, and an import needs no input
+        cmpCfg = { type = "dropdown", text = "Max Duration",
+            values = setmetatable({ unlimited = values.unlimited }, { __index = function(_, k)
+                return type(k) == "number" and L("Custom") .. " (" .. tostring(k) .. "s)" or nil
+            end }),
+            getValue = function() return get() or "unlimited" end,
+            setValue = function(v)
+                set(type(v) == "number" and v or nil)
+                if apply then apply() end
+                EllesmereUI:RefreshPage(true)
+            end },
         setValue = function(v)
             if v == "unlimited" then
                 if get() ~= nil then
