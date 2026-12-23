@@ -358,14 +358,14 @@ function EllesmereUI.CompareSpellDiff(a, b)
 end
 
 -- A module whose profiles number their entries themselves (Data Bars) gives
--- B's copy A's numbers (EllesmereUI._compareAlign[folder](copy, live)):
+-- B's copy A's numbers (EllesmereUI._compareAlign[folder](copy, live, B's root)):
 -- on every build of a copy, and again after a change in A. fn returns old
 -- number -> new and the Unlock Mode key prefixes these numbers follow; the
 -- runs add up in S.renum, from B's stored number to the current one.
 local function AlignCopy(folder, copy)
     local fn = copy and EllesmereUI._compareAlign and EllesmereUI._compareAlign[folder]
     if not fn then return end
-    local ok, map, prefixes = pcall(fn, copy, LiveProfileOf(folder))
+    local ok, map, prefixes = pcall(fn, copy, LiveProfileOf(folder), S.bRoot)
     if not ok then geterrorhandler()(map); return end
     if not (map and prefixes) then return end
     local sum = S.renum[copy]
@@ -3242,6 +3242,13 @@ local function ReadCfgs(cfgs, folder, tr)
                 row.gate = row.gate or {}
                 row.gate[j] = ok and on == true
             end
+            -- a swatch of a choice list (cmpSwatch): is it the chosen one
+            local sc = acc.cmpSwatch
+            if sc and type(sc.onClick) == "function" and type(sc.refreshAlpha) == "function" then
+                local ok, a = pcall(sc.refreshAlpha)
+                row.lit = row.lit or {}
+                if ok and type(a) == "number" then row.lit[j] = a >= 0.99 end
+            end
             local keys = ov and Ov.Keys(acc, folder, tr)
             if keys then
                 row.ov = row.ov or {}
@@ -3325,7 +3332,11 @@ local function RowDiffs(cfg, aRow, bRow)
     for j = 1, #accs do
         local acc = accs[j]
         local differs, sa, sb = false, nil, nil
-        if not GatedOff(acc, j, aRow, bRow) then differs, sa, sb = AccDiffers(acc, aRow[j], bRow[j]) end
+        -- a color B stores without having chosen it (Class Colored is on) shows
+        -- nothing there, and its setter would switch A to it: no difference
+        if not (GatedOff(acc, j, aRow, bRow) or (bRow.lit and bRow.lit[j] == false)) then
+            differs, sa, sb = AccDiffers(acc, aRow[j], bRow[j])
+        end
         -- one A only hides, set as in B: nothing to import, no difference (not a
         -- slot's content, cmpGone; one only B hides stays: A shows a row B lacks)
         local pa, pb = aRow[j], bRow[j]
@@ -4686,7 +4697,10 @@ do
                         -- also where the menu keeps it under the bar's rank
                         local eb, st = B.eff[ka], A.eff[ka].rank and (Spec(S.spellB) or {})[B.eff[ka].fam]
                         if type(st) == "table" and type(st[ka]) == "table" then
-                            eb.own, eb.ownKey = st[ka], ka
+                            -- only Replace with Buff is read under the bar's rank
+                            local bar = type(eb.own) == "table" and eb.own or {}
+                            eb.own, eb.ownKey = EllesmereUI.Lite.DeepCopy(st[ka]), ka
+                            eb.own.replaceBuffID, eb.own.replaceBuffCdID = rawget(bar, "replaceBuffID"), rawget(bar, "replaceBuffCdID")
                             eb.flat = Flat(eb)
                         end
                         break
@@ -7699,8 +7713,9 @@ do
                         end
                         it.val, it.get, it.set, it.acc = v, acc.getValue, acc.setValue, acc
                         it.closed = acc.cmpClosed
-                        -- its setter writes other settings too: a step over the profile
-                        it.whole = acc.cmpWhole
+                        -- its setter writes other settings too (a swatch A has not
+                        -- chosen: the choice): a step over the profile
+                        it.whole = acc.cmpWhole or (aRow.lit and aRow.lit[d.acc] == false) or nil
                         -- what the row's own undo would cover, read before any write
                         local cc = rawget(regions[i], "_captureCfg")
                         local deep = acc.undoDeep or (type(cc) == "table" and cc.undoDeep)

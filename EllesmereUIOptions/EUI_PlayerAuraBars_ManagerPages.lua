@@ -3354,8 +3354,13 @@ do
     end
     EllesmereUI._compareAlign = EllesmereUI._compareAlign or {}
     EllesmereUI._compareAlign.EllesmereUIUnitFrames = function(copy, live)
+        -- B's one-time filter conversions (Show / Hide lanes), which the game
+        -- runs only on the active profile; each leaves its own stamp
+        if type(copy.player) == "table" and ns.UF_EnsurePlayerAuraLanes then ns.UF_EnsurePlayerAuraLanes(copy.player) end
         local s, a = copy.playerAuraBars, live and live.playerAuraBars or {}
         if type(s) ~= "table" then return end
+        if ns.PAB_EnsureDebuffFilterV2 then ns.PAB_EnsureDebuffFilterV2(s) end
+        if ns.PAB_EnsureBarEnable then ns.PAB_EnsureBarEnable(s) end
         -- spells the addon added to its own filters since B was last loaded:
         -- a switch to B would add them, so they are no difference
         if ns.db and ns.PAB_ImportBM2Filters then

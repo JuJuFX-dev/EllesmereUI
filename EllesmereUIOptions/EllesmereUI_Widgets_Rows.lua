@@ -165,12 +165,14 @@ end
 -- Names the accessor of getValue in region's capture group (an inline swatch
 -- built without a label), so a Compare card line says what it is. Never the
 -- slot's own cfg: its text is the Spec Overrides entry's slot label.
-function EllesmereUI.NameCaptureAccessor(region, getValue, text)
-    if type(text) ~= "string" then return end
+-- sc, gate (optional): the swatch entry whose choice Compare reads (cmpSwatch)
+-- and the setting's cmpGate.
+function EllesmereUI.NameCaptureAccessor(region, getValue, text, sc, gate)
+    if type(text) ~= "string" and not (sc or gate) then return end
     local cc = type(region) == "table" and rawget(region, "_captureCfg")
     if type(cc) ~= "table" or type(cc.accessors) ~= "table" then return end
     for _, a in ipairs(cc.accessors) do
-        if a.getValue == getValue then a.text = text; return end
+        if a.getValue == getValue then a.text, a.cmpSwatch, a.cmpGate = text or a.text, sc, gate; return end
     end
 end
 -- Compare Profiles: the choice a swatch list makes by click (Custom / Class /
@@ -180,13 +182,14 @@ end
 -- the swatch frames by index): an import clicks B's choice; else read only.
 -- Returns the accessor; region nil: only that (a cog row's list). While Compare
 -- is off a build only leaves a function on region, called on the first read.
-function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text)
+-- gate (optional): the accessor's cmpGate (a glow that takes no color).
+function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text, gate)
     if type(swatches) ~= "table" then return end
     if type(region) == "table" then
         if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
         local list = rawget(region, "_cmpChoice")
         if type(list) ~= "table" then list = {}; rawset(region, "_cmpChoice", list) end
-        local function Make() return EllesmereUI.CompareSwatchChoice(nil, swatches, frames, text) end
+        local function Make() return EllesmereUI.CompareSwatchChoice(nil, swatches, frames, text, gate) end
         local On = EllesmereUI.ProfileCompareActive
         local acc = Make
         if On and On() then acc = Make() end
@@ -218,7 +221,7 @@ function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text)
     end
     if #idx < 2 then return end
     if #unnamed == 1 then values["s" .. unnamed[1]] = "Custom Color" end
-    local acc = { type = "dropdown", text = text, values = values, order = order,
+    local acc = { type = "dropdown", text = text, values = values, order = order, cmpGate = gate,
         getValue = function()
             local on = {}
             for _, i in ipairs(idx) do
@@ -508,7 +511,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             for i = 1, #cfg.swatches do
                 local sc = cfg.swatches[i]
                 if sc.getValue and sc.setValue then
-                    accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or cfg.text,
+                    accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or cfg.text, cmpSwatch = sc,
                         hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue }
                 end
             end

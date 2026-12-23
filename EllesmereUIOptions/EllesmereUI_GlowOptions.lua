@@ -499,16 +499,19 @@ function GO.AttachInline(rgn, desc, colorRgn)
     end
     -- The search index pass stops after the cog (it indexes the cog's rows);
     -- Compare's pass also takes the custom colour the swatches below add.
+    local function colorOn() return not colorOff() end
     if EllesmereUI._prebuilding then
         local cap = EllesmereUI._PrebuildCapture
         if cap and caps.mode and not colorInCog then
-            cap(colorRgn or rgn, { type = "colorpicker", cmpGate = function() return not colorOff() end,
+            local choices = ColorRow(desc, colorOff).swatches
+            cap(colorRgn or rgn, { type = "colorpicker", text = "Custom Color", cmpGate = colorOn, cmpSwatch = choices[2],
                 getValue = function()
                     local r, g, b = desc.get("color")
                     local dc = desc.defaultColor
                     return r or (dc and dc.r) or 1, g or (dc and dc.g) or 1, b or (dc and dc.b) or 1, 1
                 end,
                 setValue = function(r, g, b) desc.set("color", r, g, b); desc.set("mode", "custom") end })
+            EllesmereUI.CompareSwatchChoice(colorRgn or rgn, choices, nil, "Color Mode", colorOn)
         end
         return
     end
@@ -538,10 +541,14 @@ function GO.AttachInline(rgn, desc, colorRgn)
         -- colours count only where the glow takes a colour in A or in B.
         local cc = srgn._captureCfg
         local accs = cc and (cc.accessors or { cc }) or {}
-        local function colorOn() return not colorOff() end
-        for i = nAcc + 1, #accs do
-            if accs[i].type == "colorpicker" then accs[i].cmpGate = colorOn end
+        -- The mode is one more setting, the trio read as the cog row's list;
+        -- the trio adds Custom, Default, Class.
+        local choices = ColorRow(desc, colorOff).swatches
+        for i, c in ipairs({ choices[2], choices[1], choices[3] }) do
+            local a = accs[nAcc + i]
+            if a and a.type == "colorpicker" then a.text, a.cmpGate, a.cmpSwatch = c.tooltip, colorOn, c end
         end
+        if not srgn._noCapture then EllesmereUI.CompareSwatchChoice(srgn, choices, { true, true, true }, "Color Mode", colorOn) end
         local anchor = srgn._lastInline or srgn._control
         if anchor then
             -- 8 left of the cog when it shares this half, else 12 left of the control.

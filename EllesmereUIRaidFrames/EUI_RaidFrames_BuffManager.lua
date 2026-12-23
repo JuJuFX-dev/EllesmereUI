@@ -4651,14 +4651,24 @@ do
             end
         end
     end
-    local function Prepare(copy, live)
+    local function Prepare(copy, live, root)
         if ns.db then
             local keep = ns.db.profile
             ns.db.profile = copy
             pcall(ns.BM2_GetFilter, 0)
             -- and the spells the addon added to its own filters since B was loaded
+            -- (WoW Forever: this places its starters too, for a saved profile
+            -- only, and writes its override layers: a throwaway one of copies)
+            local profs, tmp = EllesmereUI.IS_FOREVER and EllesmereUIDB and EllesmereUIDB.profiles, "\31compare"
+            if profs then
+                profs[tmp] = { addons = { EllesmereUIRaidFrames = copy } }
+                for _, k in ipairs({ "specBmOverrides", "condBmOverrides" }) do
+                    local st = root and root[k]
+                    if type(st) == "table" then profs[tmp][k] = EllesmereUI.Lite.DeepCopy(st) end
+                end
+            end
             if ns.BM2_Filters then pcall(ns.BM2_Filters) end
-            if ns.DM_Active and (copy.dmDebuff == nil or EllesmereUI.IS_FOREVER) then pcall(ns.DM_Active) end
+            if profs then profs[tmp] = nil end
             ns.db.profile = keep
             ns.BM2_Invalidate()
         end
@@ -4679,14 +4689,16 @@ do
         if ns.db then
             local keep = ns.db.profile
             ns.db.profile = copy
+            -- the Debuff Manager's one-time conversions, on the painted layer too
+            if ns.DM_Active then pcall(ns.DM_Active) end
             local ok, err = pcall(Starters, copy, live)
             ns.db.profile = keep
             ns.BM2_Invalidate()
             if not ok then geterrorhandler()(err) end
         end
     end
-    EllesmereUI._compareAlign.EllesmereUIRaidFrames = function(copy, live)
-        Prepare(copy, live)
+    EllesmereUI._compareAlign.EllesmereUIRaidFrames = function(copy, live, root)
+        Prepare(copy, live, root)
         -- the preview keeps its mode under B (as ns._RFPvMode): B's would
         -- show the overlay's box beside a real preview
         copy.previewMode = live and live.previewMode

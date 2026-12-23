@@ -1289,7 +1289,7 @@ local function BuildInlineSwatches(region, swatches, opts)
                     for _, acc in ipairs(EllesmereUI._GradientCaptureAccessors(sc)) do cap(region, acc) end
                 elseif sc.getValue and sc.setValue then
                     cap(region, { type = "colorpicker", hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue,
-                        text = EllesmereUI.SwatchName(sc.tooltip) })
+                        text = EllesmereUI.SwatchName(sc.tooltip), cmpSwatch = sc })
                 end
             end
             if rawget(region, "_noCapture") ~= true then EllesmereUI.CompareSwatchChoice(region, swatches, nil, "Color") end
@@ -1312,8 +1312,7 @@ local function BuildInlineSwatches(region, swatches, opts)
         else
             swatch, updateSwatch = BuildColorSwatch(region, level, sc.getValue, sc.setValue, sc.hasAlpha, size, sc.bindPicker)
             -- Compare Profiles: the swatch's tooltip names its card line
-            local nm = EllesmereUI.SwatchName(sc.tooltip)
-            if nm then EllesmereUI.NameCaptureAccessor(region, sc.getValue, nm) end
+            EllesmereUI.NameCaptureAccessor(region, sc.getValue, EllesmereUI.SwatchName(sc.tooltip), sc)
         end
         PP.Point(swatch, "RIGHT", anchorTo, "LEFT", -8, 0)
         anchorTo = swatch
@@ -1408,9 +1407,12 @@ local function BuildFillColorSwatches(region, opts)
             return c.r, c.g, c.b, 1
         end
     end
+    -- Compare Profiles: Custom Color is the choice the dropdown's "custom" makes.
+    local choice = { onClick = opts.setCustom, refreshAlpha = function() return opts.mode() == "custom" and 1 or 0.3 end }
     if EllesmereUI._prebuilding then
         -- Compare Profiles' row pass: the colors the swatches below add, in their order.
         EllesmereUI.PrebuildSwatchCapture(region, GetCustom, opts.setCustom, false)
+        EllesmereUI.NameCaptureAccessor(region, GetCustom, nil, choice)
         for i = 3, 1, -1 do
             local key = opts.keys[i]
             EllesmereUI.PrebuildSwatchCapture(region, StopGetter(i), function(r, g, b) opts.setStop(key, r, g, b) end, false)
@@ -1420,6 +1422,7 @@ local function BuildFillColorSwatches(region, opts)
     local level = region:GetFrameLevel() + 3
     local anchor = region._lastInline or region._control
     local custom, updateCustom = BuildColorSwatch(region, level, GetCustom, opts.setCustom, false, EllesmereUI.INLINE_SWATCH_SIZE)
+    EllesmereUI.NameCaptureAccessor(region, GetCustom, nil, choice)
     PP.Point(custom, "RIGHT", anchor, "LEFT", -8, 0)
     region._lastInline = custom
     local block = CreateFrame("Frame", nil, custom)

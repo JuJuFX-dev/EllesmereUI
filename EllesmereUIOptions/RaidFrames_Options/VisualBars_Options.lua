@@ -1652,6 +1652,9 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             EllesmereUI.RegisterWidgetRefresh(function() if updateSwatch then updateSwatch() end; UpdatePwBdrSwatchState() end)
             UpdatePwBdrSwatchState()
         end
+        -- Compare Profiles: while it follows the frame border this is no colour of its own
+        EllesmereUI.NameCaptureAccessor(pwBdrRow._rightRegion, borderColorGet, nil, nil,
+            function() return not MatchingPowerBorder() end)
     end
 
     local pwBgRow

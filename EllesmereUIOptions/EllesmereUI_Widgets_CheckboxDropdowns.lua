@@ -396,7 +396,7 @@ do
                 for _, sc in ipairs(type(row.swatches) == "table" and row.swatches or {}) do
                     if type(sc) == "table" and Fn(sc.getValue) and sc.setValue then
                         local gp = sc.gradientPicker
-                        accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or row.label, cmpPre = title,
+                        accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or row.label, cmpPre = title, cmpSwatch = sc,
                             hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue,
                             cmpGate = type(gp) == "table" and gp.enabled or nil }
                     end

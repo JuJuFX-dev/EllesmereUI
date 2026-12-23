@@ -5507,14 +5507,17 @@ initFrame:SetScript("OnEvent", function(self)
                 return "This option requires Element Spacing above 0 while a border is drawn."
             end)
         EllesmereUI.BuildInlineCog(borderRow._leftRegion, radiusCog)
+        local function edrBorderColorGet() local t = EDR_Cfg("borderColor"); return t.r, t.g, t.b, t.a end
+        local function edrBorderColorSet(r, g, b, a) Look.EDR_BorderColor(EDR_DB(), r, g, b, a); EDR_Redraw() end
+        if edrStyle == "eui" then
+            EllesmereUI.PrebuildSwatchCapture(borderRow._leftRegion, edrBorderColorGet, edrBorderColorSet, true)
+        end
         if not EllesmereUI._prebuilding and edrStyle == "eui" then
             local rgn = borderRow._leftRegion
             local ctrl = rgn._control
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, borderRow:GetFrameLevel() + 3,
-                function() local t = EDR_Cfg("borderColor"); return t.r, t.g, t.b, t.a end,
-                function(r, g, b, a) Look.EDR_BorderColor(EDR_DB(), r, g, b, a); EDR_Redraw() end,
-                true, EllesmereUI.INLINE_SWATCH_SIZE)
+                edrBorderColorGet, edrBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
             rgn._lastInline = swatch
             -- No border to color at size 0: dimmed and blocked.
