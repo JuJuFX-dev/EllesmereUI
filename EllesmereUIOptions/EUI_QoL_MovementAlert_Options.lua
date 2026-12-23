@@ -809,7 +809,8 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
         local colW = math.floor(totalW / GRID_COLS)
         -- Compare Profiles: one checklist of presets per grid row, so Only
         -- differences keeps the rows that differ. The added spells, which a
-        -- profile has or lacks, are elements of the last row (+ Add Spell).
+        -- profile has or lacks, are elements of the last row (+ Add Spell), as
+        -- is each preset's alert text (key "t<id>", "" = none, on every id).
         local function CompareRow(rgn, row)
             local cells, byKey = {}, {}
             for i = row * GRID_COLS + 1, math.min((row + 1) * GRID_COLS, presetCount) do
@@ -821,6 +822,12 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
             if row < totalRows - 1 then return end
             EllesmereUI.CompareItems(rgn, "TRACKED SPELLS", function()
                 local out = {}
+                for i = 1, presetCount do
+                    local o = OverrideOf(items[i].spellId)
+                    local txt = o and o.customText or ""
+                    out[#out + 1] = { key = "t" .. items[i].spellId, value = txt, chip = txt ~= "" and txt or EllesmereUI.L("None"),
+                        text = EllesmereUI.Lf("%1$s: %2$s", items[i].label, EllesmereUI.L("Custom Text")) }
+                end
                 for _, id in ipairs(CustomIds()) do
                     local o = ma.spellOverrides[id]
                     local on, txt = o.enabled ~= false, o.customText ~= "" and o.customText or nil
@@ -831,7 +838,16 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                 return out
             end, function(id, o)
                 ma.spellOverrides = ma.spellOverrides or {}
-                ma.spellOverrides[id] = o
+                local preset
+                for i = 1, presetCount do if id == "t" .. items[i].spellId then preset = items[i] end end
+                if preset then
+                    for _, sid in ipairs(preset.ids) do
+                        ma.spellOverrides[sid] = ma.spellOverrides[sid] or {}
+                        ma.spellOverrides[sid].customText = o ~= "" and o or nil
+                    end
+                else
+                    ma.spellOverrides[id] = o
+                end
                 GridChanged()
             end, nil, nil, GridChanged)
         end

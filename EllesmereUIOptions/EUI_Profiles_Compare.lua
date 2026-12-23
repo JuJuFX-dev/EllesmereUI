@@ -158,6 +158,8 @@ local function SameDeep(a, b, depth)
     return true
 end
 
+EllesmereUI.CompareSameDeep = SameDeep
+
 -- Raw difference of two module tables (both filled with defaults): every
 -- differing leaf as an fkey (folder FS seg PS seg ...), colours as one leaf.
 -- Keys starting with "_" are internal markers and are skipped. px: numbers
@@ -922,7 +924,7 @@ local function ChipText(acc, p, full)
         if r then
             local text = string.format("#%02x%02x%02x", r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5)
             local a = IsColor(p[1]) and p[1].a or p[4]
-            if type(a) == "number" and a < 1 - EPS then
+            if type(a) == "number" and a < 1 - EPS and acc.hasAlpha ~= false then
                 text = text .. " " .. math.floor(a * 100 + 0.5) .. "%"
             end
             return text, r, g, b
@@ -974,6 +976,8 @@ end
 -- value both sides round to the same box text, a pixel slider at the same
 -- screen pixel, a dropdown key both resolve to the same entry read as equal.
 -- Multi-value getters other than colours compare by value only.
+-- A swatch without opacity (hasAlpha false) counts by its colour alone: its
+-- setter keeps the profile's own opacity, which has a control of its own.
 -- An order accessor (cmpOrder, OrderAccessor in the checklist widgets):
 -- only the keys both lists hold count, in each profile's order; nil in either
 -- profile (the order takes no effect there) is no difference. Returns true and
@@ -994,6 +998,11 @@ local function AccDiffers(acc, pa, pb)
     end
     if SamePacked(pa, pb) then return false end
     local color = acc.type == "colorpicker" or IsColor(pa[1]) or IsColor(pb[1])
+    if color and acc.hasAlpha == false then
+        local r, g, b = ColorOf(pa)
+        local r2, g2, b2 = ColorOf(pb)
+        if r and r2 and Same(r, r2) and Same(g, g2) and Same(b, b2) then return false end
+    end
     if color or (pa.n <= 1 and pb.n <= 1) then
         local ta, tb = ChipText(acc, pa, true), ChipText(acc, pb, true)
         if ta and ta == tb and ta ~= "{...}" then return false end
@@ -4496,25 +4505,13 @@ do
         for k, v in pairs(t) do if v == false and CLEAR[k] then t[k] = nil end end
         return t
     end
-    -- A Forever slot: { key = own spell, read = the entry the icon reads }; A as
-    -- the options open it, B by its stored entries (no live icon of B's).
+    -- A Forever slot: { key = own spell, read = the entry the icon reads }, as
+    -- the options open it (B by its stored entries: no live icon of B's).
     function Spells.RankOf(ns, RS, prof, bs, barKey, id, i, isB)
         if type(id) ~= "number" or id <= 0 then return nil end
         local store = type(prof.spellSettingsCD) == "table" and prof.spellSettingsCD or {}
-        if not isB then
-            local ok, st = pcall(RS.Open, barKey, bs, store, id, i)
-            return ok and st and { key = st.own, read = st.readKey, listed = id, slot = i } or nil
-        end
-        local function Has(t) return type(t) == "table" and t[id] end
-        if Has(bs.customSpellIDs) or (ns._myRacialsSet and ns._myRacialsSet[id]) or ((Has(bs.spellDurations) or 0) > 0)
-            or Has(bs.customSpellDurations) or Has(bs.customSpellGroups) or Has(bs.hostedBuffSpellIDs) then
-            return nil
-        end
-        local ok, own, linked = pcall(RS.Find, barKey, id)
-        local rn = ok and own and ns.CDMRankName(own)
-        if rn == nil then return nil end
-        local okR, read = pcall(RS.ReadKey, { store = store, own = own, linked = linked, listed = id, rn = rn })
-        return { key = own, read = okR and read or nil }
+        local ok, st = pcall(RS.Open, barKey, bs, store, id, i, isB and prof or nil)
+        return ok and st and { key = st.own, read = st.readKey, listed = id, slot = i } or nil
     end
     -- One side of a bar: { order = { key, ... }, eff = { [key] = entry } }.
     local function Side(ns, prof, barKey, isB)
@@ -4661,13 +4658,27 @@ do
         if not okA then return nil end
         local A = Side(ns, Spec(spA), barKey, false)
         local B = Side(ns, Spec(S.spellB), barKey, true)
-        -- a spell each side keeps under another variant's id is one spell: under A's
+        -- a spell each side keeps under another variant's id (WoW Forever: or
+        -- another rank's) is one spell: under A's
         local buff = ns.IsBarBuffFamily and ns.IsBarBuffFamily(barKey)
+        local RankName = EllesmereUI.IS_FOREVER and ns.CDMRankName
+        local function One(ka, kb)
+            if ns.IsVariantOf(ka, kb) then return true end
+            local rn = RankName and RankName(ka)
+            return rn ~= nil and rn == RankName(kb)
+        end
         for i, kb in ipairs(ns.IsVariantOf and not buff and B.order or {}) do
             if A.eff[kb] == nil and type(kb) == "number" and kb > 0 then
                 for _, ka in ipairs(A.order) do
-                    if type(ka) == "number" and ka > 0 and B.eff[ka] == nil and ns.IsVariantOf(ka, kb) then
+                    if type(ka) == "number" and ka > 0 and B.eff[ka] == nil and One(ka, kb) then
                         B.order[i], B.eff[ka], B.eff[kb] = ka, B.eff[kb], nil
+                        -- WoW Forever: B's icon reads the own spell's entry first,
+                        -- also where the menu keeps it under the bar's rank
+                        local eb, st = B.eff[ka], A.eff[ka].rank and (Spec(S.spellB) or {})[B.eff[ka].fam]
+                        if type(st) == "table" and type(st[ka]) == "table" then
+                            eb.own, eb.ownKey = st[ka], ka
+                            eb.flat = Flat(eb)
+                        end
                         break
                     end
                 end

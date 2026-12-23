@@ -4610,7 +4610,48 @@ do
         ["Core Healing Buffs"] = true, ["Lesser Healing Buffs"] = true }
     local function Num(id) return tonumber(id) or id end
     local layered = setmetatable({}, { __mode = "k" })   -- copy -> the layer painted
-    local function Prepare(copy)
+    -- The starters the addon places as a spec is first opened are no difference:
+    -- a bucket only A has opened gets them in the copy; from one A never opened
+    -- the unchanged ones leave it (not one an anchor or a disable names), and
+    -- come back once A has the bucket. held: specs -> bucket -> as B saved it.
+    local held = setmetatable({}, { __mode = "k" })
+    local function Starters(copy, live)
+        local b, a = copy.bm2, live and type(live.bm2) == "table" and live.bm2.specs
+        if type(b) ~= "table" or type(b.specs) ~= "table" or type(b.seeded) ~= "table" then return end
+        local specs, seeded = b.specs, b.seeded
+        a = type(a) == "table" and a or {}
+        for bk, s in pairs(held[specs] or {}) do
+            if specs[bk] then s.inhDis = specs[bk].inhDis end   -- renumbered meanwhile
+            specs[bk], seeded[bk] = s, true
+        end
+        held[specs] = {}
+        for bk in pairs(a) do
+            if not (specs[bk] or seeded[bk]) then ns.BM2_SpecInds(bk) end
+        end
+        local used, only = {}, {}   -- used: "<bucket>:<id>" a per-spec disable names
+        for bk, s in pairs(specs) do
+            for k in pairs(type(s) == "table" and s.inhDis or {}) do used[tostring(k)] = true end
+            if not a[bk] and type(s) == "table" and type(s.inds) == "table" and #s.inds > 0 then only[#only + 1] = bk end
+        end
+        for _, bk in ipairs(only) do
+            local s, to, left = specs[bk], {}, {}
+            specs[bk], seeded[bk] = nil, nil
+            local fresh = ns.BM2_SpecInds(bk) or {}
+            for _, ind in ipairs(s.inds) do if ind.anchorTo ~= nil then to[ind.anchorTo] = true end end
+            for _, ind in ipairs(s.inds) do
+                local same = false
+                for _, f in ipairs(fresh) do same = same or EllesmereUI.CompareSameDeep(f, ind) end
+                if not same or to[ind.id] or used[bk .. ":" .. tostring(ind.id)] then left[#left + 1] = ind end
+            end
+            if #left < #s.inds then held[specs][bk] = s end
+            if #left == 0 and next(s.inhDis or {}) == nil then
+                specs[bk], seeded[bk] = nil, nil
+            else
+                specs[bk], seeded[bk] = { nextId = s.nextId, inds = left, inhDis = s.inhDis }, true
+            end
+        end
+    end
+    local function Prepare(copy, live)
         if ns.db then
             local keep = ns.db.profile
             ns.db.profile = copy
@@ -4635,9 +4676,17 @@ do
             done.dm = name
             copy.dmDebuff = EllesmereUI.Lite.DeepCopy(layer.dm)
         end
+        if ns.db then
+            local keep = ns.db.profile
+            ns.db.profile = copy
+            local ok, err = pcall(Starters, copy, live)
+            ns.db.profile = keep
+            ns.BM2_Invalidate()
+            if not ok then geterrorhandler()(err) end
+        end
     end
     EllesmereUI._compareAlign.EllesmereUIRaidFrames = function(copy, live)
-        Prepare(copy)
+        Prepare(copy, live)
         -- the preview keeps its mode under B (as ns._RFPvMode): B's would
         -- show the overlay's box beside a real preview
         copy.previewMode = live and live.previewMode
