@@ -1510,7 +1510,8 @@ local function EnsureMark(region)
         -- docked also with nothing to import (its footer says why), as wide as the row's half
         -- (m._acts: a row whose import is not its own setting, Spells.MarkGlows)
         local acts = m._acts and m._acts(hit) or Take.CardActs(region, m._diffs, hit) or { dock = region, hit = hit }
-        acts.exact = true
+        -- (a grid's cell is too narrow for it: as wide as its text)
+        if rawget(region, "_cmpCell") then acts.slim = true else acts.exact = true end
         ShowCard(region, m._diffs, Take.WithNote(Take.Footer(m._acts and m or region, true, acts.locked), acts), acts)
         m._shade(true)
         Take.cardOnHide = function() m._shade(false) end
@@ -2619,11 +2620,16 @@ end
 local StartPeek, StopPeek   -- forward
 
 -- Only differences: a row (an options-page member) stays while one of its
--- slots carries a shown mark (EllesmereUI.SetInlineRowFilter, Panel).
+-- slots carries a shown mark (EllesmereUI.SetInlineRowFilter, Panel), a
+-- checkbox grid's row while one of its cells does.
 local function RowShowsDiff(member)
     for _, r in ipairs({ member, member._leftRegion or false, member._midRegion or false,
                          member._rightRegion or false }) do
         local m = r and r._euiCmpMark
+        if m and m:IsShown() then return true end
+    end
+    for _, c in ipairs({ member:GetChildren() }) do
+        local m = rawget(c, "_cmpCell") and c._euiCmpMark
         if m and m:IsShown() then return true end
     end
     return false
@@ -3229,8 +3235,8 @@ local function ReadCfgs(cfgs, folder, tr)
             local acc = accs[j]
             local okS, shown = true, not rowOff
             if acc.cmpShown and not rowOff then okS, shown = pcall(acc.cmpShown) end
-            -- hid: a setting this profile does not show (RowDiffs' bundle)
-            row[j] = (okS and shown == false) and { n = 1, hid = true } or ReadAccessor(acc)
+            -- hid: a setting this profile does not show (RowDiffs' bundle); was: what it holds
+            row[j] = (okS and shown == false) and { n = 1, hid = true, was = not rowOff and ReadAccessor(acc) or nil } or ReadAccessor(acc)
             if acc.cmpGate then
                 local ok, on = pcall(acc.cmpGate)
                 row.gate = row.gate or {}
@@ -3320,6 +3326,10 @@ local function RowDiffs(cfg, aRow, bRow)
         local acc = accs[j]
         local differs, sa, sb = false, nil, nil
         if not GatedOff(acc, j, aRow, bRow) then differs, sa, sb = AccDiffers(acc, aRow[j], bRow[j]) end
+        -- one A only hides, set as in B: nothing to import, no difference (not a
+        -- slot's content, cmpGone; one only B hides stays: A shows a row B lacks)
+        local pa, pb = aRow[j], bRow[j]
+        if differs and pa.hid and pa.was and not acc.cmpGone and not pb.hid and not AccDiffers(acc, pa.was, pb) then differs = false end
         if differs then
             diffs = diffs or {}
             -- colour values also hand the card their rgb (its swatch)

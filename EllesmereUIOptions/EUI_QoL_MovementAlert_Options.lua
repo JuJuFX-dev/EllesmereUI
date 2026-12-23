@@ -807,55 +807,52 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
         local totalRows = math.ceil(#items / GRID_COLS)
         local totalW = parent:GetWidth() - GRID_PAD * 2
         local colW = math.floor(totalW / GRID_COLS)
-        -- Compare Profiles: one checklist of presets per grid row, so Only
-        -- differences keeps the rows that differ. The added spells, which a
-        -- profile has or lacks, are elements of the last row (+ Add Spell), as
-        -- is each preset's alert text (key "t<id>", "" = none, on every id).
-        local function CompareRow(rgn, row)
-            local cells, byKey = {}, {}
-            for i = row * GRID_COLS + 1, math.min((row + 1) * GRID_COLS, presetCount) do
-                local it = items[i]
-                cells[#cells + 1], byKey[it.spellId] = { key = it.spellId, label = it.label }, it
+        -- Compare Profiles: each box is a slot of its own, on its cell: a preset
+        -- with its alert text ("" = none, on every id of the cell), an added
+        -- spell as an element, which a profile has or lacks. The ones without
+        -- a cell here (only the other profile has them) sit on + Add Spell.
+        local hasCell = {}
+        for i = presetCount + 1, #items - 1 do hasCell[items[i].spellId] = true end
+        local function CompareCell(cell, item)
+            if not (item.custom or item.addButton) then
+                EllesmereUI.CompareGridCell(cell, item.label, item.getVal, function(v) item.setVal(v); GridChanged() end,
+                    { type = "dropdown", cmpPre = item.label, text = "Custom Text", values = { [""] = "None" }, order = {},
+                      getValue = function() local o = OverrideOf(item.spellId); return o and o.customText or "" end,
+                      setValue = function(txt)
+                          ma.spellOverrides = ma.spellOverrides or {}
+                          for _, id in ipairs(item.ids) do
+                              if txt ~= "" then ma.spellOverrides[id] = ma.spellOverrides[id] or {} end
+                              if ma.spellOverrides[id] then ma.spellOverrides[id].customText = txt ~= "" and txt or nil end
+                          end
+                          GridChanged()
+                      end })
+                return
             end
-            EllesmereUI.CompareCheckItems(rgn, "TRACKED SPELLS", cells, function(id) return byKey[id].getVal() end, nil,
-                function(id, v) byKey[id].setVal(v); GridChanged() end)
-            if row < totalRows - 1 then return end
-            EllesmereUI.CompareItems(rgn, "TRACKED SPELLS", function()
+            rawset(cell, "_cmpCell", true)
+            rawset(cell, "_labelText", item.label or "TRACKED SPELLS")
+            EllesmereUI.CompareItems(cell, item.label or "TRACKED SPELLS", function()
                 local out = {}
-                for i = 1, presetCount do
-                    local o = OverrideOf(items[i].spellId)
-                    local txt = o and o.customText or ""
-                    out[#out + 1] = { key = "t" .. items[i].spellId, value = txt, chip = txt ~= "" and txt or EllesmereUI.L("None"),
-                        text = EllesmereUI.Lf("%1$s: %2$s", items[i].label, EllesmereUI.L("Custom Text")) }
-                end
                 for _, id in ipairs(CustomIds()) do
-                    local o = ma.spellOverrides[id]
-                    local on, txt = o.enabled ~= false, o.customText ~= "" and o.customText or nil
-                    local chip = EllesmereUI.L(on and "On" or "Off")
-                    out[#out + 1] = { key = id, text = CustomName(id), value = { on, txt }, copy = o,
-                        chip = txt and (chip .. ", " .. txt) or chip }
+                    if id == item.spellId or (item.addButton and not hasCell[id]) then
+                        local o = ma.spellOverrides[id]
+                        local on, txt = o.enabled ~= false, o.customText ~= "" and o.customText or nil
+                        local chip = EllesmereUI.L(on and "On" or "Off")
+                        out[#out + 1] = { key = id, text = CustomName(id), value = { on, txt }, copy = o,
+                            chip = txt and (chip .. ", " .. txt) or chip }
+                    end
                 end
                 return out
             end, function(id, o)
                 ma.spellOverrides = ma.spellOverrides or {}
-                local preset
-                for i = 1, presetCount do if id == "t" .. items[i].spellId then preset = items[i] end end
-                if preset then
-                    for _, sid in ipairs(preset.ids) do
-                        ma.spellOverrides[sid] = ma.spellOverrides[sid] or {}
-                        ma.spellOverrides[sid].customText = o ~= "" and o or nil
-                    end
-                else
-                    ma.spellOverrides[id] = o
-                end
+                ma.spellOverrides[id] = o
                 GridChanged()
             end, nil, nil, GridChanged)
         end
         -- The spell cells hold nothing the search indexes: none in the index
-        -- pass, Compare's pass reads its rows from bare tables.
+        -- pass, Compare's pass reads its cells from bare tables.
         local builtRows = totalRows
         if EllesmereUI._prebuilding then
-            for row = 0, totalRows - 1 do CompareRow({}, row) end
+            for i = 1, #items do CompareCell({}, items[i]) end
             builtRows = 0
         end
 
@@ -866,7 +863,6 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
             rowFrame._skipRowDivider = true
             rowFrame._isOptionRow, rowFrame._sectionHeader = true, parent._currentSection
             EllesmereUI.RowBg(rowFrame, parent)
-            CompareRow(rowFrame, row)
 
             for d = 1, GRID_COLS - 1 do
                 local div = rowFrame:CreateTexture(nil, "ARTWORK")
@@ -886,6 +882,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                 local cell = CreateFrame("Frame", nil, rowFrame)
                 cell:SetSize(colW, GRID_ROW_H)
                 cell:SetPoint("TOPLEFT", rowFrame, "TOPLEFT", col * colW, 0)
+                CompareCell(cell, item)
 
                 if item.addButton then
                     -- Keybind-button style (dropdown-look bg/border with the

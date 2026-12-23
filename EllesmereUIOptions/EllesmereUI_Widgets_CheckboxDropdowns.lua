@@ -313,6 +313,20 @@ function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn, setFn,
     if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
 end
 
+-- Compare Profiles: one box of a checkbox grid as a slot of its own, on its
+-- cell (a hidden build: a bare table). extra: more accessors of that box.
+-- _labelText names an import's undo step.
+function EllesmereUI.CompareGridCell(cell, label, get, set, extra)
+    if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
+    rawset(cell, "_labelText", label)
+    rawset(cell, "_cmpCell", true)
+    rawset(cell, "_cmpCfg", function()
+        local box = { type = "toggle", text = label, getValue = function() return get() and true or false end, setValue = set }
+        return extra and { type = "multi", text = label, accessors = { box, extra } } or box
+    end)
+    if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(cell) end
+end
+
 -- Compare Profiles: the settings of the inline cogs on rgn. A build only
 -- leaves the cog's opts on the region (_cmpCogs, more in _cmpCogsMore); the
 -- accessors are made by EllesmereUI.CompareCogCfg, which runs while Compare
