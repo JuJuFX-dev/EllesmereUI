@@ -1030,7 +1030,7 @@ local function ChipText(acc, p, full)
             if ok and label ~= nil then return tostring(label) end
         end
     end
-    if type(v) == "boolean" then return v and L("On") or L("Off") end
+    if type(v) == "boolean" then return v and EllesmereUI.L("On") or EllesmereUI.L("Off") end
     if type(v) == "number" and t == "slider" then
         -- The slider box's own format (FormatVal in BuildSliderCore).
         local step = acc.pixel and 1 or (tonumber(acc.step) or 1)
@@ -1044,7 +1044,7 @@ local function ChipText(acc, p, full)
         return v
     end
     -- nothing set: what the control shows (an unticked box, an empty choice)
-    if v == nil then return (t == "toggle" or t == "checkbox") and L("Off") or L("None") end
+    if v == nil then return (t == "toggle" or t == "checkbox") and EllesmereUI.L("Off") or EllesmereUI.L("None") end
     return "{...}"
 end
 
@@ -2043,12 +2043,12 @@ do
                 d.onlyText and "" or esc(d.bList and table.concat(d.bList, ", ") or d.b),
                 d = d, act = i and take[i], eq = d.eq, lock = lock, bR = d.bR, bG = d.bG, bB = d.bB }
             local bs = d.rm and (d.baseOwn or d.base)
-            if lock == Lf("Only in '%1$s'", S.aName or "?") and d.bGone and not d.onlyText then
+            if lock == EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") and d.bGone and not d.onlyText then
                 -- locked as only in A (B has none): that in B's place, no arrow
-                r[3], r.bOnly, r.bR = esc(Lf("Only in '%1$s'", ShortName(S.aName))), true, nil
+                r[3], r.bOnly, r.bR = esc(EllesmereUI.Lf("Only in '%1$s'", ShortName(S.aName))), true, nil
             elseif d.ovr and d.rm then
                 -- B holds no override: its import leaves A's base value (as the dialog)
-                r[3] = bs and (esc(bs.a) .. " |cff8a8a91" .. esc(L("(base)")) .. "|r") or esc(L("Base value"))
+                r[3] = bs and (esc(bs.a) .. " |cff8a8a91" .. esc(EllesmereUI.L("(base)")) .. "|r") or esc(EllesmereUI.L("Base value"))
                 r.rmB, r.bR, r.bG, r.bB = true, bs and bs.aR, bs and bs.aG, bs and bs.aB
             end
             rows[#rows + 1] = r
@@ -2117,7 +2117,7 @@ do
                 cardAll = Take.CardButton("", Take.BTN_FILLED)
                 Take.cardAll = cardAll
             end
-            if cardAll._lbl then cardAll._lbl:SetText(acts.allText or Lf("Import all (%1$d)", acts.allN or 0)) end
+            if cardAll._lbl then cardAll._lbl:SetText(acts.allText or EllesmereUI.Lf("Import all (%1$d)", acts.allN or 0)) end
             allW = cardAll._lbl and (cardAll._lbl:GetStringWidth() or 0) + 24 or 110
         end
         local nFoot = footer and #footer or 0
@@ -2308,7 +2308,7 @@ do
             if r.act then
                 nBtn = nBtn + 1
                 local b = Take.cardBtns[nBtn]
-                if not b then b = Take.CardButton(L("Import")); Take.cardBtns[nBtn] = b end
+                if not b then b = Take.CardButton(EllesmereUI.L("Import")); Take.cardBtns[nBtn] = b end
                 b._fn = r.act
                 b:ClearAllPoints()
                 PP.Point(b, "RIGHT", f, "TOPRIGHT", -PAD, yc)
@@ -2316,7 +2316,7 @@ do
             end
             y = y + ROW + more * CONT
         end
-        f._moreText = moreN > 0 and Lf("and %1$d more in Import", moreN) or nil
+        f._moreText = moreN > 0 and EllesmereUI.Lf("and %1$d more in Import", moreN) or nil
         if f._moreText then
             nCont = nCont + 1
             local mfs = Cont(nCont)
@@ -2536,8 +2536,8 @@ do
             return fs
         end
         local titleFS = NextCell(title, 1, 1, 1, 1)
-        local headL = NextCell(opts and opts.head or L("Tab"), 1, 1, 1, 0.45)
-        local headR = NextCell(L("Rows"), 1, 1, 1, 0.45)
+        local headL = NextCell(opts and opts.head or EllesmereUI.L("Tab"), 1, 1, 1, 0.45)
+        local headR = NextCell(EllesmereUI.L("Rows"), 1, 1, 1, 0.45)
         local D = EllesmereUI.COMPARE_COUNT_D or 20
         local col1, col2 = headL:GetStringWidth() or 0, math.max(D, headR:GetStringWidth() or 0)
         local laid = {}
@@ -2551,7 +2551,7 @@ do
                 -- the profile's own colour: A the accent, B the compare colour
                 local r, g, b = CMP_R, CMP_G, CMP_B
                 if row.only == S.aName then r, g, b = AccentRGB() end
-                right = NextCell(Lf("Only in '%1$s'", ShortName(row.only)), r, g, b, 1)
+                right = NextCell(EllesmereUI.Lf("Only in '%1$s'", ShortName(row.only)), r, g, b, 1)
             elseif row.note then
                 right = NextCell(row.note, 1, 1, 1, 0.6)
             elseif row.n and row.sub then
@@ -2613,7 +2613,7 @@ do
             y = y - h
         end
         if more > 0 then
-            local fs = NextCell(Lf("and %1$d more", more), 1, 1, 1, 0.45)
+            local fs = NextCell(EllesmereUI.Lf("and %1$d more", more), 1, 1, 1, 0.45)
             fs:ClearAllPoints()
             fs:SetPoint("LEFT", list, "TOPLEFT", PAD, y - SUB_H / 2)
             y = y - SUB_H
@@ -2745,7 +2745,7 @@ local function UpdatePreviewHint()
     previewHint._stroke:SetColorTexture(r, g, b, 1)
     local hex = onB and string.format("%02x%02x%02x", r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5) or "ffffff"
     previewHint._text:SetWidth(0)
-    previewHint._text:SetText(Lf("Preview: %1$s", "|cff" .. hex .. previewHint._name:gsub("|", "||") .. "|r"))
+    previewHint._text:SetText(EllesmereUI.Lf("Preview: %1$s", "|cff" .. hex .. previewHint._name:gsub("|", "||") .. "|r"))
     local w = math.min(math.ceil(previewHint._text:GetUnboundedStringWidth() or 0), NAME_MAX_W + 50)
     previewHint._text:SetWidth(w)
     previewHint:SetTextWidth(w)
@@ -2869,27 +2869,27 @@ local function EnsureBanner()
     banner._box = box
     bannerText = EllesmereUI.MakeFont(box, 14, nil, CMP_R, CMP_G, CMP_B, 1)
     bannerText:SetPoint("LEFT", box, "LEFT", 14, 0)
-    bannerText:SetText(L("Comparing"))
+    bannerText:SetText(EllesmereUI.L("Comparing"))
     HoverTip(box, function()
-        return Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?"),
-            L("Hover a marked setting to see and import values. Positions are listed at Unlock Mode in the sidebar.")
-                .. "\n" .. L("Closing this window ends the comparison.")
+        return EllesmereUI.Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?"),
+            EllesmereUI.L("Hover a marked setting to see and import values. Positions are listed at Unlock Mode in the sidebar.")
+                .. "\n" .. EllesmereUI.L("Closing this window ends the comparison.")
     end)
     local pillA = ProfilePill(box, false)
     pillA:SetPoint("LEFT", bannerText, "RIGHT", 12, 0)
     local vs = EllesmereUI.MakeFont(box, 13, nil, 1, 1, 1, 0.45)
     vs:SetPoint("LEFT", pillA, "RIGHT", 10, 0)
-    vs:SetText(L("with"))
+    vs:SetText(EllesmereUI.L("with"))
     local pillB = ProfilePill(box, true)
     pillB:SetPoint("LEFT", vs, "RIGHT", 10, 0)
     banner._pillA, banner._pillB = pillA, pillB
 
-    local close = BannerButton(box, 90, L("Close"), function() End() end)
+    local close = BannerButton(box, 90, EllesmereUI.L("Close"), function() End() end)
     banner._close = close
 
     -- Press and hold: the page shows B while the button is down. Every
     -- release path (mouse up anywhere, the banner hiding) shows A again.
-    local peek = BannerButton(box, 120, L("Hold to Peek"))
+    local peek = BannerButton(box, 120, EllesmereUI.L("Hold to Peek"))
     peek:SetScript("OnMouseDown", function()
         if Take.Pv then return end   -- the page shows B already
         PeekGlow(peek, true)
@@ -2899,9 +2899,9 @@ local function EnsureBanner()
     peek:SetScript("OnHide", function() PeekGlow(peek, false); StopPeek() end)
     peek:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
-            EllesmereUI.ShowWidgetTooltip(self, Take.Pv and L("Not available during a preview. Click Back first.")
-                or L("Shows the other profile's values on this page while held."),
-                { justify = "LEFT", footer = not Take.Pv and L("Nothing is changed.") or nil })
+            EllesmereUI.ShowWidgetTooltip(self, Take.Pv and EllesmereUI.L("Not available during a preview. Click Back first.")
+                or EllesmereUI.L("Shows the other profile's values on this page while held."),
+                { justify = "LEFT", footer = not Take.Pv and EllesmereUI.L("Nothing is changed.") or nil })
         end
     end)
     peek:HookScript("OnLeave", function()
@@ -2914,7 +2914,7 @@ local function EnsureBanner()
     local function Empty()
         return S.passDone and (S.pageCount or 0) == 0 and not (Take.HasList and Take.HasList())
     end
-    local take = BannerButton(box, 32, L("Import"), function() if not Empty() then Take.OpenDialog() end end)
+    local take = BannerButton(box, 32, EllesmereUI.L("Import"), function() if not Empty() then Take.OpenDialog() end end)
     local ico = take:CreateTexture(nil, "OVERLAY")
     PP.Size(ico, 16, 16)
     PP.Point(ico, "LEFT", take, "LEFT", 9, 0)
@@ -2941,10 +2941,10 @@ local function EnsureBanner()
     PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
     take:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
-            local why = Take.Why and Take.Why() or Empty() and L("No differences on this page") or nil
-            EllesmereUI.ShowWidgetTooltip(self, why or Lf("Import values from '%1$s'...", S.bName or "?"),
+            local why = Take.Why and Take.Why() or Empty() and EllesmereUI.L("No differences on this page") or nil
+            EllesmereUI.ShowWidgetTooltip(self, why or EllesmereUI.Lf("Import values from '%1$s'...", S.bName or "?"),
                 { justify = "LEFT", footer = not why and Take.HasList and Take.HasList()
-                    and L("Includes this bar's spells and their order") or nil })
+                    and EllesmereUI.L("Includes this bar's spells and their order") or nil })
         end
     end)
     take:HookScript("OnLeave", function()
@@ -2952,7 +2952,7 @@ local function EnsureBanner()
     end)
     banner._take = take
 
-    local only = BannerToggle(box, L("Only differences"))
+    local only = BannerToggle(box, EllesmereUI.L("Only differences"))
     PP.Point(only, "LEFT", pillB, "RIGHT", 18, 0)
     PP.Point(peek, "LEFT", only, "RIGHT", 16, 0)
     only:SetScript("OnClick", function()
@@ -2963,7 +2963,7 @@ local function EnsureBanner()
     end)
     only:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
-            EllesmereUI.ShowWidgetTooltip(self, L("Hides every row that is the same in both profiles."), { justify = "LEFT" })
+            EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Hides every row that is the same in both profiles."), { justify = "LEFT" })
         end
     end)
     only:HookScript("OnLeave", function()
@@ -3006,7 +3006,7 @@ local function EnsureBanner()
     previewHint = Take.StrokeNote(banner)
     previewHint._text:SetTextColor(1, 1, 1, 0.55)
     HoverTip(previewHint, function()
-        return Lf("The preview shows '%1$s'.", previewHint._name or "?")
+        return EllesmereUI.Lf("The preview shows '%1$s'.", previewHint._name or "?")
     end)
     -- A page whose selector lists nothing in A: B's entries (names in the tip).
     local obh = Take.StrokeNote(banner)
@@ -3073,20 +3073,20 @@ local function UpdateBanner(excluded)
     if r then
         local names = {}
         for i, e in ipairs(r.onlyB) do
-            if i > 12 then names[i] = Lf("and %1$d more", #r.onlyB - 12); break end
+            if i > 12 then names[i] = EllesmereUI.Lf("and %1$d more", #r.onlyB - 12); break end
             names[i] = e.text
         end
         h._tip = Take.OnlyTag(true, true) .. "\n" .. table.concat(names, "\n")
-        h._tipFoot = #r.onlyB == 1 and L("1 entry") or Lf("%1$d entries", #r.onlyB)
-        h._text:SetText(Lf("%1$d only in '%2$s'", #r.onlyB, ShortName(S.bName)))
+        h._tipFoot = #r.onlyB == 1 and EllesmereUI.L("1 entry") or EllesmereUI.Lf("%1$d entries", #r.onlyB)
+        h._text:SetText(EllesmereUI.Lf("%1$d only in '%2$s'", #r.onlyB, ShortName(S.bName)))
         h._text:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
     elseif h then
         -- Beside a page that is not compared (the start is on one): what to do
         -- next. Two equal profiles say so on every page.
-        local text = S.passDone and S.same and L("No differences found")
-            or excluded and (S.passDone and L("Open a module on the left: the numbers show where the profiles differ.")
-                or L("Counting differences...")) or nil
-        h._tip, h._tipFoot = L("Closing this window ends the comparison."), nil
+        local text = S.passDone and S.same and EllesmereUI.L("No differences found")
+            or excluded and (S.passDone and EllesmereUI.L("Open a module on the left: the numbers show where the profiles differ.")
+                or EllesmereUI.L("Counting differences...")) or nil
+        h._tip, h._tipFoot = EllesmereUI.L("Closing this window ends the comparison."), nil
         h._text:SetText(text or "")
         h._text:SetTextColor(S.passDone and CMP_R or 1, S.passDone and CMP_G or 1, S.passDone and CMP_B or 1, S.passDone and 1 or 0.55)
         r = text
@@ -3395,7 +3395,7 @@ end
 -- A setting's name on the card; a cog's setting: its cog or list name
 -- first, each translated.
 local function PartOf(acc, cfg)
-    return (acc.cmpPre and acc.text) and Lf("%1$s: %2$s", L(acc.cmpPre), L(acc.text))
+    return (acc.cmpPre and acc.text) and EllesmereUI.Lf("%1$s: %2$s", L(acc.cmpPre), L(acc.text))
         or L(acc.text or cfg.text or "Value")
 end
 
@@ -3448,9 +3448,9 @@ local function RowDiffs(cfg, aRow, bRow)
     for j = 1, #accs do
         local p = PartOf(accs[j], cfg)
         if not accs[j].cmpGroup then
-            if sec[p] == true and accs[j].cmpSec then p = Lf("%1$s (%2$s)", p, L(accs[j].cmpSec)) end
+            if sec[p] == true and accs[j].cmpSec then p = EllesmereUI.Lf("%1$s (%2$s)", p, L(accs[j].cmpSec)) end
             if used[p] then
-                local base = Lf("%1$s: %2$s", p, L(accs[j].type == "colorpicker" and "Color" or "Value"))
+                local base = EllesmereUI.Lf("%1$s: %2$s", p, L(accs[j].type == "colorpicker" and "Color" or "Value"))
                 local n = 1
                 p = base
                 while used[p] do n = n + 1; p = base .. " " .. n end
@@ -3495,7 +3495,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 ta, tb, bGone = table.concat(aList, ", "), table.concat(bList, ", "), false
             end
             diffs[#diffs + 1] = {
-                part = only and Lf("%1$s: %2$s", parts[j], L("Opacity")) or parts[j], opacity = only,
+                part = only and EllesmereUI.Lf("%1$s: %2$s", parts[j], EllesmereUI.L("Opacity")) or parts[j], opacity = only,
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
                 b = tb or "?", bR = br, bG = bg, bB = bb,
                 -- slotGone: the slot's own content (cmpGone) is missing in B,
@@ -3535,11 +3535,11 @@ local function RowDiffs(cfg, aRow, bRow)
                         if accs[j].cmpGroup == g then
                             local v, name = row[j] and row[j][1], L(accs[j].text or "?")
                             if v == true or v == "show" then on[#on + 1] = name
-                            elseif v == "hide" then off[#off + 1] = Lf("%1$s: %2$s", L("Hide"), name) end
+                            elseif v == "hide" then off[#off + 1] = EllesmereUI.Lf("%1$s: %2$s", EllesmereUI.L("Hide"), name) end
                         end
                     end
                     for _, s in ipairs(off) do on[#on + 1] = s end
-                    if #on == 0 then on[1] = L("None") end
+                    if #on == 0 then on[1] = EllesmereUI.L("None") end
                     return on
                 end
                 local aL, bL, first = Side(aRow), Side(bRow), accs[list[1]]
@@ -3615,10 +3615,10 @@ local function RowDiffs(cfg, aRow, bRow)
                and not Ov.Same(accs[j], xa, xb, aRow[j], bRow[j]) then
                 local acc = accs[j]
                 local function Text(x, layer)
-                    if not x.has then return L("None") end
+                    if not x.has then return EllesmereUI.L("None") end
                     if x.p then return ChipText(acc, x.p) end
                     local v = layer and layer[cand[1]]
-                    return (v == nil or v == EllesmereUI.SPECOV_NIL) and L("None") or tostring(v)
+                    return (v == nil or v == EllesmereUI.SPECOV_NIL) and EllesmereUI.L("None") or tostring(v)
                 end
                 local ta, ar, ag, ab = Text(xa, S.ovA)
                 local tb, br, bg, bb = Text(xb, S.ovB)
@@ -3631,15 +3631,15 @@ local function RowDiffs(cfg, aRow, bRow)
                     if d.acc == j and not d.item and not d.list and not d.ovr then own = d end
                 end
                 if own then
-                    own.cardPart = pre .. L("Base value")
+                    own.cardPart = pre .. EllesmereUI.L("Base value")
                 else
                     local t, r, g, b = ChipText(acc, aRow[j])
-                    base = { part = pre .. L("Base value"), a = t or "?", b = t or "?", eq = true,
+                    base = { part = pre .. EllesmereUI.L("Base value"), a = t or "?", b = t or "?", eq = true,
                         aR = r, aG = g, aB = b, bR = r, bG = g, bB = b }
                 end
                 diffs = diffs or {}
-                diffs[#diffs + 1] = { part = Lf("%1$s (override '%2$s')", part, S.ovName or "?"),
-                    cardPart = pre .. Lf("Override '%1$s'", S.ovName or "?"), baseOwn = own, base = base,
+                diffs[#diffs + 1] = { part = EllesmereUI.Lf("%1$s (override '%2$s')", part, S.ovName or "?"),
+                    cardPart = pre .. EllesmereUI.Lf("Override '%1$s'", S.ovName or "?"), baseOwn = own, base = base,
                     basePart = part, ovr = true, rm = not xb.has or nil, aNone = not xa.has or nil, fks = cand, acc = j, accRef = acc,
                     col = xa.keys.col, colOk = xa.keys.colOk,
                     a = ta or "?", aR = ar, aG = ag, aB = ab, b = tb or "?", bR = br, bG = bg, bB = bb }
@@ -3679,9 +3679,9 @@ local function RowDiffs(cfg, aRow, bRow)
             end
             diffs[#diffs + 1] = { part = L(e.text or tostring(k)), item = true, key = k,
                 bData = eb and (eb.copy ~= nil and eb.copy or eb.value) or nil,
-                a = ea and (ea.chip or L("On")) or L("None"), b = eb and (eb.chip or L("On")) or L("None"),
+                a = ea and (ea.chip or EllesmereUI.L("On")) or EllesmereUI.L("None"), b = eb and (eb.chip or EllesmereUI.L("On")) or EllesmereUI.L("None"),
                 aR = ar, aG = ag, aB = ab, bR = br, bG = bg, bB = bb,
-                only = only, onlyText = only and Lf("Only in '%1$s'", ShortName(only == "a" and S.aName or S.bName)),
+                only = only, onlyText = only and EllesmereUI.Lf("Only in '%1$s'", ShortName(only == "a" and S.aName or S.bName)),
                 bGone = (eb == nil) or nil, tip = tip }
         end
         for _, k in ipairs(ia.order) do One(k) end
@@ -3719,7 +3719,7 @@ end
 -------------------------------------------------------------------------------
 -- An entry of a selector that exists in A only counts as one row.
 local function OnlyInA()
-    return 1, { Lf("Only in '%1$s'", S.aName or "?") }, true
+    return 1, { EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") }, true
 end
 
 local function CountRows(cfgs, folder, page)
@@ -3793,7 +3793,7 @@ function Take.OnlyTag(isB, cap)
     if not isB then r, g, b = AccentRGB() end
     local nm = ShortName(isB and S.bName or S.aName)
     return string.format("|cff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
-        .. (cap and Lf("Only in '%1$s'", nm) or Lf("only in '%1$s'", nm)) .. "|r"
+        .. (cap and EllesmereUI.Lf("Only in '%1$s'", nm) or EllesmereUI.Lf("only in '%1$s'", nm)) .. "|r"
 end
 
 -- Tooltip lines: a name in white, what stands before a value in grey, a
@@ -3883,7 +3883,7 @@ local function MenuNote(folder, page, key)
     e = e and e[key]
     if not e then return nil end
     -- an entry only in A: a dim note naming A (struck as well while peeking)
-    if e.onlyA then return Lf("Only in '%1$s'", ShortName(S.aName)) end
+    if e.onlyA then return EllesmereUI.Lf("Only in '%1$s'", ShortName(S.aName)) end
     if e.n > 0 then return tostring(e.n) end
     return nil
 end
@@ -3903,7 +3903,7 @@ local function MenuTip(folder, page, key)
     end
     local lines = {}
     for i, n in ipairs(order) do
-        if i > 12 then lines[#lines + 1] = Lf("and %1$d more", #order - 12); break end
+        if i > 12 then lines[#lines + 1] = EllesmereUI.Lf("and %1$d more", #order - 12); break end
         lines[#lines + 1] = seen[n] > 1 and (n .. " (" .. seen[n] .. ")") or n
     end
     return table.concat(lines, "\n"), not e.onlyA and e.n or nil, r.bars ~= nil
@@ -3911,7 +3911,7 @@ end
 
 -- "1 entry differs" / "N entries differ" (the selector and group cards' title)
 function Take.Differ(n)
-    return n == 1 and L("1 entry differs") or Lf("%1$d entries differ", n)
+    return n == 1 and EllesmereUI.L("1 entry differs") or EllesmereUI.Lf("%1$d entries differ", n)
 end
 
 -- The menu list as a tooltip: left-aligned, its count (the pill's) in the
@@ -3919,8 +3919,8 @@ end
 function Take.MenuTipFn(folder, page, key)
     local text, n, buttons = MenuTip(folder, page, key)
     if not text then return nil end
-    local foot = n and (n == 1 and L("1 setting differs") or Lf("%1$d settings differ", n)) or nil
-    if buttons then foot = n == 1 and L("1 button differs") or Lf("%1$d buttons differ", n) end
+    local foot = n and (n == 1 and EllesmereUI.L("1 setting differs") or EllesmereUI.Lf("%1$d settings differ", n)) or nil
+    if buttons then foot = n == 1 and EllesmereUI.L("1 button differs") or EllesmereUI.Lf("%1$d buttons differ", n) end
     return function(owner, show)
         if show then
             local hint = foot and Take.ListHint and Take.ListHint(folder, page, key)
@@ -3973,7 +3973,7 @@ function EllesmereUI.CompareExtraRow(row, lbl, onImport, why)
     local size = (mf and rs > 0) and 12 * mf:GetEffectiveScale() / rs or 12
     local path, _, flags = note:GetFont()
     if path then note:SetFont(path, size, flags or "") end
-    note:SetText(Lf("Only in '%1$s'", ShortName(S.bName)))
+    note:SetText(EllesmereUI.Lf("Only in '%1$s'", ShortName(S.bName)))
     note:Show()
     lbl:SetPoint("RIGHT", note, "LEFT", -6, 0)
     local btn = row._cmpImport
@@ -3982,7 +3982,7 @@ function EllesmereUI.CompareExtraRow(row, lbl, onImport, why)
         PP.Size(btn, 56, 16)
         PP.Point(btn, "RIGHT", row, "RIGHT", -6, 0)
         btn:SetFrameLevel(row:GetFrameLevel() + 2)
-        EllesmereUI.MakeStyledButton(btn, L("Import"), 11, Take.BTN_COLOURS, function()
+        EllesmereUI.MakeStyledButton(btn, EllesmereUI.L("Import"), 11, Take.BTN_COLOURS, function()
             local fn = row._cmpImportFn
             if fn then fn() end
         end)
@@ -4041,7 +4041,7 @@ local function SelectorEntries(folder, page, side)
         local t = {}
         for i, b in ipairs(r.bars.order) do t[i] = { text = b.text, n = r.bars[b.key].n } end
         -- the sidebar's card adds up to the tab: the glows on no bar too
-        if side and (r.bars.off or 0) > 0 then t[#t + 1] = { text = L("Not on your bars"), n = r.bars.off } end
+        if side and (r.bars.off or 0) > 0 then t[#t + 1] = { text = EllesmereUI.L("Not on your bars"), n = r.bars.off } end
         return t
     end
     if r and r.emptyA then   -- A lists nothing here: B's entries
@@ -4100,7 +4100,7 @@ local function SelectorBadge(btn)
     -- when the badge goes (b:Release).
     function b:SetCount(n)
         b._n = n
-        fs:SetText(Lf("%1$d differ", n))
+        fs:SetText(EllesmereUI.Lf("%1$d differ", n))
         local w = fs:GetUnboundedStringWidth() or 60
         local bw = btn:GetWidth() or 0
         if bw > 0 and bw - 30 - w - 6 - 12 < 40 then
@@ -4128,7 +4128,7 @@ local function SelectorBadge(btn)
         -- above the button: under it the card would cover the list it opens
         if b._rows then
             HideCard()
-            EllesmereUI.ShowCompareList(b, b._title, b._rows, { head = L("Entry"), up = true })
+            EllesmereUI.ShowCompareList(b, b._title, b._rows, { head = EllesmereUI.L("Entry"), up = true })
         end
     end)
     b:SetScript("OnLeave", function() EllesmereUI.HideCompareList() end)
@@ -4230,7 +4230,7 @@ function Take.MoreMark(sf)
         m._shade:SetShown(on)
         btn:SetShown(on)
         if on then
-            m._fs:SetText(Lf("%1$d more", #below))
+            m._fs:SetText(EllesmereUI.Lf("%1$d more", #below))
             PP.Width(btn, 20 + math.ceil(m._fs:GetUnboundedStringWidth() or 40))
         end
     end
@@ -4243,7 +4243,7 @@ function Take.MoreMark(sf)
     btn:SetScript("OnEnter", function(self)
         local names = {}
         for i, b in ipairs(m._below or {}) do
-            if i > 12 then names[i] = Lf("and %1$d more", #m._below - 12); break end
+            if i > 12 then names[i] = EllesmereUI.Lf("and %1$d more", #m._below - 12); break end
             names[i] = (tostring(b.name or Take.TileName(b.tile)):gsub("|", "||"))
         end
         EllesmereUI.ShowWidgetTooltip(self, table.concat(names, "\n"), { justify = "LEFT" })
@@ -4406,7 +4406,7 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
         local n, rows = Group(key)
         if n == 0 then return nil end
         return function(pill, show)
-            if show then HideCard(); EllesmereUI.ShowCompareList(pill, Take.Differ(n), rows, { head = L("Entry") })
+            if show then HideCard(); EllesmereUI.ShowCompareList(pill, Take.Differ(n), rows, { head = EllesmereUI.L("Entry") })
             else EllesmereUI.HideCompareList() end
         end
     end
@@ -4631,7 +4631,7 @@ do
     -- translated; a key without a name: "someNewKey" -> "Some New Key"
     local function Human(k)
         local n = NAMES[k]
-        if type(n) == "table" then return Lf("%1$s: %2$s", L(n[1]), L(n[2])) end
+        if type(n) == "table" then return EllesmereUI.Lf("%1$s: %2$s", L(n[1]), L(n[2])) end
         if n then return L(n) end
         local t = k:gsub("(%l)(%u)", "%1 %2")
         return L((t:gsub("^%l", string.upper)))
@@ -4809,17 +4809,17 @@ do
             la = h == "lowerAlphaOnCD" and (t.cdStateLowerAlpha or 0.5) or nil }
     end
     local function Text(k, v)
-        if v == nil then return L("Default") end
+        if v == nil then return EllesmereUI.L("Default") end
         local e = ENUMS[k]
         if e and e[v] then return L(e[v]) end
         if type(v) == "string" and k:find("SoundKey$") then
             local names = CDM() and CDM().FOCUSKICK_SOUND_NAMES
-            return v == "none" and L("None") or type(names) == "table" and names[v] or v
+            return v == "none" and EllesmereUI.L("None") or type(names) == "table" and names[v] or v
         end
-        if k == "showBuffStacks" and v == false then return L("Off") end
-        if v == true then return L("On") elseif v == false then return L("Off") end
+        if k == "showBuffStacks" and v == false then return EllesmereUI.L("Off") end
+        if v == true then return EllesmereUI.L("On") elseif v == false then return EllesmereUI.L("Off") end
         if type(v) == "number" then return (string.format("%.2f", v):gsub("%.?0+$", "")) end
-        if type(v) == "table" then return L("Custom") end
+        if type(v) == "table" then return EllesmereUI.L("Custom") end
         return tostring(v)
     end
     -- The settings that differ ({ part, a, b, aR.. } as the row card takes).
@@ -4876,7 +4876,7 @@ do
                     end
                     if not same then
                         local function Hex(t)
-                            if t[stem .. "R"] == nil then return L("Default") end
+                            if t[stem .. "R"] == nil then return EllesmereUI.L("Default") end
                             return string.format("#%02X%02X%02X", (t[stem .. "R"] or 0) * 255 + 0.5,
                                 (t[stem .. "G"] or 0) * 255 + 0.5, (t[stem .. "B"] or 0) * 255 + 0.5)
                         end
@@ -4893,7 +4893,7 @@ do
     end
 
     local function CdsText(t)
-        if not (t and (t.h or t.g)) then return L("None") end
+        if not (t and (t.h or t.g)) then return EllesmereUI.L("None") end
         local s = t.h and Text("cdStateEffect", t.h) or nil
         if t.g then
             local g = L(CDS_GLOW[t.g] or tostring(t.g))
@@ -4905,7 +4905,7 @@ do
 
     local function SpellName(key)
         if type(key) == "string" then return Spells.BuffName(key) end   -- "c<id>": a Cooldown Manager entry, no spell
-        if CDM() and CDM().IsEmptySlotMarker and CDM().IsEmptySlotMarker(key) then return L("Empty Slot") end
+        if CDM() and CDM().IsEmptySlotMarker and CDM().IsEmptySlotMarker(key) then return EllesmereUI.L("Empty Slot") end
         local id = key
         local name = id and id > 0 and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
         -- the CDM's item entries: -itemID (<= -100), an equipment slot (-13/-14: the item in it)
@@ -4961,16 +4961,16 @@ do
             local ea, eb = A.eff[key], B.eff[key]
             if eb == nil then
                 if not ea.empty and not ea.viewer then
-                    res[key] = { name = SpellName(key), onlyA = true, ord = i, diffs = { { part = L("Spell"),
-                        a = L("Tracked"), b = L("None"), bGone = true,
-                        only = "a", onlyText = Lf("Only in '%1$s'", ShortName(S.aName)) } } }
+                    res[key] = { name = SpellName(key), onlyA = true, ord = i, diffs = { { part = EllesmereUI.L("Spell"),
+                        a = EllesmereUI.L("Tracked"), b = EllesmereUI.L("None"), bGone = true,
+                        only = "a", onlyText = EllesmereUI.Lf("Only in '%1$s'", ShortName(S.aName)) } } }
                     n = n + 1
                 end
             else
                 local d = Diffs(ea.flat, eb.flat, baseA, baseB)
                 local ca, cb = Cds(ns, CdsTable(ea)), Cds(ns, CdsTable(eb))
                 if not SameDeep(ca, cb) then
-                    d[#d + 1] = { part = L("Cooldown State Effect"), a = CdsText(ca), b = CdsText(cb), cds = true }
+                    d[#d + 1] = { part = EllesmereUI.L("Cooldown State Effect"), a = CdsText(ca), b = CdsText(cb), cds = true }
                 end
                 if #d > 0 then res[key] = { name = SpellName(key), diffs = d, ea = ea, eb = eb, ord = i }; n = n + 1 end
             end
@@ -4992,7 +4992,7 @@ do
             end
             for _, mv in ipairs(Spells.ListDiff(Tok(A), Tok(B)).moved) do
                 local key = A.order[mv.a]
-                local r, d = res[key], { part = L("Position"), a = tostring(mv.a), b = tostring(mv.b), pos = true }
+                local r, d = res[key], { part = EllesmereUI.L("Position"), a = tostring(mv.a), b = tostring(mv.b), pos = true }
                 if r and r.diffs and not r.onlyA then
                     r.diffs[#r.diffs + 1], r.moved = d, mv
                 elseif not r then
@@ -5066,17 +5066,17 @@ do
         table.sort(keys, function(x, y) return res[x].ord < res[y].ord end)
         local DC = EllesmereUI.Lite.DeepCopy
         local blocked = (EllesmereUI.IS_FOREVER and ns.CDMRankName and not rawget(ns, "_cdmRankSlot"))
-            and L("WoW Forever ranks: not importable yet") or nil
+            and EllesmereUI.L("WoW Forever ranks: not importable yet") or nil
         for _, key in ipairs(keys) do
             local r = res[key]
             local ea, eb = r.ea, r.eb
             -- a preset's settings sit in the module profile (every spec); RPT
             -- sync copies racials, trinkets and potions into the synced specs
-            local note = ea.casKey ~= nil and L("Applies to every spec of this profile") or L("Applies to every bar with this spell")
+            local note = ea.casKey ~= nil and EllesmereUI.L("Applies to every spec of this profile") or EllesmereUI.L("Applies to every bar with this spell")
             if ea.casKey == nil and ns.IsRPTSyncId and ns.HasRPTSync and ns.IsRPTSyncId(key) and ns.HasRPTSync() then
-                note = note .. "\n" .. L("Synced specs follow this setting")
+                note = note .. "\n" .. EllesmereUI.L("Synced specs follow this setting")
             end
-            local slot = { title = Lf("Spell: %1$s", r.name), frame = _G.EllesmereUIFrame, items = {}, note = note }
+            local slot = { title = EllesmereUI.Lf("Spell: %1$s", r.name), frame = _G.EllesmereUIFrame, items = {}, note = note }
             local function TierHas(k)
                 return (type(ea.bar) == "table" and ea.bar[k] ~= nil) or (type(ea.all) == "table" and ea.all[k] ~= nil)
             end
@@ -5091,7 +5091,7 @@ do
                     after = function() Spells.Touch(barKey, ea.rank ~= nil) end }
                 -- a hosted buff writes its buff-family entry (Target: no bar tiers)
                 it.reason = blocked
-                local why = Lf("Set by Apply to Bar in '%1$s'", S.aName or "?")
+                local why = EllesmereUI.Lf("Set by Apply to Bar in '%1$s'", S.aName or "?")
                 if d.cds then
                     local tb = CdsTable(eb)
                     it.val = { n = 2, Cds(ns, tb), tb.cdStateLowerAlpha }
@@ -5544,7 +5544,7 @@ do
                 if holdA[id] and not def then
                     -- moved off A's other bar on import, as the picker's add does
                     local key = EntryKey(ns, id)
-                    moves[#moves + 1] = Lf("'%1$s' moves from bar '%2$s'", type(key) == "string" and Spells.BuffName(key)
+                    moves[#moves + 1] = EllesmereUI.Lf("'%1$s' moves from bar '%2$s'", type(key) == "string" and Spells.BuffName(key)
                         or SpellName(key), Spells.BarName(false, holdA[id]))
                 end
                 if not (def and holdA[id]) then src[#src + 1] = id end
@@ -5576,21 +5576,21 @@ do
             for _, k in ipairs(order) do
                 local on = heldA(k)
                 if on then
-                    tips[#tips + 1] = Lf("'%1$s' is on bar '%2$s' in '%3$s': import that bar too",
+                    tips[#tips + 1] = EllesmereUI.Lf("'%1$s' is on bar '%2$s' in '%3$s': import that bar too",
                         Spells.BuffName(k), Spells.BarName(false, on), S.aName or "?")
                 end
             end
             for _, k in ipairs(Spells.BuffOrder(ns, ba, heldA)) do
                 local on = not heldA(k) and heldB(k)
                 if on then
-                    tips[#tips + 1] = Lf("'%1$s' is on bar '%2$s' in '%3$s': import that bar too",
+                    tips[#tips + 1] = EllesmereUI.Lf("'%1$s' is on bar '%2$s' in '%3$s': import that bar too",
                         Spells.BuffName(k), Spells.BarName(true, on), S.bName or "?")
                 end
             end
         end
         if sigA == nil or sigA == sigB then return nil end
         if ns.HasRPTSync and ns.HasRPTSync() then
-            tips[#tips + 1] = L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
+            tips[#tips + 1] = EllesmereUI.L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
         end
         -- what differs: other spells (+/-), their order (moved), or on the
         -- default bar its order flag alone; lines after the bar moves
@@ -5602,11 +5602,11 @@ do
             same = same and table.concat(a, ",") == table.concat(b, ",")
             for _, j in ipairs(d.add) do
                 local nm = nameB(j)
-                if nm then adds[#adds + 1] = Lf("'%1$s' is added", nm) end
+                if nm then adds[#adds + 1] = EllesmereUI.Lf("'%1$s' is added", nm) end
             end
-            for _, i in ipairs(d.rem) do rems[#rems + 1] = Lf("'%1$s' is removed from this bar", nameA(i)) end
+            for _, i in ipairs(d.rem) do rems[#rems + 1] = EllesmereUI.Lf("'%1$s' is removed from this bar", nameA(i)) end
             for _, mv in ipairs(d.moved) do
-                movs[#movs + 1] = Lf("'%1$s' moves from slot %2$d to slot %3$d", nameB(mv.b, true), mv.a, mv.b)
+                movs[#movs + 1] = EllesmereUI.Lf("'%1$s' moves from slot %2$d to slot %3$d", nameB(mv.b, true), mv.a, mv.b)
             end
         end
         local diff, added = Spells.ListDiff(tA, tB), {}
@@ -5618,35 +5618,35 @@ do
                 function(j) return Spells.BuffName(order[j]) end)
         end
         local content = plus + minus > 0
-        local title, aText, bText = L("Spells"), Lf("%1$d spells", nA or 0), nil
+        local title, aText, bText = EllesmereUI.L("Spells"), EllesmereUI.Lf("%1$d spells", nA or 0), nil
         if def and not content and same then
-            title, aText, bText = L("Spell order"), fA and L("Custom order") or L("Default order"),
-                flag and L("Custom order") or L("Default order")
+            title, aText, bText = EllesmereUI.L("Spell order"), fA and EllesmereUI.L("Custom order") or EllesmereUI.L("Default order"),
+                flag and EllesmereUI.L("Custom order") or EllesmereUI.L("Default order")
         elseif not content then
-            title, bText = L("Spell order"), nMoved > 0 and Lf("%1$d moved", nMoved) or L("Empty slot moved")
+            title, bText = EllesmereUI.L("Spell order"), nMoved > 0 and EllesmereUI.Lf("%1$d moved", nMoved) or EllesmereUI.L("Empty slot moved")
         else
             -- only what there is: "+1", "-1", "1 moved"
             local parts = {}
             if plus > 0 then parts[#parts + 1] = "+" .. plus end
             if minus > 0 then parts[#parts + 1] = "-" .. minus end
             if nMoved > 0 then
-                title = L("Spells and order")
-                parts[#parts + 1] = Lf("%1$d moved", nMoved)
+                title = EllesmereUI.L("Spells and order")
+                parts[#parts + 1] = EllesmereUI.Lf("%1$d moved", nMoved)
             end
-            bText = Lf("%1$d spells (%2$s)", nB, table.concat(parts, ", "))
+            bText = EllesmereUI.Lf("%1$d spells (%2$s)", nB, table.concat(parts, ", "))
         end
         local lines = {}
         for _, set in ipairs({ moves, adds, rems, movs }) do for _, l in ipairs(set) do lines[#lines + 1] = l end end
         if #lines > 8 then
             local more = #lines - 8
             for i = #lines, 9, -1 do lines[i] = nil end
-            lines[9] = Lf("and %1$d more", more)
+            lines[9] = EllesmereUI.Lf("and %1$d more", more)
         end
         local again = Spells.OwnCount(ns, pb, barKey, added)
         if again > 0 then
-            lines[#lines + 1] = Lf("New spells with settings of their own in '%1$s': %2$d. Import again for these settings.", S.bName or "?", again)
+            lines[#lines + 1] = EllesmereUI.Lf("New spells with settings of their own in '%1$s': %2$d. Import again for these settings.", S.bName or "?", again)
         end
-        local head = content and L("Replaces the spell list of this bar") or L("Sets the spell order of this bar")
+        local head = content and EllesmereUI.L("Replaces the spell list of this bar") or EllesmereUI.L("Sets the spell order of this bar")
         local slot = { title = title, frame = _G.EllesmereUIFrame, items = {},
             note = head .. (#lines > 0 and ("\n" .. table.concat(lines, "\n")) or ""), tip = #tips > 0 and table.concat(tips, "\n") or nil }
         slot.items[1] = { part = title, a = aText, b = bText,
@@ -5706,7 +5706,7 @@ do
                     if not e then
                         local own = Spells.TbbGroupVals(ns, p, tb, g, mp).name
                         if own == "" then own = nil end
-                        e = { gid = g, own = own, name = own or (L("Group") .. " " .. g), keys = {}, set = {} }
+                        e = { gid = g, own = own, name = own or (EllesmereUI.L("Group") .. " " .. g), keys = {}, set = {} }
                         x.byId[g], x.groups[#x.groups + 1] = e, e
                     end
                     e.keys[#e.keys + 1], e.set[k] = k, true
@@ -5760,14 +5760,14 @@ do
         end
         P.arranged = Shape(P.a, P.b) ~= Shape(P.b, P.a)
         local aN = ShortName(S.aName)
-        P.already, P.allBars = Lf("Already in '%1$s'", aN), Lf("All bars in '%1$s'", aN)
-        P.allWhy = Lf("'%1$s' has all these bars, grouped differently.", aN) .. "\n" .. L("Nothing to import.")
+        P.already, P.allBars = EllesmereUI.Lf("Already in '%1$s'", aN), EllesmereUI.Lf("All bars in '%1$s'", aN)
+        P.allWhy = EllesmereUI.Lf("'%1$s' has all these bars, grouped differently.", aN) .. "\n" .. EllesmereUI.L("Nothing to import.")
         return P
     end
     function EllesmereUI.CompareTbbPairs() return Spells.TbbPairs() end
     -- A group's name with a paler "(group)" behind it, in the colour r, g, b.
     function EllesmereUI.CompareGroupLabel(name, r, g, b)
-        local pre, post = Lf("%1$s (group)", "\1"):match("^(.-)\1(.*)$")
+        local pre, post = EllesmereUI.Lf("%1$s (group)", "\1"):match("^(.-)\1(.*)$")
         local hex = string.format("|cff%02x%02x%02x", math.floor(r * 153 + 0.5), math.floor(g * 153 + 0.5), math.floor(b * 153 + 0.5))
         local function Pale(t) return (t and t:find("%S")) and (t:match("^%s*") .. hex .. t:match("^%s*(.-)%s*$") .. "|r" .. t:match("%s*$")) or "" end
         return Pale(pre) .. (tostring(name):gsub("|", "||")) .. Pale(post)
@@ -5787,25 +5787,25 @@ do
                 local at = P.a.byId[ns.TBBBarGroupID(b)]
                 g.gone[#g.gone + 1] = { part = ns._TBBCompareLabel and ns._TBBCompareLabel(b) or tostring(b.name), a = "", b = P.already,
                     icon = ns._TBBBarIcon and ns._TBBBarIcon(b) or nil, gone = true,
-                    reason = (at and Lf("'%1$s' has this bar already, in the group '%2$s'.", aN, at.name)
-                        or Lf("'%1$s' has this bar already, without a group.", aN)) .. " " .. L("It stays where it is.") }
+                    reason = (at and EllesmereUI.Lf("'%1$s' has this bar already, in the group '%2$s'.", aN, at.name)
+                        or EllesmereUI.Lf("'%1$s' has this bar already, without a group.", aN)) .. " " .. EllesmereUI.L("It stays where it is.") }
             end
         end
         if mate then
             g.have, g.own = #mate.keys, mate.own ~= nil
-            if mate.name ~= e.name then g.from = Lf("Group '%1$s' in '%2$s'.", e.name, bN) end
+            if mate.name ~= e.name then g.from = EllesmereUI.Lf("Group '%1$s' in '%2$s'.", e.name, bN) end
             g.name = mate.name
-            g.tip = L("Takes width, height, orientation and strata from your group.")
+            g.tip = EllesmereUI.L("Takes width, height, orientation and strata from your group.")
             return g
         end
-        g.tip = L("Comes with its name, grow direction, spacing and place on screen.")
+        g.tip = EllesmereUI.L("Comes with its name, grow direction, spacing and place on screen.")
         local tb = pb.trackedBuffBars
         local raw = type(tb.groups) == "table" and tb.groups[tostring(e.gid)] or nil
-        if raw and raw.globalKey then Note(Lf("Shared by all specs in '%1$s', here for this spec only", bN)) end
+        if raw and raw.globalKey then Note(EllesmereUI.Lf("Shared by all specs in '%1$s', here for this spec only", bN)) end
         local same = false
         for _, a in ipairs(P.a.groups) do same = same or (e.own ~= nil and a.own == e.own) end
-        if same then Note(Lf("'%1$s' has another group of this name", aN), true)
-        elseif not e.own and P.a.byId[e.gid] then Note(Lf("Gets a new number: '%1$s' has a '%2$s' already", aN, e.name)) end
+        if same then Note(EllesmereUI.Lf("'%1$s' has another group of this name", aN), true)
+        elseif not e.own and P.a.byId[e.gid] then Note(EllesmereUI.Lf("Gets a new number: '%1$s' has a '%2$s' already", aN, e.name)) end
         return g
     end
     -- B's group values, read raw: a global group's from B's registry.
@@ -5879,7 +5879,7 @@ do
         local aKeys, bKeys = ns._TBBCompareKeys(aBars), ns._TBBCompareKeys(tb.bars)
         local have = {}
         for _, k in ipairs(aKeys) do have[k] = true end
-        local slot = { title = L("New bars"), frame = _G.EllesmereUIFrame, items = {}, note = L("Added to this spec only") }
+        local slot = { title = EllesmereUI.L("New bars"), frame = _G.EllesmereUIFrame, items = {}, note = EllesmereUI.L("Added to this spec only") }
         -- the groups with their bars first, then the loose bars, as in the menu
         local order, groups, rank, into, P = {}, {}, {}, {}, Spells.TbbPairs()
         local function Has(k)
@@ -5908,7 +5908,7 @@ do
                 local b, k = tb.bars[bi], bKeys[bi]
                 local it
                 it = { part = ns._TBBCompareLabel and ns._TBBCompareLabel(b) or tostring(b.name),
-                    a = L("None"), b = L("New bar"), grp = groups[gB], icon = ns._TBBBarIcon and ns._TBBBarIcon(b) or nil,
+                    a = EllesmereUI.L("None"), b = EllesmereUI.L("New bar"), grp = groups[gB], icon = ns._TBBBarIcon and ns._TBBBarIcon(b) or nil,
                     tbbKey = k, spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
                     get = function() return Has(k) end,
                     -- runs only with true (undo's record passes false), and
@@ -6242,10 +6242,10 @@ do
         if head then Add(Take.TipLine(Take.TIP_NAME, head)) end
         if #names > 0 then
             Add(Take.WarnIcon() .. " " .. Take.TipLine(Take.TIP_WARN, #names > 1
-                and Lf("%1$s are not displayed in Blizzard CDM. Add them there to show them.", table.concat(names, ", "))
-                or Lf("%1$s is not displayed in Blizzard CDM. Add it there to show it.", names[1])))
+                and EllesmereUI.Lf("%1$s are not displayed in Blizzard CDM. Add them there to show them.", table.concat(names, ", "))
+                or EllesmereUI.Lf("%1$s is not displayed in Blizzard CDM. Add it there to show it.", names[1])))
         end
-        if unread then Add(Take.TipLine(Take.TIP_DIM, L("Spells not displayed in Blizzard CDM will not show"))) end
+        if unread then Add(Take.TipLine(Take.TIP_DIM, EllesmereUI.L("Spells not displayed in Blizzard CDM will not show"))) end
         return t
     end
     -- The dialog line under a spell list's import: which of the spells it adds
@@ -6254,7 +6254,7 @@ do
     function Spells.HiddenRows(ns, buff, ids, bb)
         if #ids == 0 then return nil end
         local set, names = Spells.BlizzHidden(ns, buff), {}
-        if not set then return { { text = L("Spells not displayed in Blizzard CDM will not show") } } end
+        if not set then return { { text = EllesmereUI.L("Spells not displayed in Blizzard CDM will not show") } } end
         for _, id in ipairs(ids) do
             if not ns.IsEmptySlotMarker(id) and Spells.IsNotShown(ns, set, id, bb) then
                 local k = EntryKey(ns, id)
@@ -6263,12 +6263,12 @@ do
         end
         if #names == 0 then return nil end
         return { { warn = true, text = #names > 1
-            and Lf("%1$s are not displayed in Blizzard CDM. Add them there to show them.", table.concat(names, ", "))
-            or Lf("%1$s is not displayed in Blizzard CDM. Add it there to show it.", names[1]) } }
+            and EllesmereUI.Lf("%1$s are not displayed in Blizzard CDM. Add them there to show them.", table.concat(names, ", "))
+            or EllesmereUI.Lf("%1$s is not displayed in Blizzard CDM. Add it there to show it.", names[1]) } }
     end
     -- The words before a group's spells, and the whole group for a tooltip.
     function Spells.CdmFrom(g)
-        return g.from and Lf("Moves from CDM Bar '%1$s':", g.from) or L("From Blizzard CDM:")
+        return g.from and EllesmereUI.Lf("Moves from CDM Bar '%1$s':", g.from) or EllesmereUI.L("From Blizzard CDM:")
     end
     function Spells.CdmGroupTip(g)
         return Take.TipLine(Take.TIP_DIM, Spells.CdmFrom(g)) .. " " .. Take.TipLine(Take.TIP_NAME, table.concat(g.names, ", "))
@@ -6280,7 +6280,7 @@ do
             and ns.IsEmptySlotMarker and S.spellB) then
             return {}
         end
-        local names, slot = {}, { title = L("New bars"), frame = _G.EllesmereUIFrame, items = {} }
+        local names, slot = {}, { title = EllesmereUI.L("New bars"), frame = _G.EllesmereUIFrame, items = {} }
         for _, bd in ipairs(Spells.CdmBars(false)) do if bd.name then names[bd.name] = true end end
         local okA, spA = pcall(ns.GetActiveSpecProfiles)
         local pa, pb = okA and Spec(spA), Spec(S.spellB)
@@ -6303,31 +6303,31 @@ do
                 end
                 local name, off = L(bd.name or key), bd.enabled == false
                 local never = not off and bd.barVisibility == "never"
-                local reason = room < 1 and Lf("Maximum of %1$d custom bars reached", ns.MAX_CUSTOM_BARS or 20) or nil
+                local reason = room < 1 and EllesmereUI.Lf("Maximum of %1$d custom bars reached", ns.MAX_CUSTOM_BARS or 20) or nil
                 local src, bb = Spells.CdmSrc(pb, key)
                 local groups, moves, count = {}, 0, 0
                 if not off then groups, moves, count = Spells.CdmMoves(ns, pa, bd, src) end
                 local others = Spells.CdmOthers(ns, key, bd)
                 -- behind the bar's name, on hover
                 local tips = {}
-                if names[bd.name or key] then tips[#tips + 1] = Lf("'%1$s' has a bar of this name already", S.aName or "?") end
-                if Ghosts.BLinked(key) then tips[#tips + 1] = L("Comes free-standing: its Unlock Mode link stays behind") end
+                if names[bd.name or key] then tips[#tips + 1] = EllesmereUI.Lf("'%1$s' has a bar of this name already", S.aName or "?") end
+                if Ghosts.BLinked(key) then tips[#tips + 1] = EllesmereUI.L("Comes free-standing: its Unlock Mode link stays behind") end
                 if Spells.CdmBarOv(S.bRoot, i) > 0 then
-                    tips[#tips + 1] = Lf("Comes without the overrides '%1$s' has on it", S.bName or "?")
+                    tips[#tips + 1] = EllesmereUI.Lf("Comes without the overrides '%1$s' has on it", S.bName or "?")
                 end
                 if not off and #src > 0 and ns.HasRPTSync and ns.HasRPTSync() then
-                    tips[#tips + 1] = L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
+                    tips[#tips + 1] = EllesmereUI.L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
                 end
                 local again = not off and pb and Spells.OwnCount(ns, pb, key, src) or 0
                 if again > 0 then
-                    tips[#tips + 1] = Lf("New spells with settings of their own in '%1$s': %2$d. Import again for these settings.", S.bName or "?", again)
+                    tips[#tips + 1] = EllesmereUI.Lf("New spells with settings of their own in '%1$s': %2$d. Import again for these settings.", S.bName or "?", again)
                 end
                 -- the lines under it: warnings, then the current spec's spells
                 local rows, unread = {}, false
                 if reason then
                     others = {}
                 elseif off then
-                    if #src > 0 then rows[1] = { warn = true, text = L("Arrives disabled and without its spells") } end
+                    if #src > 0 then rows[1] = { warn = true, text = EllesmereUI.L("Arrives disabled and without its spells") } end
                 else
                     -- a spell Blizzard hides in a spec: the warning mark after it, the tooltip says why
                     -- (the other specs from Blizzard's layout of each, where it keeps one)
@@ -6338,16 +6338,16 @@ do
                     for _, o in ipairs(others) do
                         o.set = Spells.BlizzHiddenSpec(ns, buff, o.key)
                     end
-                    rows[#rows + 1] = { spec = #others > 0 and Lf("%1$s (current)", specName) or nil, lock = #others > 0, groups = groups,
-                        text = count == 0 and Lf("No spells on this bar in '%1$s'", S.bName or "?") or nil,
-                        tip = Spells.SpecTip(#others > 0 and L("The current spec always comes with the bar.") or nil, not_, unread) }
+                    rows[#rows + 1] = { spec = #others > 0 and EllesmereUI.Lf("%1$s (current)", specName) or nil, lock = #others > 0, groups = groups,
+                        text = count == 0 and EllesmereUI.Lf("No spells on this bar in '%1$s'", S.bName or "?") or nil,
+                        tip = Spells.SpecTip(#others > 0 and EllesmereUI.L("The current spec always comes with the bar.") or nil, not_, unread) }
                 end
                 local at, ov0
-                local bar = { part = name, a = L("None"),
-                    b = off and L("Disabled") or L("New bar"), bWarn = off or nil,
+                local bar = { part = name, a = EllesmereUI.L("None"),
+                    b = off and EllesmereUI.L("Disabled") or EllesmereUI.L("New bar"), bWarn = off or nil,
                     -- hidden by its Visibility: said after the value, the tooltip says what it means
-                    bTail = never and (" |cffe0a140(" .. L("Hidden") .. ")|r") or nil, bTailText = never and (" (" .. L("Hidden") .. ")") or nil,
-                    tipWarn = never and L("Bar visibility is \"Never\": the bar stays hidden until you change it.") or nil,
+                    bTail = never and (" |cffe0a140(" .. EllesmereUI.L("Hidden") .. ")|r") or nil, bTailText = never and (" (" .. EllesmereUI.L("Hidden") .. ")") or nil,
+                    tipWarn = never and EllesmereUI.L("Bar visibility is \"Never\": the bar stays hidden until you change it.") or nil,
                     tbbKey = key, cdmBar = true, never = never, moves = moves, count = count, specName = specName,
                     rows = rows, tip = #tips > 0 and table.concat(tips, "\n") or nil,
                     spell = true, frame = slot.frame, kind = "toggle", offByDefault = true, reason = reason,
@@ -6373,10 +6373,10 @@ do
                 for j, o in ipairs(others) do
                     local og, om, oc = Spells.CdmMoves(ns, o.prof, bd, o.src)
                     local oh = Spells.MarkHidden(ns, og, o.set, o.bb)
-                    slot.items[#slot.items + 1] = { part = Lf("%1$s: %2$s spells", name, o.name), a = L("None"), b = "",
+                    slot.items[#slot.items + 1] = { part = EllesmereUI.Lf("%1$s: %2$s spells", name, o.name), a = EllesmereUI.L("None"), b = "",
                         withBar = key, moves = om, count = oc, specName = o.name,
                         row = { spec = o.name, groups = og,
-                            tip = Spells.SpecTip(Lf("Ticked: your %1$s bars change too.", o.name), oh, not o.set) },
+                            tip = Spells.SpecTip(EllesmereUI.Lf("Ticked: your %1$s bars change too.", o.name), oh, not o.set) },
                         spell = true, frame = slot.frame, kind = "toggle", offByDefault = true, val = { n = 1, true },
                         get = function() return Spells.CdmBarAt(key) ~= nil and Spells.CdmHasOther(o, key) end,
                         set = function(v)
@@ -6391,10 +6391,10 @@ do
             end
         end
         if n == 0 then return {} end
-        slot.note = room > 0 and room < n and Lf("Room for %1$d more", room) or L("Each spell can be on one bar only")
-        slot.tip = L("Goes to the end of your bar list.") .. "\n" .. Lf("Keeps its place on screen from '%1$s'.", S.bName or "?")
-            .. "\n" .. L("Its spells leave the bars they are on now.")
-        slot.tipFoot = L("One undo takes everything back.")
+        slot.note = room > 0 and room < n and EllesmereUI.Lf("Room for %1$d more", room) or EllesmereUI.L("Each spell can be on one bar only")
+        slot.tip = EllesmereUI.L("Goes to the end of your bar list.") .. "\n" .. EllesmereUI.Lf("Keeps its place on screen from '%1$s'.", S.bName or "?")
+            .. "\n" .. EllesmereUI.L("Its spells leave the bars they are on now.")
+        slot.tipFoot = EllesmereUI.L("One undo takes everything back.")
         return { slot }
     end
     -- B's bars A lacks, as dialog lines: a module's own (Data Bars:
@@ -6405,9 +6405,9 @@ do
         if tiles then return tiles end
         local own = EllesmereUI._compareBars and EllesmereUI._compareBars[EllesmereUI:GetActiveModule()]
         if own then
-            local slot = { title = L("New bars"), frame = _G.EllesmereUIFrame, items = {} }
+            local slot = { title = EllesmereUI.L("New bars"), frame = _G.EllesmereUIFrame, items = {} }
             for _, e in ipairs(not S.peekBuild and own() or {}) do
-                slot.items[#slot.items + 1] = { part = e.text, a = L("None"), b = L("New bar"),
+                slot.items[#slot.items + 1] = { part = e.text, a = EllesmereUI.L("None"), b = EllesmereUI.L("New bar"),
                     tbbKey = e.key, reason = e.why, item = true, spell = true, frame = slot.frame, kind = "toggle",
                     val = { n = 1, true }, get = e.has, after = e.after, keep = e.keep,
                     -- runs only with true (undo's record passes false)
@@ -6427,7 +6427,7 @@ do
         local labels = {}
         for _, e in pairs(res or {}) do
             if not e.movedOnly then
-                labels[#labels + 1] = Lf("Spell: %1$s", e.name)
+                labels[#labels + 1] = EllesmereUI.Lf("Spell: %1$s", e.name)
                     .. ((e.onlyA or e.onlyB) and (" " .. Take.OnlyTag(e.onlyB)) or "")
             end
         end
@@ -6446,7 +6446,7 @@ do
     -- The menu count's hint: a bar's list is imported by the page's dialog.
     function Take.ListHint(folder, page, key)
         if folder ~= CDM_FOLDER or page ~= CDM_PAGE or not Spells.ListSlot(key) then return nil end
-        return L("Spell list: select the bar, then Import at the top")
+        return EllesmereUI.L("Spell list: select the bar, then Import at the top")
     end
 
     -- The preview's icons (EllesmereUI._cdmHeaderPreview._previewSlots): a
@@ -6592,7 +6592,7 @@ do
                 local res = Spells.Bar(m._cmpSpellBar)
                 local r = res and res[m._cmpSpellKey]
                 if r and (r.movedOnly or r.onlyA or r.onlyB) and Spells.ListSlot(m._cmpSpellBar) then
-                    acts = { dock = m, hit = hit, allText = L("Open Import"),
+                    acts = { dock = m, hit = hit, allText = EllesmereUI.L("Open Import"),
                         all = function() HideCard(); Take.OpenDialog({ list = true }) end }
                 end
             end
@@ -6752,8 +6752,8 @@ do
             g._icon:SetTexCoord(z, 1 - z, z, 1 - z)
             Spells.GhostFrame(g, w, h)
             g:Show()
-            Spells.Dress(g, barKey, e.key, e.r.name, { { part = e.r.name, a = L("None"), b = L("Tracked"), only = "b",
-                onlyText = Lf("Only in '%1$s'", ShortName(S.bName)) } }, nil, vert, true)
+            Spells.Dress(g, barKey, e.key, e.r.name, { { part = e.r.name, a = EllesmereUI.L("None"), b = EllesmereUI.L("Tracked"), only = "b",
+                onlyText = EllesmereUI.Lf("Only in '%1$s'", ShortName(S.bName)) } }, nil, vert, true)
         end
     end
     -- slot's mark for a spell; ghost: its own frame is the sign, no line
@@ -6815,7 +6815,7 @@ do
         -- not settings: what pairs the glows, the page's own state, the note of
         -- the button's ability, what colorMode replaced
         local SKIP = { spellID = true, collapsed = true, actionSpellID = true, classColor = true }
-        local function Off(v) return v or L("Off") end
+        local function Off(v) return v or EllesmereUI.L("Off") end
         local function Cond(e)
             local c = e.andMode == "and" and type(e.conditions) == "table" and e.conditions[1]
             return type(c) == "table" and c or nil
@@ -6827,7 +6827,7 @@ do
             { { "mode" }, "Glow When", function(e) return L(STATE[e.mode] or STATE.ACTIVE) end },
             { { "andMode", "conditions" }, "And", function(e)
                 local c = Cond(e)
-                if not (c and tonumber(c.spellID)) then return L("Off") end
+                if not (c and tonumber(c.spellID)) then return EllesmereUI.L("Off") end
                 return SpellName(c.spellID) .. ": " .. L(c.state == "missing" and "Missing" or "Active")
             end },
             { { "swingWindow" }, "Glow Late in Swing", function(e)
@@ -6836,8 +6836,8 @@ do
             end },
             { { "healthBelow", "healthAbove" }, "Health", function(e)
                 local hi, lo = tonumber(e.healthAbove), tonumber(e.healthBelow)
-                if hi then return L("Above (>)") .. " " .. hi .. "%" end
-                return lo and (L("Below (<)") .. " " .. lo .. "%") or L("Ignore")
+                if hi then return EllesmereUI.L("Above (>)") .. " " .. hi .. "%" end
+                return lo and (EllesmereUI.L("Below (<)") .. " " .. lo .. "%") or EllesmereUI.L("Ignore")
             end },
             { { "stackEnabled", "stackOperator", "stackThreshold" }, "At Stacks", function(e)
                 if e.mode == "MISSING" or e.mode == "USABLE" then return nil end
@@ -6845,7 +6845,7 @@ do
             end },
             { { "requirePower" }, "Require Resource", function(e)
                 if e.mode ~= "USABLE" then return nil end
-                return Off(e.requirePower and L("On"))
+                return Off(e.requirePower and EllesmereUI.L("On"))
             end },
             { { "glowStyle" }, "Glow Type", function(e, x)
                 if x.shaped then return nil end
@@ -6856,22 +6856,22 @@ do
                 if x.shaped or e.glowStyle ~= 8 then return nil end
                 return math.floor((e.glowAlpha or 1) * 100 + 0.5) .. "%"
             end },
-            { { "onlyInCombat" }, "Only In Combat", function(e) return Off(e.onlyInCombat and L("On")) end },
+            { { "onlyInCombat" }, "Only In Combat", function(e) return Off(e.onlyInCombat and EllesmereUI.L("On")) end },
             { { "heroTree" }, "Hero Talent", function(e, x)
                 if EllesmereUI.IS_FOREVER then return nil end
                 local t = tonumber(e.heroTree)
-                return t and (x.trees[t] or ("Hero Tree " .. t)) or L("Any")
+                return t and (x.trees[t] or ("Hero Tree " .. t)) or EllesmereUI.L("Any")
             end },
             { { "colorMode", "glowColor" }, "Glow Color", function(e)
-                if e.colorMode == "class" then return L("Class Color") end
-                if e.colorMode ~= "custom" or type(e.glowColor) ~= "table" then return L("Default") end
+                if e.colorMode == "class" then return EllesmereUI.L("Class Color") end
+                if e.colorMode ~= "custom" or type(e.glowColor) ~= "table" then return EllesmereUI.L("Default") end
                 local r, g, b = e.glowColor.r or 1, e.glowColor.g or 0.788, e.glowColor.b or 0.137
                 return string.format("#%02X%02X%02X", Hex(r), Hex(g), Hex(b)), r, g, b
             end },
             { { "anyStance" }, "Show Regardless of Form/Stance", function(e)   -- as ns.BarGlowStanceCfg
                 local class = EllesmereUI._playerClass
                 if not EllesmereUI.IS_FOREVER or e.mode ~= "USABLE" or (class ~= "WARRIOR" and class ~= "DRUID") then return nil end
-                return Off(e.anyStance and L("On"))
+                return Off(e.anyStance and EllesmereUI.L("On"))
             end },
         }
         local KNOWN = {}
@@ -6912,12 +6912,12 @@ do
             end
             table.sort(more)
             for _, k in ipairs(more) do
-                Put(Human(k), type(e[k]) == "table" and AsText(e[k]) or e[k] == true and L("On") or tostring(e[k]))
+                Put(Human(k), type(e[k]) == "table" and AsText(e[k]) or e[k] == true and EllesmereUI.L("On") or tostring(e[k]))
             end
             local usable = e.mode == "USABLE"
             return out, {
                 mode = e.mode or "ACTIVE", sid = not usable and tonumber(e.spellID) or 0, sig = table.concat(sig, "|"),
-                name = usable and L("Glow When Usable") or SpellName(tonumber(e.spellID) or 0),
+                name = usable and EllesmereUI.L("Glow When Usable") or SpellName(tonumber(e.spellID) or 0),
             }
         end
         -- Pairs two lists: equal glows in any place, then the same buff and
@@ -6942,10 +6942,10 @@ do
             for i, ea in ipairs(a) do
                 local eb, own = b[with[i] or 0], {}
                 if not eb then
-                    own[1] = { part = ea.name, a = L("Glow"), b = L("None"), only = "a",
-                        onlyText = Lf("Only in '%1$s'", ShortName(S.aName)) }
+                    own[1] = { part = ea.name, a = EllesmereUI.L("Glow"), b = EllesmereUI.L("None"), only = "a",
+                        onlyText = EllesmereUI.Lf("Only in '%1$s'", ShortName(S.aName)) }
                 elseif ea.sig ~= eb.sig then
-                    local OFF = { nil, L("Off") }
+                    local OFF = { nil, EllesmereUI.L("Off") }
                     local function Line(label, va, vb)
                         va, vb = va or OFF, vb or OFF
                         if va[2] ~= vb[2] then
@@ -6955,7 +6955,7 @@ do
                             if cut and cut == vb[2]:match("^(.+ )%d+%%$") then row = label .. " %" end
                             -- two swing windows: its seconds
                             local sec = "^[%d%.]+ s$"
-                            if va[2]:match(sec) and vb[2]:match(sec) then row = L("Seconds Before Swing") end
+                            if va[2]:match(sec) and vb[2]:match(sec) then row = EllesmereUI.L("Seconds Before Swing") end
                             own[#own + 1] = { part = ea.name .. ": " .. label, a = va[2], b = vb[2],
                                 aR = va[3], aG = va[4], aB = va[5], bR = vb[3], bG = vb[4], bB = vb[5],
                                 label = label, row = row, glow = i, name = ea.name }
@@ -6969,8 +6969,8 @@ do
             end
             for j, eb in ipairs(b) do
                 if not used[j] then
-                    diffs[#diffs + 1] = { part = eb.name, a = L("None"), b = L("New glow"), only = "b",
-                        onlyText = Lf("Only in '%1$s'", ShortName(S.bName)) }
+                    diffs[#diffs + 1] = { part = eb.name, a = EllesmereUI.L("None"), b = EllesmereUI.L("New glow"), only = "b",
+                        onlyText = EllesmereUI.Lf("Only in '%1$s'", ShortName(S.bName)) }
                     atB[j] = { diffs[#diffs] }
                 end
             end
@@ -7051,7 +7051,7 @@ do
                     local bar, btn = key:match("^(%d)_(%d+)$")
                     res.byKey[key] = { key = key, a = la, b = lb, diffs = diffs, atA = atA, atB = atB,
                         onlyA = #lb == 0, onlyB = #la == 0, icon = id and C_Spell.GetSpellTexture(id) or nil,
-                        name = id and SpellName(id) or btn and Lf("Bar %1$s, button %2$s", bar, btn) or L("Unknown spell") }
+                        name = id and SpellName(id) or btn and EllesmereUI.Lf("Bar %1$s, button %2$s", bar, btn) or EllesmereUI.L("Unknown spell") }
                 end
             end
             for _, t in ipairs(targets) do
@@ -7105,20 +7105,20 @@ do
             if ns.BarGlowClosePicker then pcall(ns.BarGlowClosePicker) end
             if ns.RequestBarGlowUpdate then pcall(ns.RequestBarGlowUpdate) end
         end
-        local function Glows(n) return n == 0 and L("None") or n == 1 and L("1 glow") or Lf("%1$d glows", n) end
+        local function Glows(n) return n == 0 and EllesmereUI.L("None") or n == 1 and EllesmereUI.L("1 glow") or EllesmereUI.Lf("%1$d glows", n) end
         -- A button's dialog line: the import replaces its whole list in A.
         -- why a glow on no bar cannot come: its key's kind
         local function OffWhy(key)
-            if key:find("^cdm_") then return L("Import needs the spell on a CDM bar") end
-            if key:find("^spell_") then return L("Import needs the spell on an action bar") end
-            return L("Import needs this button on your action bars")
+            if key:find("^cdm_") then return EllesmereUI.L("Import needs the spell on a CDM bar") end
+            if key:find("^spell_") then return EllesmereUI.L("Import needs the spell on an action bar") end
+            return EllesmereUI.L("Import needs this button on your action bars")
         end
         local function Item(r, off)
             off = off or r.off
             local key, sigB, d = r.key, ListSig(r.b), #r.b - #r.a
             local b = Glows(#r.b)
             if #r.a > 0 and #r.b > 0 then
-                b = d == 0 and Lf("%1$s, changed", b) or Lf("%1$s (%2$s)", b, (d > 0 and "+" or "") .. d)
+                b = d == 0 and EllesmereUI.Lf("%1$s, changed", b) or EllesmereUI.Lf("%1$s (%2$s)", b, (d > 0 and "+" or "") .. d)
             end
             -- per glow its name, then its settings: A -> B in the profiles' colours
             local tips, last = {}, nil
@@ -7126,7 +7126,7 @@ do
             local cA = string.format("%02x%02x%02x", Hex(ar), Hex(ag), Hex(ab))
             local cB = string.format("%02x%02x%02x", Hex(CMP_R), Hex(CMP_G), Hex(CMP_B))
             for i, x in ipairs(r.diffs) do
-                if i > 8 then tips[#tips + 1] = Lf("and %1$d more", #r.diffs - 8); break end
+                if i > 8 then tips[#tips + 1] = EllesmereUI.Lf("and %1$d more", #r.diffs - 8); break end
                 if x.only then
                     tips[#tips + 1] = Take.TipLine(Take.TIP_NAME, x.part) .. " " .. Take.OnlyTag(x.only == "b")
                 else
@@ -7140,7 +7140,7 @@ do
             -- never ticked for the user: a removal, a glow that would show nowhere yet
             local wait = (off or r.onlyA) and true or nil
             return { part = r.name, a = Glows(#r.a), b = b, icon = r.icon, tipOwn = table.concat(tips, "\n"),
-                tipFoot = r.onlyA and L("Ticked, the import removes this button's glows") or nil,
+                tipFoot = r.onlyA and EllesmereUI.L("Ticked, the import removes this button's glows") or nil,
                 spell = true, item = true, kind = "dropdown", frame = _G.EllesmereUIFrame,
                 reason = off and OffWhy(key) or nil, offByDefault = wait, glowOff = wait, glowKey = key, val = { n = 1, sigB },
                 get = function()
@@ -7164,7 +7164,7 @@ do
             if S.peekBuild then return {} end
             local res, slots, seen = Spells.Glows(), {}, {}
             for _, e in ipairs(res.bars) do
-                local s = { title = e.label, frame = _G.EllesmereUIFrame, items = {}, note = L("Replaces all glows of the button") }
+                local s = { title = e.label, frame = _G.EllesmereUIFrame, items = {}, note = EllesmereUI.L("Replaces all glows of the button") }
                 for _, r in ipairs(e.items) do
                     if not seen[r.key] then
                         seen[r.key] = true
@@ -7174,7 +7174,7 @@ do
                 if #s.items > 0 then slots[#slots + 1] = s end
             end
             if #res.off > 0 then
-                local s = { title = L("Not on your bars"), frame = _G.EllesmereUIFrame, items = {} }
+                local s = { title = EllesmereUI.L("Not on your bars"), frame = _G.EllesmereUIFrame, items = {} }
                 for i, r in ipairs(res.off) do s.items[i] = Item(r, true) end
                 slots[#slots + 1] = s
             end
@@ -7192,13 +7192,13 @@ do
             if not r or Take.Why() then return acts end
             if r.off then return acts end   -- the footer says why
             if #r.a > 0 and #r.b > 0 then
-                acts.note = (#r.a > 1 or #r.b > 1) and L("Replaces all glows of this button") or L("Replaces this glow with all its settings")
+                acts.note = (#r.a > 1 or #r.b > 1) and EllesmereUI.L("Replaces all glows of this button") or EllesmereUI.L("Replaces this glow with all its settings")
             end
             if r.onlyA then
-                acts.note = L("The import removes it")
-                acts.allText, acts.all = L("Open Import"), function() HideCard(); Take.OpenDialog({ glow = r.key }) end
+                acts.note = EllesmereUI.L("The import removes it")
+                acts.allText, acts.all = EllesmereUI.L("Open Import"), function() HideCard(); Take.OpenDialog({ glow = r.key }) end
             else
-                acts.allText, acts.all = L("Import glows"), function() Take.Badge(m, nil, true) end
+                acts.allText, acts.all = EllesmereUI.L("Import glows"), function() Take.Badge(m, nil, true) end
             end
             return acts
         end
@@ -7289,7 +7289,7 @@ do
             if Pool and Pool.Attach and Pool.Gen and Pool.Gen(hf) then
                 Pool.Attach(hf, row, nil, function(h) h:Hide() end)
             end
-            row._lbl:SetText(L("Not on your bars"))
+            row._lbl:SetText(EllesmereUI.L("Not on your bars"))
             local n = math.min(#off, MAX)
             local more = #off - n
             row._more:SetText(more > 0 and ("+" .. more) or "")
@@ -7329,7 +7329,7 @@ do
             row._more:SetPoint("LEFT", row, "LEFT", x, 0)
             local names = {}
             for i = n + 1, #off do
-                if #names == 12 then names[#names + 1] = Lf("and %1$d more", #off - n - 12); break end
+                if #names == 12 then names[#names + 1] = EllesmereUI.Lf("and %1$d more", #off - n - 12); break end
                 names[#names + 1] = off[i].name
             end
             row._moreTip = table.concat(names, "\n")
@@ -7434,7 +7434,7 @@ local function PushCounts(clear)
         details[folder] = { pages = pn, labels = pl }
         local P = folder == CDM_FOLDER and pages["Tracking Bars"] and Spells.TbbPairs()
         if P and P.arranged then
-            details[folder].notes = { ["Tracking Bars"] = L("The bars are grouped or ordered differently. This is not compared.") }
+            details[folder].notes = { ["Tracking Bars"] = EllesmereUI.L("The bars are grouped or ordered differently. This is not compared.") }
         end
     end
     -- Per selector entry (the sidebar tooltip lists them under their tab):
@@ -7464,7 +7464,7 @@ local function PushCounts(clear)
     if byElem then
         for _, r in ipairs(byElem) do
             unlockList[#unlockList + 1] = r
-            unlockLines[#unlockLines + 1] = r.text .. ": " .. (r.note or Lf("Only in '%1$s'", r.only or "?"))
+            unlockLines[#unlockLines + 1] = r.text .. ": " .. (r.note or EllesmereUI.Lf("Only in '%1$s'", r.only or "?"))
         end
         unlockN = #byElem
     end
@@ -7473,7 +7473,7 @@ local function PushCounts(clear)
         if m > 0 then
             unlockN = unlockN + m
             local title = EllesmereUI.GetModuleTitle and EllesmereUI:GetModuleTitle(folder)
-            unlockLines[#unlockLines + 1] = Lf("%1$s: %2$d positions", L(title or folder), m)
+            unlockLines[#unlockLines + 1] = EllesmereUI.Lf("%1$s: %2$d positions", L(title or folder), m)
             unlockList[#unlockList + 1] = { text = L(title or folder), n = m }
         end
     end
@@ -7482,14 +7482,14 @@ local function PushCounts(clear)
     if gN > 0 then
         unlockN = unlockN + (#names > 0 and #names or gN)
         unlockLines[#unlockLines + 1] = #names > 0
-            and Lf("Anchors: %1$s", table.concat(names, ", "))
-            or Lf("%1$d layout differences.", gN)
-        unlockList[#unlockList + 1] = { text = L("Anchors"), n = #names > 0 and #names or gN }
+            and EllesmereUI.Lf("Anchors: %1$s", table.concat(names, ", "))
+            or EllesmereUI.Lf("%1$d layout differences.", gN)
+        unlockList[#unlockList + 1] = { text = EllesmereUI.L("Anchors"), n = #names > 0 and #names or gN }
         for _, nm in ipairs(names) do unlockList[#unlockList + 1] = { text = nm, sub = true } end
     end
     if unlockN > 0 then
         counts["_EUIUnlock"] = unlockN
-        details["_EUIUnlock"] = { title = L("Unlock Mode"), pages = {}, labels = {}, extra = unlockLines,
+        details["_EUIUnlock"] = { title = EllesmereUI.L("Unlock Mode"), pages = {}, labels = {}, extra = unlockLines,
             list = unlockList }
     end
     S.same = next(S.rows) ~= nil
@@ -7785,10 +7785,10 @@ function Take.OrEnd(fn, page)
     if Take.Try(fn) then return end
     Take.Try(End)
     EllesmereUI:ShowConfirmPopup({
-        title = L("Compare & Import"),
+        title = EllesmereUI.L("Compare & Import"),
         message = page and EllesmereUI.L("This page can't be compared. The comparison was closed.")
             or EllesmereUI.L("These profiles can't be compared. The comparison was closed."),
-        confirmText = L("OK"),
+        confirmText = EllesmereUI.L("OK"),
         hideCancel = true,
         onConfirm = function() end,
     })
@@ -7836,7 +7836,7 @@ do
         if S.view then
             if not (per and acc) then return nil end
             local ok, _, cond = pcall(per, acc)
-            return (ok and cond) and L("Conditional: set it in the group") or nil
+            return (ok and cond) and EllesmereUI.L("Conditional: set it in the group") or nil
         end
         if per then
             if not acc then return nil end
@@ -7847,7 +7847,7 @@ do
         if tip then return tip end
         local ca = region._specOvCondActive
         if ca and ca:IsShown() then
-            return (ca._label and ca._label:GetText()) or Lf("Overridden in '%1$s'", S.aName or "?")
+            return (ca._label and ca._label:GetText()) or EllesmereUI.Lf("Overridden in '%1$s'", S.aName or "?")
         end
     end
 
@@ -7872,22 +7872,22 @@ do
     local function OvReason(d, module, region)
         -- a colour goes whole: every channel must be free
         if (d.col and not d.colOk) or (not d.col and #d.fks > 1 and not Ov.Pair(d.fks)) then
-            return L("Cannot be imported: set it in the override group")
+            return EllesmereUI.L("Cannot be imported: set it in the override group")
         end
         local Why = EllesmereUI.SpecOverrides_ImportOverrideBlocked
         if not (Why and EllesmereUI.SpecOverrides_ImportOverride and LiveProfileOf(module or "")) then
-            return L("Cannot be imported: set it by hand")
+            return EllesmereUI.L("Cannot be imported: set it by hand")
         end
         local ok, code, text
         for _, fk in ipairs(d.col or { d.fks[1] }) do
             ok, code, text = pcall(Why, fk, SectionKey(region))
-            if not ok then return L("Cannot be imported: set it by hand") end
+            if not ok then return EllesmereUI.L("Cannot be imported: set it by hand") end
             if code then break end
         end
-        if not code and d.col and not d.rm and Ov.Partial(d.col) then return L("Cannot be imported: set it by hand") end
-        if code == "nogroup" then return Lf("No override group for this spec in '%1$s'", S.aName or "?") end
-        if code == "cond" then return L("Conditional: set it in the group") end
-        if code then return text or L("Cannot be imported: set it by hand") end
+        if not code and d.col and not d.rm and Ov.Partial(d.col) then return EllesmereUI.L("Cannot be imported: set it by hand") end
+        if code == "nogroup" then return EllesmereUI.Lf("No override group for this spec in '%1$s'", S.aName or "?") end
+        if code == "cond" then return EllesmereUI.L("Conditional: set it in the group") end
+        if code then return text or EllesmereUI.L("Cannot be imported: set it by hand") end
         return nil
     end
 
@@ -7895,8 +7895,8 @@ do
     -- src: the slot's elements (EllesmereUI.CompareItems), or nil.
     local function Reason(d, acc, aRow, bRow, held, src)
         if d.item then
-            if d.bData == nil then return Lf("Only in '%1$s'", S.aName or "?") end
-            if not (src and type(src.put) == "function") then return L("This list cannot be imported yet") end
+            if d.bData == nil then return EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") end
+            if not (src and type(src.put) == "function") then return EllesmereUI.L("This list cannot be imported yet") end
             if held then return held end
             if type(src.ready) == "function" then
                 local ok, why = pcall(src.ready, d.key)
@@ -7904,18 +7904,18 @@ do
             end
             return nil
         end
-        if not acc then return L("Cannot be imported: set it by hand") end
+        if not acc then return EllesmereUI.L("Cannot be imported: set it by hand") end
         -- cmpNoImport: a reason, or function(bValue) -> a reason or nil
         local no = acc.cmpNoImport
         if type(no) == "function" then no = no(bRow[d.acc] and bRow[d.acc][1]) end
         if no then return L(no) end
-        if acc.cmpOrder and not acc.setValue then return L("Order cannot be imported yet") end
-        if acc.cmpList and not acc.setValue then return L("This list cannot be imported yet") end
-        if not acc.setValue then return L("Cannot be imported: set it by hand") end
+        if acc.cmpOrder and not acc.setValue then return EllesmereUI.L("Order cannot be imported yet") end
+        if acc.cmpList and not acc.setValue then return EllesmereUI.L("This list cannot be imported yet") end
+        if not acc.setValue then return EllesmereUI.L("Cannot be imported: set it by hand") end
         if held then return held end
-        if d.bGone then return Lf("Only in '%1$s'", S.aName or "?") end
+        if d.bGone then return EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") end
         local p = aRow[d.acc]
-        local hidden = Lf("'%1$s' does not show this: turn on what it belongs to first", S.aName or "?")
+        local hidden = EllesmereUI.Lf("'%1$s' does not show this: turn on what it belongs to first", S.aName or "?")
         -- a setting A only hides (its slot holds another element) imports on its own
         if aRow.off or not p or (Take.Unset(acc, p) and not p.hid) then
             return hidden
@@ -7950,7 +7950,7 @@ do
         local root
         -- byContent: a key made of the entry's content (Tracking Bars groups) pairs whatever the names
         if labA and labA ~= labB and not (v.byContent and v.byContent(key)) then
-            root = Lf("'%1$s' has another entry in this place: set it by hand", S.bName or "?")
+            root = EllesmereUI.Lf("'%1$s' has another entry in this place: set it by hand", S.bName or "?")
         end
         -- The Debuff Manager shows the custom one in effect, but its Base Icons
         -- hold settings of their own outside it, shared by every spec: imported
@@ -7959,7 +7959,7 @@ do
         local function Shared(acc)
             -- (the manager's own data is no override key and never listed)
             if own and acc and next(Ov.Reads(acc) or {}) then
-                return L("Base Icons are shared by every spec. Your current spec has its own custom Debuff Manager.")
+                return EllesmereUI.L("Base Icons are shared by every spec. Your current spec has its own custom Debuff Manager.")
             end
         end
         for i = 1, #regions do
@@ -8137,11 +8137,11 @@ do
     function Take.WaitText(kind, where)
         local asks = kind == "asks"
         if where == "card" then
-            return asks and L("Use its own Import button: it opens a popup") or L("Use its own Import button: it cannot be undone")
+            return asks and EllesmereUI.L("Use its own Import button: it opens a popup") or EllesmereUI.L("Use its own Import button: it cannot be undone")
         elseif where == "tip" then
-            return L("Ticking it clears the other ticks. Untick it to get them back.")
+            return EllesmereUI.L("Ticking it clears the other ticks. Untick it to get them back.")
         end
-        return asks and L("Imports alone: it opens a popup") or L("Imports alone: it cannot be undone")
+        return asks and EllesmereUI.L("Imports alone: it opens a popup") or EllesmereUI.L("Imports alone: it cannot be undone")
     end
 
     -- A row that asks before it writes (cmpAsks: a confirmation popup) or
@@ -8212,11 +8212,11 @@ do
     -- Why nothing on the page can be taken right now, or nil. bars: the
     -- dialog, which still offers Tracking Bars only in B beside an entry in A only.
     local function Blocked(bars)
-        if not (S.active and StillValid()) then return L("Compare has ended") end
-        if Take.Pv then return L("Not available during a preview. Click Back first.") end
-        if S.peeking then return L("Not while peeking") end
-        if InCombatLockdown() then return L("Not in combat") end
-        if S.onlyInA and not (bars and #Spells.BarSlots() > 0) then return Lf("Only in '%1$s'", S.aName or "?") end
+        if not (S.active and StillValid()) then return EllesmereUI.L("Compare has ended") end
+        if Take.Pv then return EllesmereUI.L("Not available during a preview. Click Back first.") end
+        if S.peeking then return EllesmereUI.L("Not while peeking") end
+        if InCombatLockdown() then return EllesmereUI.L("Not in combat") end
+        if S.onlyInA and not (bars and #Spells.BarSlots() > 0) then return EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") end
         return nil
     end
 
@@ -8515,14 +8515,14 @@ do
         end
         local function Compose(name)
             local t
-            if added and #added > 1 then t = Lf("Added %1$d bars, '%2$s' is selected here", #added, name)
+            if added and #added > 1 then t = EllesmereUI.Lf("Added %1$d bars, '%2$s' is selected here", #added, name)
             elseif added and added[1].never then
-                t = withRows and Lf("Imported values and added '%1$s' (hidden), now selected here", name) or Lf("Added '%1$s' (hidden), now selected here", name)
-            elseif added then t = withRows and Lf("Imported values and added '%1$s', now selected here", name) or Lf("Added '%1$s', now selected here", name)
-            elseif taken > 0 and (of or 0) > taken then t = Lf("Imported %1$d of %2$d settings from '%3$s'", taken, of, name)
-            else t = taken > 0 and Lf("Imported values from '%1$s'", name) or L("Nothing could be imported") end
-            if more == 1 then t = t .. "  " .. L("1 more row can be imported now")
-            elseif more > 1 then t = t .. "  " .. Lf("%1$d more rows can be imported now", more) end
+                t = withRows and EllesmereUI.Lf("Imported values and added '%1$s' (hidden), now selected here", name) or EllesmereUI.Lf("Added '%1$s' (hidden), now selected here", name)
+            elseif added then t = withRows and EllesmereUI.Lf("Imported values and added '%1$s', now selected here", name) or EllesmereUI.Lf("Added '%1$s', now selected here", name)
+            elseif taken > 0 and (of or 0) > taken then t = EllesmereUI.Lf("Imported %1$d of %2$d settings from '%3$s'", taken, of, name)
+            else t = taken > 0 and EllesmereUI.Lf("Imported values from '%1$s'", name) or EllesmereUI.L("Nothing could be imported") end
+            if more == 1 then t = t .. "  " .. EllesmereUI.L("1 more row can be imported now")
+            elseif more > 1 then t = t .. "  " .. EllesmereUI.Lf("%1$d more rows can be imported now", more) end
             return t
         end
         n:ClearAllPoints()
@@ -8567,11 +8567,11 @@ do
             -- one block per bar (the note itself is on screen), its warning with it
             local t = {}
             for i, b in ipairs(added) do
-                if i > 4 then t[#t + 1] = Lf("and %1$d more", #added - 4); break end
+                if i > 4 then t[#t + 1] = EllesmereUI.Lf("and %1$d more", #added - 4); break end
                 t[#t + 1] = b.tip
             end
-            if more > 0 then t[#t + 1] = more == 1 and L("1 more row can be imported now") or Lf("%1$d more rows can be imported now", more) end
-            n._full, n._foot = table.concat(t, "\n\n"), L("One undo takes everything back.")
+            if more > 0 then t[#t + 1] = more == 1 and EllesmereUI.L("1 more row can be imported now") or EllesmereUI.Lf("%1$d more rows can be imported now", more) end
+            n._full, n._foot = table.concat(t, "\n\n"), EllesmereUI.L("One undo takes everything back.")
         end
         n:EnableMouse(n._full ~= nil)
         n:SetTextWidth(w)
@@ -8634,7 +8634,7 @@ do
         -- the region is a pool frame: it must still show the clicked row
         if not items or (title and slot.title ~= title) then return end
         local before = TakeableKeys(Take.PageSnap())
-        local n, rebuild, wrote = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
+        local n, rebuild, wrote = Apply(items, region, EllesmereUI.Lf("Import from '%1$s'", ShortName(S.bName)))
         if wrote then After(before, n, items, rebuild, n == 0 and #items == 1 and items[1].asks) end
     end
     -- direct (the card's buttons, which show every value already): no
@@ -8677,10 +8677,10 @@ do
             elseif it.raw == nil then
                 -- as the dialog: the base value that applies then
                 local known = it.baseA ~= nil
-                rm[#rm + 1] = Line(it.basePart, it.a, known and it.baseA or L("Base value"),
+                rm[#rm + 1] = Line(it.basePart, it.a, known and it.baseA or EllesmereUI.L("Base value"),
                     { 0.55, 0.55, 0.55 }, { 1, 1, 1 }, { aR = it.aR, aG = it.aG, aB = it.aB, aHex = Hex(gold),
                         bR = known and it.baseR or nil, bG = it.baseG, bB = it.baseB })
-                    .. (known and (" |cff8a8a91" .. L("(base)") .. "|r") or "")
+                    .. (known and (" |cff8a8a91" .. EllesmereUI.L("(base)") .. "|r") or "")
             else
                 ov[#ov + 1] = Line(it.basePart, it.a, it.b, gold, cmp, it)
             end
@@ -8689,33 +8689,33 @@ do
         local function Join(t)
             local n = #t
             if n <= 8 then return table.concat(t, "\n") end
-            return table.concat(t, "\n", 1, 8) .. "\n" .. Lf("and %1$d more", n - 8)
+            return table.concat(t, "\n", 1, 8) .. "\n" .. EllesmereUI.Lf("and %1$d more", n - 8)
         end
         local parts = {}
         local rmOnly = #rm > 0 and #base == 0 and #ov == 0
         if #base > 0 then
             -- next to an override block the plain lines get a head of their own
-            local head = (#ov > 0 or #rm > 0) and (Hex({ 0.7, 0.7, 0.72 }) .. L("Base value") .. "|r\n") or ""
+            local head = (#ov > 0 or #rm > 0) and (Hex({ 0.7, 0.7, 0.72 }) .. EllesmereUI.L("Base value") .. "|r\n") or ""
             parts[#parts + 1] = head .. Join(base)
         end
         if #ov > 0 then
-            parts[#parts + 1] = Hex(gold) .. Lf("Override '%1$s'", G) .. "|r\n" .. Join(ov)
-            if #base == 0 and #rm == 0 then parts[#parts + 1] = L("Only the override changes, not the base value.") end
+            parts[#parts + 1] = Hex(gold) .. EllesmereUI.Lf("Override '%1$s'", G) .. "|r\n" .. Join(ov)
+            if #base == 0 and #rm == 0 then parts[#parts + 1] = EllesmereUI.L("Only the override changes, not the base value.") end
         end
         if rmOnly then
             parts[#parts + 1] = Join(rm) .. "\n" .. (#rm == 1
-                and Lf("'%1$s' has no override for this setting. The base value applies again.", S.bName or "?")
-                or Lf("'%1$s' has no override for these settings. The base values apply again.", S.bName or "?"))
+                and EllesmereUI.Lf("'%1$s' has no override for this setting. The base value applies again.", S.bName or "?")
+                or EllesmereUI.Lf("'%1$s' has no override for these settings. The base values apply again.", S.bName or "?"))
         elseif #rm > 0 then
-            parts[#parts + 1] = Hex(red) .. Lf("Remove from override '%1$s'", G) .. "|r\n" .. Join(rm)
+            parts[#parts + 1] = Hex(red) .. EllesmereUI.Lf("Remove from override '%1$s'", G) .. "|r\n" .. Join(rm)
         end
-        if noUndo then parts[#parts + 1] = "|cffe0a140" .. L("This cannot be undone.") .. "|r" end
+        if noUndo then parts[#parts + 1] = "|cffe0a140" .. EllesmereUI.L("This cannot be undone.") .. "|r" end
         local msg = table.concat(parts, "\n\n")
         EllesmereUI:ShowConfirmPopup({
-            title = rmOnly and Lf("Remove from override '%1$s'", ShortName(G)) or Lf("Import from '%1$s'", ShortName(S.bName)),
+            title = rmOnly and EllesmereUI.Lf("Remove from override '%1$s'", ShortName(G)) or EllesmereUI.Lf("Import from '%1$s'", ShortName(S.bName)),
             message = msg,
-            confirmText = rmOnly and L("Remove") or L("Import"),
-            cancelText = L("Cancel"),
+            confirmText = rmOnly and EllesmereUI.L("Remove") or EllesmereUI.L("Import"),
+            cancelText = EllesmereUI.L("Cancel"),
             onConfirm = function() BadgeImport(region, slot.title, pick) end,
         })
     end
@@ -8740,10 +8740,10 @@ do
             local ls = r and (r.moved or r.onlyA or r.onlyB) and Spells.ListSlot(region._cmpSpellBar)
             if not ls then return nil end
             -- the default buff bar's list leaves a buff in place: no promise
-            local line = r.moved and Lf("'%1$s' in the Import dialog sets this position", ls.title)
-                or region._cmpSpellBar == "buffs" and Lf("See '%1$s' in the Import dialog", ls.title)
-                or r.onlyB and Lf("'%1$s' in the Import dialog adds it to this bar", ls.title)
-                or Lf("'%1$s' in the Import dialog removes it from this bar", ls.title)
+            local line = r.moved and EllesmereUI.Lf("'%1$s' in the Import dialog sets this position", ls.title)
+                or region._cmpSpellBar == "buffs" and EllesmereUI.Lf("See '%1$s' in the Import dialog", ls.title)
+                or r.onlyB and EllesmereUI.Lf("'%1$s' in the Import dialog adds it to this bar", ls.title)
+                or EllesmereUI.Lf("'%1$s' in the Import dialog removes it from this bar", ls.title)
             return { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] }
         end
         if not s and spell ~= nil then
@@ -8787,13 +8787,13 @@ do
                 for _, g2 in ipairs(gList) do
                     if g2.named and g2.reason == g.reason then n = n + #g2.names end
                 end
-                line = n == 1 and Lf("1 setting: %1$s", g.reason) or Lf("%1$d settings: %2$s", n, g.reason)
+                line = n == 1 and EllesmereUI.Lf("1 setting: %1$s", g.reason) or EllesmereUI.Lf("%1$d settings: %2$s", n, g.reason)
             elseif g.named then
                 local nm = g.names
-                local list = #nm > 4 and Lf("%1$s and %2$d more", table.concat(nm, ", ", 1, 3), #nm - 3)
+                local list = #nm > 4 and EllesmereUI.Lf("%1$s and %2$d more", table.concat(nm, ", ", 1, 3), #nm - 3)
                     or table.concat(nm, ", ")
-                if g.pre then list = Lf("%1$s: %2$s", g.pre, list) end
-                line = Lf("%1$s: %2$s", list, g.reason)
+                if g.pre then list = EllesmereUI.Lf("%1$s: %2$s", g.pre, list) end
+                line = EllesmereUI.Lf("%1$s: %2$s", list, g.reason)
             end
             if not seen[line] then
                 seen[line] = true
@@ -8803,7 +8803,7 @@ do
         -- B's column from its applied conditional: an import sets the base
         for _, it in ipairs(s.items) do
             if it.bCond then
-                local line = Lf("'%1$s' shows this from conditional '%2$s'", S.bName or "?", it.bCond)
+                local line = EllesmereUI.Lf("'%1$s' shows this from conditional '%2$s'", S.bName or "?", it.bCond)
                 if not seen[line] then
                     seen[line] = true
                     out[#out + 1] = { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] }
@@ -8813,7 +8813,7 @@ do
         -- an override line A's group holds nothing for yet: the import adds it
         for _, it in ipairs(s.items) do
             if it.ovr and it.aNone and not it.reason then
-                local line, g = Lf("Creates a new override in '%1$s'", S.ovName or "?"), Take.GOLD
+                local line, g = EllesmereUI.Lf("Creates a new override in '%1$s'", S.ovName or "?"), Take.GOLD
                 if not seen[line] then
                     seen[line] = true
                     out[#out + 1] = { line, g[1], g[2], g[3] }
@@ -8821,7 +8821,7 @@ do
             end
         end
         if any and not noClick then
-            table.insert(out, 1, { Lf("Click to import '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
+            table.insert(out, 1, { EllesmereUI.Lf("Click to import '%1$s''s value", S.bName or "?"), CMP_R, CMP_G, CMP_B })
         end
         out[#out + 1] = Moved()
         return out
@@ -8994,7 +8994,7 @@ do
         local n = 0
         -- a bar's other specs are part of it: the footer names them
         for k in pairs(dlg._ticked) do if not (dlg._items[k] and dlg._items[k].withBar) then n = n + 1 end end
-        dlg._import._lbl:SetText(Lf("Import %1$d", n))
+        dlg._import._lbl:SetText(EllesmereUI.Lf("Import %1$d", n))
         dlg._import:SetAlpha(n > 0 and 1 or 0.3)
         dlg._import:EnableMouse(n > 0)
         -- the head box: ticked when every line is (removals too), empty when
@@ -9046,9 +9046,9 @@ do
     function Take.AloneText(n)
         local asks = false
         for k in pairs(dlg._ticked) do asks = asks or (dlg._items[k] and dlg._items[k].waits == "asks") end
-        if asks then return L("Imports only this setting. It opens a popup.") end
-        return n == 1 and L("Imports only this setting. It cannot be undone.")
-            or L("Imports only these settings. They cannot be undone.")
+        if asks then return EllesmereUI.L("Imports only this setting. It opens a popup.") end
+        return n == 1 and EllesmereUI.L("Imports only this setting. It cannot be undone.")
+            or EllesmereUI.L("Imports only these settings. They cannot be undone.")
     end
     -- A click on ln where a setting that only imports alone is ticked or
     -- meant: ticking it puts the other ticks aside, unticking it or ticking
@@ -9093,26 +9093,26 @@ do
     end
     -- bars, moves, specs: what the ticked new CDM bars do (Spells.CdmBarSlots)
     function Take.BarText(bars, moves, specs)
-        local b = bars == 1 and L("1 bar") or Lf("%1$d bars", bars)
-        if moves == 0 then return Lf("Adds %1$s.", b) end
-        local m = moves == 1 and L("1 spell") or Lf("%1$d spells", moves)
-        if specs > 1 then return Lf("Adds %1$s and moves %2$s in %3$d specs.", b, m, specs) end
-        return Lf("Adds %1$s and moves %2$s.", b, m)
+        local b = bars == 1 and EllesmereUI.L("1 bar") or EllesmereUI.Lf("%1$d bars", bars)
+        if moves == 0 then return EllesmereUI.Lf("Adds %1$s.", b) end
+        local m = moves == 1 and EllesmereUI.L("1 spell") or EllesmereUI.Lf("%1$d spells", moves)
+        if specs > 1 then return EllesmereUI.Lf("Adds %1$s and moves %2$s in %3$d specs.", b, m, specs) end
+        return EllesmereUI.Lf("Adds %1$s and moves %2$s.", b, m)
     end
     function Take.FootText(nOv, nRm, bars, moves, specs)
         local function Hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5),
             math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5)) end
         local G = S.ovName or "?"
-        local m = L("The ticked settings are imported as one undo step.")
+        local m = EllesmereUI.L("The ticked settings are imported as one undo step.")
         if bars and bars > 0 then m = m .. "\n" .. Take.BarText(bars, moves, specs) end
         if nOv > 0 then
             local nm = Hex(Take.GOLD) .. G .. "|r"
-            m = m .. "\n" .. (nOv == 1 and Lf("1 of them is written to override '%1$s'.", nm)
-                or Lf("%1$d of them are written to override '%2$s'.", nOv, nm))
+            m = m .. "\n" .. (nOv == 1 and EllesmereUI.Lf("1 of them is written to override '%1$s'.", nm)
+                or EllesmereUI.Lf("%1$d of them are written to override '%2$s'.", nOv, nm))
         end
         if nRm > 0 then
-            m = m .. "\n" .. Hex(Take.RED) .. (nRm == 1 and Lf("1 override value is removed from '%1$s'.", G)
-                or Lf("%1$d override values are removed from '%2$s'.", nRm, G)) .. "|r"
+            m = m .. "\n" .. Hex(Take.RED) .. (nRm == 1 and EllesmereUI.Lf("1 override value is removed from '%1$s'.", G)
+                or EllesmereUI.Lf("%1$d override values are removed from '%2$s'.", nRm, G)) .. "|r"
         end
         return m
     end
@@ -9342,9 +9342,9 @@ do
         if kind == "rm" and it.baseA ~= nil then
             -- the value A keeps once its override goes: its base value
             ValueCell(ln, "_b", COL_B, false, it.baseA, it.baseR, it.baseG, it.baseB, tr, tg, tb,
-                " |cff8a8a91" .. esc(L("(base)")) .. "|r")
+                " |cff8a8a91" .. esc(EllesmereUI.L("(base)")) .. "|r")
         elseif kind == "rm" then
-            ValueCell(ln, "_b", COL_B, false, L("Base value"), nil, nil, nil, tr, tg, tb)
+            ValueCell(ln, "_b", COL_B, false, EllesmereUI.L("Base value"), nil, nil, nil, tr, tg, tb)
         else
             local w = grey or it.bWarn and WARN
             ValueCell(ln, "_b", COL_B, false, it.b, it.bR, it.bG, it.bB, w and w[1] or CMP_R, w and w[2] or CMP_G, w and w[3] or CMP_B, it.bTail)
@@ -9400,7 +9400,7 @@ do
     -- count and the head box never see it. Returns the new n and y.
     function Take.GroupLine(n, y, g)
         n = n + 1
-        Dress(Line(n), y, ROW_H, nil, { part = g.own and Lf("%1$s (group)", g.name) or g.name, a = "", b = "", tip = g.tip }, nil)
+        Dress(Line(n), y, ROW_H, nil, { part = g.own and EllesmereUI.Lf("%1$s (group)", g.name) or g.name, a = "", b = "", tip = g.tip }, nil)
         local ln, one = dlg._lines[n], #dlg._grpKeys[g] == 1
         ln._grp = g
         if g.own then ln._name:SetText(EllesmereUI.CompareGroupLabel(g.name, 1, 1, 1)) end
@@ -9408,10 +9408,10 @@ do
         local notes = {}
         for i, x in ipairs(g.notes) do notes[i] = x end
         if g.mode == "join" then
-            local s = one and L("The bar takes the size of your group.") or L("The bars take the size of your group.")
+            local s = one and EllesmereUI.L("The bar takes the size of your group.") or EllesmereUI.L("The bars take the size of your group.")
             notes[1] = { text = g.from and (g.from .. " " .. s) or s }
         elseif #dlg._grpKeys[g] < g.miss then
-            table.insert(notes, 1, { text = Lf("%1$d of %2$d bars of this group", #dlg._grpKeys[g], g.miss) })
+            table.insert(notes, 1, { text = EllesmereUI.Lf("%1$d of %2$d bars of this group", #dlg._grpKeys[g], g.miss) })
         end
         ln._sep:SetShown(#notes == 0)
         for _, x in ipairs(notes) do
@@ -9440,12 +9440,12 @@ do
         local g, on = ln._grp, 0
         local keys = dlg._grpKeys[g]
         for _, k in ipairs(keys) do if dlg._ticked[k] then on = on + 1 end end
-        local a, b = L("None"), L("New group")
+        local a, b = EllesmereUI.L("None"), EllesmereUI.L("New group")
         ln._apply(on == #keys, hov)
         ln._dash:SetShown(on > 0 and on < #keys)
         if g.mode == "join" then
-            local function Bars(m) return m == 1 and L("1 bar") or Lf("%1$d bars", m) end
-            a, b = Bars(g.have), on > 0 and Lf("%1$s (+%2$d)", Bars(g.have + on), on) or Bars(g.have)
+            local function Bars(m) return m == 1 and EllesmereUI.L("1 bar") or EllesmereUI.Lf("%1$d bars", m) end
+            a, b = Bars(g.have), on > 0 and EllesmereUI.Lf("%1$s (+%2$d)", Bars(g.have + on), on) or Bars(g.have)
         end
         ValueCell(ln, "_a", COL_A, true, a, nil, nil, nil, 1, 1, 1)
         ValueCell(ln, "_b", COL_B, false, b, nil, nil, nil, CMP_R, CMP_G, CMP_B)
@@ -9513,10 +9513,10 @@ do
         local tKey = dlg._tiles[r.key]
         local tIt = tKey and dlg._items[tKey]
         local on, lost, text = dlg._ticked[ln._dim] and true or false, false, nil
-        if not on then text = Lf("Anchored to '%1$s'", r.anchor)
-        elseif tKey and dlg._ticked[tKey] then text = Lf("Stays anchored to '%1$s'", r.anchor)
-        elseif tIt and tIt.reason then lost, text = true, Lf("Loses its anchor: '%1$s' cannot be imported", r.anchor)
-        else lost, text = true, Lf("Loses its anchor: '%1$s' is not ticked", r.anchor) end
+        if not on then text = EllesmereUI.Lf("Anchored to '%1$s'", r.anchor)
+        elseif tKey and dlg._ticked[tKey] then text = EllesmereUI.Lf("Stays anchored to '%1$s'", r.anchor)
+        elseif tIt and tIt.reason then lost, text = true, EllesmereUI.Lf("Loses its anchor: '%1$s' cannot be imported", r.anchor)
+        else lost, text = true, EllesmereUI.Lf("Loses its anchor: '%1$s' is not ticked", r.anchor) end
         ln._subT:SetText(esc(text))
         if lost then ln._subT:SetTextColor(WARN[1], WARN[2], WARN[3], 1) else ln._subT:SetTextColor(0.54, 0.54, 0.57, 1) end
         ln._tip = plain(text)
@@ -9538,7 +9538,7 @@ do
     function Take.FitSpells(fs, lead, texts, room)
         for n = #texts, 1, -1 do
             local t = lead .. table.concat(texts, ", ", 1, n)
-            if n < #texts then t = t .. " |cff8a8a91" .. Lf("and %1$d more", #texts - n) .. "|r" end
+            if n < #texts then t = t .. " |cff8a8a91" .. EllesmereUI.Lf("and %1$d more", #texts - n) .. "|r" end
             fs:SetText(t)
             if n == 1 or (fs:GetUnboundedStringWidth() or 0) <= room then return n < #texts end
         end
@@ -9666,7 +9666,7 @@ do
             aMax = math.max(aMax, Wd(m, it.a) + (it.aR and SW + 4 or 0))
             local bt, bsw = it.b .. (it.bTailText or ""), it.bR
             if kind == "rm" then
-                bt = it.baseA ~= nil and (tostring(it.baseA) .. " " .. L("(base)")) or L("Base value")
+                bt = it.baseA ~= nil and (tostring(it.baseA) .. " " .. EllesmereUI.L("(base)")) or EllesmereUI.L("Base value")
                 bsw = it.baseA ~= nil and it.baseR or nil
             end
             bMax = math.max(bMax, Wd(m, bt) + (bsw and SW + 4 or 0))
@@ -9815,12 +9815,12 @@ do
         -- "Import from [B] into [A]": the names as pills in their colours
         local t1 = EllesmereUI.MakeFont(f, Take.FONT.title, "", 1, 1, 1)
         PP.Point(t1, "TOPLEFT", f, "TOPLEFT", PAD, -17)
-        t1:SetText(L("Import from"))
+        t1:SetText(EllesmereUI.L("Import from"))
         f._pillB = Take.Pill(f, true, 22, Take.FONT.pill)
         f._pillB:SetPoint("LEFT", t1, "RIGHT", 8, 0)
         local t2 = EllesmereUI.MakeFont(f, Take.FONT.title, "", 1, 1, 1)
         t2:SetPoint("LEFT", f._pillB, "RIGHT", 8, 0)
-        t2:SetText(L("into"))
+        t2:SetText(EllesmereUI.L("into"))
         f._pillA = Take.Pill(f, false, 22, Take.FONT.pill)
         f._pillA:SetPoint("LEFT", t2, "RIGHT", 8, 0)
         local sub = EllesmereUI.MakeFont(f, Take.FONT.sub, nil, 0.54, 0.54, 0.57, 1)
@@ -9839,7 +9839,7 @@ do
         PP.Size(cols, LIST_W, 24)
         local cs = EllesmereUI.MakeFont(cols, Take.FONT.head, nil, 0.7, 0.7, 0.72, 1)
         cs:SetPoint("LEFT", cols, "LEFT", 30, 0)
-        cs:SetText(string.upper(L("Settings")))
+        cs:SetText(string.upper(EllesmereUI.L("Settings")))
         f._cols, f._hr, f._hr2 = cols, hr, nil
         -- the head box ticks every importable line or none; a removal is
         -- only ever ticked on its own line
@@ -9925,7 +9925,7 @@ do
         f._import = import
         local cancel = EllesmereUI.MakePopupButton(f, "BOTTOMRIGHT", import, "BOTTOMLEFT", -10, 0,
             1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
-        cancel._lbl:SetText(L("Cancel"))
+        cancel._lbl:SetText(EllesmereUI.L("Cancel"))
         cancel:SetScript("OnClick", function() Close() end)
         EllesmereUI:RegisterOnHide(function() Close() end)
         return f
@@ -9999,8 +9999,8 @@ do
         -- the heads with a note of their own (blocks, a section's first note line)
         local heads = {}
         local G0 = S.ovName or "?"
-        if #lists.ov > 0 then heads[#heads + 1] = { Lf("Override '%1$s'", G0), L("Written to the override group") } end
-        if #lists.rm > 0 then heads[#heads + 1] = { Lf("Remove from override '%1$s'", G0), Lf("Not in '%1$s'", S.bName or "?") } end
+        if #lists.ov > 0 then heads[#heads + 1] = { EllesmereUI.Lf("Override '%1$s'", G0), EllesmereUI.L("Written to the override group") } end
+        if #lists.rm > 0 then heads[#heads + 1] = { EllesmereUI.Lf("Remove from override '%1$s'", G0), EllesmereUI.Lf("Not in '%1$s'", S.bName or "?") } end
         for _, kind in ipairs({ "base", "ov", "rm" }) do
             Take.SecWhy(lists[kind])
             for _, e in ipairs(lists[kind]) do
@@ -10013,7 +10013,7 @@ do
         for i, e in ipairs(all) do cols[i] = e end
         for g, keys in pairs(dlg._grpKeys) do
             for _, x in ipairs(g.gone) do cols[#cols + 1] = { it = x } end
-            cols[#cols + 1] = { it = { part = Lf("%1$s (group)", g.name), a = Lf("%1$d bars", g.have), b = g.mode == "new" and L("New group") or Lf("%1$s (+%2$d)", Lf("%1$d bars", g.have + #keys), #keys) } }
+            cols[#cols + 1] = { it = { part = EllesmereUI.Lf("%1$s (group)", g.name), a = EllesmereUI.Lf("%1$d bars", g.have), b = g.mode == "new" and EllesmereUI.L("New group") or EllesmereUI.Lf("%1$s (+%2$d)", EllesmereUI.Lf("%1$d bars", g.have + #keys), #keys) } }
         end
         Take.DlgCols(cols, heads)
         -- the spec names of new bars share a column
@@ -10091,12 +10091,12 @@ do
                 local top = y
                 n = n + 1
                 if kind == "ov" then
-                    Dress(Line(n), y + 2, HEAD_H, Lf("Override '%1$s'", G), nil, nil, "ov",
-                        L("Written to the override group"))
+                    Dress(Line(n), y + 2, HEAD_H, EllesmereUI.Lf("Override '%1$s'", G), nil, nil, "ov",
+                        EllesmereUI.L("Written to the override group"))
                 else
-                    Dress(Line(n), y + 2, HEAD_H, Lf("Remove from override '%1$s'", G), nil, nil, "rm",
-                        Lf("Not in '%1$s'", S.bName or "?"), Lf("'%1$s' has no override for these settings.", S.bName or "?"),
-                        Lf("Tick a setting to remove its override from '%1$s'; the base value applies again. Nothing is removed unless ticked.",
+                    Dress(Line(n), y + 2, HEAD_H, EllesmereUI.Lf("Remove from override '%1$s'", G), nil, nil, "rm",
+                        EllesmereUI.Lf("Not in '%1$s'", S.bName or "?"), EllesmereUI.Lf("'%1$s' has no override for these settings.", S.bName or "?"),
+                        EllesmereUI.Lf("Tick a setting to remove its override from '%1$s'; the base value applies again. Nothing is removed unless ticked.",
                             S.aName or "?"))
                 end
                 y = y + 2 + HEAD_H
@@ -10127,10 +10127,10 @@ do
         if dlg._nImport == 0 then
             local waits = false
             for _, it in pairs(dlg._items) do waits = waits or it.waits ~= nil end
-            dlg._msgBase = waits and L("Import these settings one at a time.") or L("Nothing on this page can be imported.")
+            dlg._msgBase = waits and EllesmereUI.L("Import these settings one at a time.") or EllesmereUI.L("Nothing on this page can be imported.")
         elseif not undoable then
             -- only one noUndo row is left to import (MarkAsks)
-            dlg._msgBase = L("The ticked settings cannot be undone.")
+            dlg._msgBase = EllesmereUI.L("The ticked settings cannot be undone.")
         else
             dlg._msgStd = true
         end
@@ -10138,7 +10138,7 @@ do
         local module = EllesmereUI:GetActiveModule()
         local synced = EllesmereUI.IsProfileSynced
         if module and synced and synced(module, S.aName) then
-            dlg._note:SetText(Lf("'%1$s' is synced for this module: the synced profiles get these values at the next logout or profile switch.", S.aName))
+            dlg._note:SetText(EllesmereUI.Lf("'%1$s' is synced for this module: the synced profiles get these values at the next logout or profile switch.", S.aName))
         else
             dlg._note:SetText("")
         end
@@ -10173,7 +10173,7 @@ do
     function Take.Confirm()
         if not dlg then return end
         if InCombatLockdown() then
-            dlg._msg:SetText(L("Not in combat. Nothing was changed."))
+            dlg._msg:SetText(EllesmereUI.L("Not in combat. Nothing was changed."))
             return
         end
         if Blocked(true) then dlg._close(); return end
@@ -10201,7 +10201,7 @@ do
         if #items == 0 then return end
         local page = EllesmereUI:GetActivePage()
         local n, rebuild, wrote = Apply(items, items[1].frame, page and L(page) or nil,
-            Lf("Import from '%1$s'", ShortName(S.bName)))
+            EllesmereUI.Lf("Import from '%1$s'", ShortName(S.bName)))
         -- the CDM bars that came, each with its spells per spec
         local added, withRows, byKey = {}, false, {}
         for _, it in ipairs(items) do
@@ -10212,12 +10212,12 @@ do
             local b = byKey[it.tbbKey or it.withBar or false]
             if b and it.count > 0 then
                 b.tips[#b.tips + 1] = Take.TipLine(Take.TIP_DIM, it.specName .. ":") .. " "
-                    .. (it.count == 1 and L("1 spell") or Lf("%1$d spells", it.count))
+                    .. (it.count == 1 and EllesmereUI.L("1 spell") or EllesmereUI.Lf("%1$d spells", it.count))
             end
             if not (it.cdmBar or it.withBar) then withRows = true end
         end
         for _, b in ipairs(added) do
-            if b.never then b.tips[#b.tips + 1] = Take.TipLine(Take.TIP_WARN, L("Hidden: bar visibility is \"Never\"")) end
+            if b.never then b.tips[#b.tips + 1] = Take.TipLine(Take.TIP_WARN, EllesmereUI.L("Hidden: bar visibility is \"Never\"")) end
             b.tip = Take.TipLine(Take.TIP_NAME, b.name) .. (#b.tips > 0 and ("\n" .. table.concat(b.tips, "\n")) or "")
         end
         if wrote then
@@ -10281,7 +10281,7 @@ function EllesmereUI.ComparePeekNote(parent, y)
     if not EllesmereUI.ComparePeekGone() then return nil end
     local fs = EllesmereUI.MakeFont(parent, 14, nil, 1, 1, 1, 0.75)
     fs:SetPoint("TOP", parent, "TOP", 0, y)
-    fs:SetText(Lf("Not in '%1$s'", (tostring(S.bName or "?"):gsub("|", "||"))))
+    fs:SetText(EllesmereUI.Lf("Not in '%1$s'", (tostring(S.bName or "?"):gsub("|", "||"))))
     return true
 end
 function EllesmereUI.CompareKeepOpen(key, isOpen, open)
@@ -10651,12 +10651,12 @@ function Take.PreviewGuard()
     PP.Size(g._back, 64, 22)
     PP.Point(g._back, "RIGHT", bar, "RIGHT", -10, 0)
     g._back:SetFrameLevel(bar:GetFrameLevel() + 2)
-    EllesmereUI.MakeStyledButton(g._back, L("Back"), 11, EllesmereUI.WB_COLOURS, function() Take.EndPreview() end)
+    EllesmereUI.MakeStyledButton(g._back, EllesmereUI.L("Back"), 11, EllesmereUI.WB_COLOURS, function() Take.EndPreview() end)
     g._imp = CreateFrame("Button", nil, bar)
     PP.Size(g._imp, 64, 22)
     PP.Point(g._imp, "RIGHT", g._back, "LEFT", -8, 0)
     g._imp:SetFrameLevel(bar:GetFrameLevel() + 2)
-    EllesmereUI.MakeStyledButton(g._imp, L("Import"), 11, Take.BTN_COLOURS, function()
+    EllesmereUI.MakeStyledButton(g._imp, EllesmereUI.L("Import"), 11, Take.BTN_COLOURS, function()
         local fn = Take.Pv and Take.Pv.onImport
         Take.EndPreview()
         if fn then fn() end
@@ -10709,8 +10709,8 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group)
     g._shade:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", x and right and math.min(0, x - right) or 0, 0)
     g._over = nil
     g._hov:Hide()
-    g._txt:SetText(group and Lf("Preview of '%1$s' (%2$s) from '%3$s' (read only)", tostring(label or key), group, ShortName(S.bName))
-        or Lf("Preview of '%1$s' from '%2$s' (read only)", tostring(label or key), ShortName(S.bName)))
+    g._txt:SetText(group and EllesmereUI.Lf("Preview of '%1$s' (%2$s) from '%3$s' (read only)", tostring(label or key), group, ShortName(S.bName))
+        or EllesmereUI.Lf("Preview of '%1$s' from '%2$s' (read only)", tostring(label or key), ShortName(S.bName)))
     g._imp:SetShown(onImport ~= nil)
     g:Show()
     if Take.TilePage() then
@@ -10877,21 +10877,21 @@ function Take.TileSlots()
     local group = list[1].group
     for _, e in ipairs(list) do if e.group ~= group then group = nil end end
     local slot = { title = L(t.title), frame = _G.EllesmereUIFrame, items = {},
-        note = group and Lf("Added to %1$s", group) or L("Added at the end of the list") }
+        note = group and EllesmereUI.Lf("Added to %1$s", group) or EllesmereUI.L("Added at the end of the list") }
     local room, wait = {}, {}
     for _, e in ipairs(list) do
         local r = t.room and t.room(e.bucket)
         if r and not e.why then
             room[e.bucket] = room[e.bucket] or r
             wait[e.bucket] = (wait[e.bucket] or 0) + 1
-            if wait[e.bucket] > r then slot.note = Lf("Room for %1$d more", r) end
+            if wait[e.bucket] > r then slot.note = EllesmereUI.Lf("Room for %1$d more", r) end
         end
         local rows = not e.why and t.rows and t.rows(e) or nil
         if e.group and not group and not e.why then
             rows = rows or {}
-            rows[#rows + 1] = { text = Lf("Import adds it to %1$s", e.group) }
+            rows[#rows + 1] = { text = EllesmereUI.Lf("Import adds it to %1$s", e.group) }
         end
-        slot.items[#slot.items + 1] = { part = e.name, a = L("None"), b = L(t.new), tbbKey = e.key, reason = e.why,
+        slot.items[#slot.items + 1] = { part = e.name, a = EllesmereUI.L("None"), b = L(t.new), tbbKey = e.key, reason = e.why,
             item = true, spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
             -- a group changes every spec that inherits it; past the maximum nothing more fits
             offByDefault = (e.group or (r and (wait[e.bucket] or 0) > r)) and true or nil,
@@ -10935,7 +10935,7 @@ function Take.DressGhost(tile, e, w, h)
         g._imp = CreateFrame("Button", nil, g)
         PP.Size(g._imp, 56, 16)
         PP.Point(g._imp, "RIGHT", tile, "RIGHT", -10, 0)
-        EllesmereUI.MakeStyledButton(g._imp, L("Import"), 11, Take.BTN_COLOURS, function()
+        EllesmereUI.MakeStyledButton(g._imp, EllesmereUI.L("Import"), 11, Take.BTN_COLOURS, function()
             EllesmereUI.HideWidgetTooltip()
             if g._e then Take.ImportTile(g._e) end
         end)
@@ -10958,7 +10958,7 @@ function Take.DressGhost(tile, e, w, h)
     g:SetFrameLevel(tile:GetFrameLevel() + 3)
     g._imp:SetFrameLevel(g:GetFrameLevel() + 2)
     Spells.GhostFrame(g, w - 8, h - 8)
-    local function Why() return e.why or (InCombatLockdown() and L("Not in combat")) or nil end
+    local function Why() return e.why or (InCombatLockdown() and EllesmereUI.L("Not in combat")) or nil end
     local function Hover(on)
         g._hl:SetShown(on)
         g._imp:SetShown(on and not Why())
@@ -10966,9 +10966,9 @@ function Take.DressGhost(tile, e, w, h)
         if not on then EllesmereUI.HideWidgetTooltip(); return end
         local t = { Take.TipLine(Take.TIP_NAME, e.name), Take.OnlyTag(true, true) }
         for _, s in ipairs(e.info or {}) do t[#t + 1] = Take.TipLine(Take.TIP_DIM, s) end
-        if e.group then t[#t + 1] = Take.TipLine(Take.TIP_DIM, Lf("Import adds it to %1$s", e.group)) end
+        if e.group then t[#t + 1] = Take.TipLine(Take.TIP_DIM, EllesmereUI.Lf("Import adds it to %1$s", e.group)) end
         if Why() then t[#t + 1] = Take.TipLine(Take.TIP_WARN, Why()) end
-        t[#t + 1] = "\n" .. Take.TipLine(Take.TIP_DIM, L("Click to preview"))
+        t[#t + 1] = "\n" .. Take.TipLine(Take.TIP_DIM, EllesmereUI.L("Click to preview"))
         EllesmereUI.ShowWidgetTooltip(tile, table.concat(t, "\n"), { justify = "LEFT" })
     end
     local function Leave() if not tile:IsMouseOver() then Hover(false) end end
@@ -11004,7 +11004,7 @@ function EllesmereUI.CompareGhostTiles(parent, y, opts)
             width = opts.width, fontPath = opts.fontPath, height = opts.height, icon = e.icon,
             title = (e.name:gsub("|", "||")), textRight = -72, ghost = { CMP_R, CMP_G, CMP_B },
             inherited = e.group ~= nil, selected = open,
-            subtitle = e.group or Lf("Only in '%1$s'", ShortName(S.bName)),
+            subtitle = e.group or EllesmereUI.Lf("Only in '%1$s'", ShortName(S.bName)),
             onSelect = function()
                 EllesmereUI.HideWidgetTooltip()
                 EllesmereUI.ComparePreviewEntry(e.key, e.name, not e.why and function()
@@ -11800,27 +11800,27 @@ function Ghosts.Init()
     end
     local function SizeText(r, est)
         local s = string.format("%d x %d", math.floor(r.w + 0.5), math.floor(r.h + 0.5))
-        return est and Lf("about %1$s", s) or s
+        return est and EllesmereUI.Lf("about %1$s", s) or s
     end
-    local function LinkText(link) return link and link.target and Label(link.target) or L("none") end
+    local function LinkText(link) return link and link.target and Label(link.target) or EllesmereUI.L("none") end
 
     -- What an entry's tooltip says about it.
     local WHY = { default = "default position", pinned = "attached to another frame", unknown = "place unknown" }
     function Map.Note(it)
         if it.why == "unknown" and it.lb and it.lb.target then
-            return Lf("anchored to %1$s, place unknown", Label(it.lb.target))
+            return EllesmereUI.Lf("anchored to %1$s, place unknown", Label(it.lb.target))
         elseif it.why then return L(WHY[it.why]) end
-        if it.kind == "size" then return L("Same place, another size") end
+        if it.kind == "size" then return EllesmereUI.L("Same place, another size") end
         local t
-        if it.lb and it.lb.target and it.kind ~= "a" then t = Lf("anchored to %1$s", Label(it.lb.target))
+        if it.lb and it.lb.target and it.kind ~= "a" then t = EllesmereUI.Lf("anchored to %1$s", Label(it.lb.target))
         elseif it.la and it.la.target then
-            t = it.kind == "a" and Lf("anchored to %1$s", Label(it.la.target)) or Lf("was anchored to %1$s", Label(it.la.target))
-        else t = L("not anchored") end
-        if it.kind == "moved" and it.sized then t = Lf("%1$s, another size", t) end
+            t = it.kind == "a" and EllesmereUI.Lf("anchored to %1$s", Label(it.la.target)) or EllesmereUI.Lf("was anchored to %1$s", Label(it.la.target))
+        else t = EllesmereUI.L("not anchored") end
+        if it.kind == "moved" and it.sized then t = EllesmereUI.Lf("%1$s, another size", t) end
         return t
     end
     function Map.Tip(it)
-        if it.kind == "a" or it.kind == "b" then return Lf("Only in '%1$s'", it.kind == "a" and S.aName or S.bName) end
+        if it.kind == "a" or it.kind == "b" then return EllesmereUI.Lf("Only in '%1$s'", it.kind == "a" and S.aName or S.bName) end
         return Map.Note(it)
     end
 
@@ -11843,7 +11843,7 @@ function Ghosts.Init()
             g:SetScript("OnEnter", function(self)
                 Map.Hover(self._key)
                 local it = Map.items[self._key]
-                if it then EllesmereUI.ShowWidgetTooltip(self, it.label, { footer = it.kind and Map.Tip(it) or L("The same in both profiles") }) end
+                if it then EllesmereUI.ShowWidgetTooltip(self, it.label, { footer = it.kind and Map.Tip(it) or EllesmereUI.L("The same in both profiles") }) end
             end)
             g:SetScript("OnLeave", function() Map.Hover(nil); EllesmereUI.HideWidgetTooltip() end)
         end
@@ -12011,7 +12011,7 @@ function Ghosts.Init()
                     Try(t, g._l + g._w2 / 2 - w / 2, g._b + g._h2 / 2 - h / 2, w, h)
                     used[#used + 1] = { g._l, g._b, g._w2, g._h2 }
                 end
-                local say = fits and Lf("in '%1$s'", name) or Lf("%1$s in '%2$s'", it.label, name)
+                local say = fits and EllesmereUI.Lf("in '%1$s'", name) or EllesmereUI.Lf("%1$s in '%2$s'", it.label, name)
                 local sw = Width(say)
                 t._fs:SetText(it.label)
                 Map.PutPlate(side, say, sw, h, true, ofA)
@@ -12019,7 +12019,7 @@ function Ghosts.Init()
                 local o = g._old
                 if o and o:IsShown() then
                     local s2 = Map.Plate(o, "_side")
-                    say = Lf("in '%1$s'", S.aName)
+                    say = EllesmereUI.Lf("in '%1$s'", S.aName)
                     sw = Width(say)
                     t._fs:SetText(it.label)
                     Map.PutPlate(s2, say, sw, h, true, true)
@@ -12313,9 +12313,9 @@ function Ghosts.Init()
     end
 
     function Map.SecTitle(k)
-        if k == "a" then return Lf("Only in '%1$s'", ShortName(S.aName)) end
-        if k == "b" then return Lf("Only in '%1$s'", ShortName(S.bName)) end
-        return k == "place" and L("Position & Size") or L("Same place, other anchor")
+        if k == "a" then return EllesmereUI.Lf("Only in '%1$s'", ShortName(S.aName)) end
+        if k == "b" then return EllesmereUI.Lf("Only in '%1$s'", ShortName(S.bName)) end
+        return k == "place" and EllesmereUI.L("Position & Size") or EllesmereUI.L("Same place, other anchor")
     end
 
     function Map.List()
@@ -12358,9 +12358,9 @@ function Ghosts.Init()
                 row._val:SetPoint("LEFT", row, "LEFT", 170, 0); row._val:SetWidth(W - 178)
             end
             local none = "-"
-            Cells(L("Position"), it.kind ~= "b" and it.ra and Offset(it.ra) or none, it.kind ~= "a" and it.rb and Offset(it.rb) or none)
-            Cells(L("Size"), it.kind ~= "b" and it.ra and SizeText(it.ra) or none, it.kind ~= "a" and it.rb and SizeText(it.rb, it.est) or none)
-            Cells(L("Anchor"), it.kind ~= "b" and LinkText(it.la) or none, it.kind ~= "a" and LinkText(it.lb) or none)
+            Cells(EllesmereUI.L("Position"), it.kind ~= "b" and it.ra and Offset(it.ra) or none, it.kind ~= "a" and it.rb and Offset(it.rb) or none)
+            Cells(EllesmereUI.L("Size"), it.kind ~= "b" and it.ra and SizeText(it.ra) or none, it.kind ~= "a" and it.rb and SizeText(it.rb, it.est) or none)
+            Cells(EllesmereUI.L("Anchor"), it.kind ~= "b" and LinkText(it.la) or none, it.kind ~= "a" and LinkText(it.lb) or none)
             if it.why then
                 local row = Row(18, 18, Map.Note(it), nil, false, true)
                 row:EnableMouse(false)
@@ -12401,14 +12401,14 @@ function Ghosts.Init()
                 if open and k == "place" then
                     Entries(Map.sec.moved)
                     if Map.sec.size.n > 0 then
-                        Row(ROW_H, 18, L("Size only"), Map.sec.size.n .. (Map.sized and "  -" or "  +"), false, true)._sec = "size"
+                        Row(ROW_H, 18, EllesmereUI.L("Size only"), Map.sec.size.n .. (Map.sized and "  -" or "  +"), false, true)._sec = "size"
                         if Map.sized then Entries(Map.sec.size) end
                     end
                 elseif open then Entries(s) end
             end
         end
         if shown == 0 then
-            local row = Row(44, 10, view.words and L("No element matches the filter.") or L("Both profiles place everything the same way."))
+            local row = Row(44, 10, view.words and EllesmereUI.L("No element matches the filter.") or EllesmereUI.L("Both profiles place everything the same way."))
             row._name:SetWordWrap(true)
             row:EnableMouse(false)
             Map.said = row
@@ -12424,7 +12424,7 @@ function Ghosts.Init()
         for _, f in ipairs({ Map.switch, Map.search, Map.scroll }) do f:SetShown(not view.fold) end
         Map.foldBtn._fs:SetText(view.fold and "+" or "-")
         if Map.thumb then Map.thumb() end
-        Map.title:SetText(Map.all == 1 and L("1 difference") or Lf("%1$d differences", Map.all))
+        Map.title:SetText(Map.all == 1 and EllesmereUI.L("1 difference") or EllesmereUI.Lf("%1$d differences", Map.all))
     end
 
     -- Scrolls the list so the selected entry is in sight.
@@ -12589,9 +12589,9 @@ function Ghosts.Init()
             Map.info = c
         end
         local w = 0
-        for i, t in ipairs({ Lf("Place in '%1$s'", S.aName), Lf("Place in '%1$s'", S.bName), L("Size estimated"), L("Same place, another size"),
-            L("No difference in this list"), L("Positions are only shown, not imported: move the element in Edit Layout."), L("Double Click an element: move it in Edit Layout."), L("Drag the title: move this window."), L("Double Click the title: put it back."),
-            L("Hold Shift: hide this window."), L("Escape: leave Unlock Mode.") }) do
+        for i, t in ipairs({ EllesmereUI.Lf("Place in '%1$s'", S.aName), EllesmereUI.Lf("Place in '%1$s'", S.bName), EllesmereUI.L("Size estimated"), EllesmereUI.L("Same place, another size"),
+            EllesmereUI.L("No difference in this list"), EllesmereUI.L("Positions are only shown, not imported: move the element in Edit Layout."), EllesmereUI.L("Double Click an element: move it in Edit Layout."), EllesmereUI.L("Drag the title: move this window."), EllesmereUI.L("Double Click the title: put it back."),
+            EllesmereUI.L("Hold Shift: hide this window."), EllesmereUI.L("Escape: leave Unlock Mode.") }) do
             c._fs[i]:SetText(t)
             w = math.max(w, (c._fs[i]:GetStringWidth() or 0) + (i < 6 and 52 or 24))
         end
@@ -12659,9 +12659,9 @@ function Ghosts.Init()
         Map.foldBtn = Small("-", -6)
         Map.foldBtn:SetScript("OnClick", function() view.fold = not view.fold; Map.Refresh() end)
         Map.switch = Switch(p, {
-            { mode = "a", sample = "aold", tip = L("Shows only the active profile.") },
-            { mode = "both", tip = L("Shows what differs: the active profile's place in white, the other's in green.") },
-            { mode = "b", sample = "b", tip = L("Shows only the other profile.") },
+            { mode = "a", sample = "aold", tip = EllesmereUI.L("Shows only the active profile.") },
+            { mode = "both", tip = EllesmereUI.L("Shows what differs: the active profile's place in white, the other's in green.") },
+            { mode = "b", sample = "b", tip = EllesmereUI.L("Shows only the other profile.") },
         }, function(mode)
             view.mode = mode
             Map.Refresh(true)
@@ -12683,7 +12683,7 @@ function Ghosts.Init()
         icon:SetAlpha(0.7)
         Map.hint = EllesmereUI.MakeFont(s, 12, nil, 1, 1, 1, 0.45)
         Map.hint:SetPoint("LEFT", s, "LEFT", 28, 0)
-        Map.hint:SetText(L("Filter elements..."))
+        Map.hint:SetText(EllesmereUI.L("Filter elements..."))
         local box = CreateFrame("EditBox", nil, s)
         box:SetPoint("TOPLEFT", s, "TOPLEFT", 26, 0)
         box:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -22, 0)
@@ -12721,13 +12721,13 @@ function Ghosts.Init()
         Map.scroll:SetScrollChild(Map.child)
         Map.thumb, Map.scrollTo = EllesmereUI.AttachSmoothScrollbar(Map.scroll, { step = ROW_H * 3, child = Map.child })
         -- The foot: < where the selection stands >, Edit Layout, Exit.
-        Map.prev = Button(p, "<", L("Previous difference"), function() Map.Step(-1) end)
-        Map.next = Button(p, ">", L("Next difference"), function() Map.Step(1) end)
+        Map.prev = Button(p, "<", EllesmereUI.L("Previous difference"), function() Map.Step(-1) end)
+        Map.next = Button(p, ">", EllesmereUI.L("Next difference"), function() Map.Step(1) end)
         Map.where = EllesmereUI.MakeFont(p, 12, nil, 1, 1, 1, 0.9)
         Map.where:SetWordWrap(false)
-        Map.editBtn = Button(p, L("Edit Layout"), L("Move elements in the normal Unlock Mode. The selected element shows its place in the other profile."),
+        Map.editBtn = Button(p, EllesmereUI.L("Edit Layout"), EllesmereUI.L("Move elements in the normal Unlock Mode. The selected element shows its place in the other profile."),
             function() Map.Edit(true) end)
-        Map.exit = Button(p, L("Exit"), nil, function() EllesmereUI:ToggleUnlockMode() end)
+        Map.exit = Button(p, EllesmereUI.L("Exit"), nil, function() EllesmereUI:ToggleUnlockMode() end)
         local ew = math.min(76, math.max(48, (Map.exit._lbl:GetStringWidth() or 0) + 18))
         local lw = math.min(LIST_W - 124 - ew, math.max(78, (Map.editBtn._lbl:GetStringWidth() or 0) + 18))
         Map.exit._lbl:SetWidth(ew - 6); Map.editBtn._lbl:SetWidth(lw - 6)
@@ -12793,7 +12793,7 @@ function Ghosts.Init()
     function Map.Rest(uf)
         local hud = Map.hud
         local fs = hud and hud._darkOverlayBtn and hud._darkOverlayBtn._label
-        return fs and fs:GetText() == L("Dark Overlays\nDisabled") and 0.55 or 1
+        return fs and fs:GetText() == EllesmereUI.L("Dark Overlays\nDisabled") and 0.55 or 1
     end
 
     -- The movers and the game's own Unlock Mode overlays, put away or back;
@@ -12875,7 +12875,7 @@ function Ghosts.Init()
             t:ClearAllPoints()
             return t
         end
-        if Map.mover then Say(Map, "now", Lf("now, in '%1$s'", S.aName), true):SetPoint("TOP", Map.mover, "BOTTOM", 0, -6) end
+        if Map.mover then Say(Map, "now", EllesmereUI.Lf("now, in '%1$s'", S.aName), true):SetPoint("TOP", Map.mover, "BOTTOM", 0, -6) end
         if not it.rb or it.kind == "a" then return end
         g:ClearAllPoints()
         g:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", it.rb.l, it.rb.b)
@@ -12885,7 +12885,7 @@ function Ghosts.Init()
         DashBox(g)
         g:SetFrameLevel(top + 110)   -- over a hovered mover, under menus and popups
         g:Show()
-        Say(g, "_name", Lf("%1$s in '%2$s'", it.label, S.bName or "?")):SetPoint("BOTTOM", g, "TOP", 0, 6)
+        Say(g, "_name", EllesmereUI.Lf("%1$s in '%2$s'", it.label, S.bName or "?")):SetPoint("BOTTOM", g, "TOP", 0, 6)
         Map.followed = nil
         Map.Follow()
     end
@@ -13041,12 +13041,12 @@ function Ghosts.Init()
     function Map.PaintBar()
         local it = view.sel and Map.items and Map.items[view.sel]
         local n = Map.count or 0
-        local at = it and it.num and Lf("%1$d of %2$d", it.num, n) or n > 0 and tostring(n) or "-"
+        local at = it and it.num and EllesmereUI.Lf("%1$d of %2$d", it.num, n) or n > 0 and tostring(n) or "-"
         Map.where:SetText(at)
         PaintSwitch(Map.switch, view.mode)
         if not bar then return end
         -- the place as wide as the last one's, so the buttons stay where they are
-        bar._at:SetText(Lf("%1$d of %2$d", n, n))
+        bar._at:SetText(EllesmereUI.Lf("%1$d of %2$d", n, n))
         local aw = math.ceil(bar._at:GetUnboundedStringWidth() or 0) + 2
         bar._at:SetWidth(aw)
         bar._at:SetText(at)
@@ -13093,29 +13093,29 @@ function Ghosts.Init()
         bar:EnableMouse(true)
         bar._umCatcher = true
         EllesmereUI.MakeRoundedCard(bar, 0.2, 0.97, nil, 0.085, 0.10, 0.12)
-        bar._back = Button(bar, L("Back to Map"), nil, function() Map.Edit(false) end)
+        bar._back = Button(bar, EllesmereUI.L("Back to Map"), nil, function() Map.Edit(false) end)
         local bw = (bar._back._lbl:GetStringWidth() or 70) + 24
         bar._back:SetSize(bw, 26)
         bar._back:SetPoint("LEFT", bar, "LEFT", 7, 0)
-        bar._prev = Button(bar, "<", L("Previous difference"), function() Map.Step(-1) end)
+        bar._prev = Button(bar, "<", EllesmereUI.L("Previous difference"), function() Map.Step(-1) end)
         bar._prev:SetSize(26, 26)
         bar._prev:SetPoint("LEFT", bar._back, "RIGHT", 10, 0)
         bar._at = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.95)
         bar._at:SetWordWrap(false)
         bar._at:SetJustifyH("CENTER")
         bar._at:SetPoint("LEFT", bar._prev, "RIGHT", 6, 0)
-        bar._next = Button(bar, ">", L("Next difference"), function() Map.Step(1) end)
+        bar._next = Button(bar, ">", EllesmereUI.L("Next difference"), function() Map.Step(1) end)
         bar._next:SetSize(26, 26)
         bar._next:SetPoint("LEFT", bar._at, "RIGHT", 6, 0)
         local sw, _, paint, cells = EllesmereUI.BuildSegmentedControl({
             parent = bar, square = true, height = 26, width = 170, undo = false,
-            keys = { "only", "all" }, labels = { only = L("Only This"), all = L("All Elements") },
+            keys = { "only", "all" }, labels = { only = EllesmereUI.L("Only This"), all = EllesmereUI.L("All Elements") },
             getChecked = function(mode) return (mode == "only") == view.only end,
             onToggle = function(mode) Map.Only(mode == "only") end,
         })
         bar._sw, bar._paint = sw, paint
-        for mode, tip in pairs({ only = L("Shows only the selected element."),
-            all = L("Shows every element: for snapping, anchoring and matching sizes.") }) do
+        for mode, tip in pairs({ only = EllesmereUI.L("Shows only the selected element."),
+            all = EllesmereUI.L("Shows every element: for snapping, anchoring and matching sizes.") }) do
             cells[mode]:HookScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, tip, { justify = "LEFT" }) end)
         end
         bar._sw:SetPoint("LEFT", bar._next, "RIGHT", 10, 0)
@@ -13142,7 +13142,7 @@ function Ghosts.Init()
         -- below its middle.
         if top then bar:SetPoint("TOPLEFT", top, "BOTTOM", 56 / BAR_Z, -4)
         else bar:SetPoint("TOP", UIParent, "TOP", 0, -72) end
-        FitSwitch(Map.switch, { a = ShortName(S.aName), both = L("Both"), b = ShortName(S.bName) }, { a = true, b = true }, 25, LIST_W - 16)
+        FitSwitch(Map.switch, { a = ShortName(S.aName), both = EllesmereUI.L("Both"), b = ShortName(S.bName) }, { a = true, b = true }, 25, LIST_W - 16)
         local hud = Map.hud
         if hud and not hud._cmpHooked then
             hud._cmpHooked = true
@@ -13541,7 +13541,7 @@ end
 -- the panel. One already on can still be left.
 function EllesmereUI.CompareEditLock()
     if not S.active or EllesmereUI._clickToEditActive then return nil end
-    return L("Click to Edit Anything can't be used while two profiles are compared. Close the comparison first.")
+    return EllesmereUI.L("Click to Edit Anything can't be used while two profiles are compared. Close the comparison first.")
 end
 
 -- A jump (search result, "Open Settings") to a locked page: asks to close the
@@ -13552,10 +13552,10 @@ function EllesmereUI.CompareAskLeave(module, page, go)
     if module and EllesmereUI._ResolveMovedPage then module, page = EllesmereUI._ResolveMovedPage(module, page) end
     if not (EllesmereUI.CompareLocked(module) or EllesmereUI.CompareLocked(module, page)) then return false end
     EllesmereUI:ShowConfirmPopup({
-        title = L("Compare & Import"),
-        message = L("This page can't be compared. Close the comparison to open it."),
-        confirmText = L("Close & Open"),
-        cancelText = L("Cancel"),
+        title = EllesmereUI.L("Compare & Import"),
+        message = EllesmereUI.L("This page can't be compared. Close the comparison to open it."),
+        confirmText = EllesmereUI.L("Close & Open"),
+        cancelText = EllesmereUI.L("Cancel"),
         onConfirm = function() End(); go() end,
     })
     return true
@@ -13721,7 +13721,7 @@ local function BuildPicker()
     f._dimmer, f._close = dimmer, Close
     local title = EllesmereUI.MakeFont(f, 16, "", 1, 1, 1)
     title:SetPoint("TOP", f, "TOP", 0, -20)
-    title:SetText(L("Compare & Import"))
+    title:SetText(EllesmereUI.L("Compare & Import"))
     local dim = EllesmereUI.TEXT_DIM or { r = 1, g = 1, b = 1, a = 0.7 }
     local msg = EllesmereUI.MakeFont(f, 12, nil, dim.r, dim.g, dim.b, dim.a)
     msg:SetPoint("TOP", title, "BOTTOM", 0, -10)
@@ -13732,7 +13732,7 @@ local function BuildPicker()
     local EG = EllesmereUI.ELLESMERE_GREEN or { r = 1, g = 1, b = 1 }
     local start = EllesmereUI.MakePopupButton(f, "BOTTOMLEFT", f, "BOTTOM", 8, 13,
         EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1, EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1)
-    start._lbl:SetText(L("Start"))
+    start._lbl:SetText(EllesmereUI.L("Start"))
     start:SetScript("OnClick", function()
         if not pickerChoice then return end
         local b = pickerChoice
@@ -13742,7 +13742,7 @@ local function BuildPicker()
     f._start = start
     local cancel = EllesmereUI.MakePopupButton(f, "BOTTOMRIGHT", f, "BOTTOM", -8, 13,
         1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
-    cancel._lbl:SetText(L("Cancel"))
+    cancel._lbl:SetText(EllesmereUI.L("Cancel"))
     cancel:SetScript("OnClick", function() Close() end)
     EllesmereUI:RegisterOnHide(function() Close() end)
     return f
@@ -13767,9 +13767,9 @@ local function OpenPicker()
     end
     if #pickKeys == 0 then
         EllesmereUI:ShowConfirmPopup({
-            title = L("Compare & Import"),
-            message = L("Create a second profile first."),
-            confirmText = L("OK"),
+            title = EllesmereUI.L("Compare & Import"),
+            message = EllesmereUI.L("Create a second profile first."),
+            confirmText = EllesmereUI.L("OK"),
             hideCancel = true,
             onConfirm = function() end,
         })
@@ -13778,7 +13778,7 @@ local function OpenPicker()
     if SessionActive() then return end
     picker = picker or BuildPicker()
     pickerChoice = nil
-    picker._msg:SetText(Lf("Compare '%1$s' with:", aName))
+    picker._msg:SetText(EllesmereUI.Lf("Compare '%1$s' with:", aName))
     if not picker._dd then
         local dd, ddLbl = EllesmereUI.BuildDropdownControl(picker, 240, picker:GetFrameLevel() + 5,
             pickValues, pickKeys,
@@ -13789,7 +13789,7 @@ local function OpenPicker()
     elseif picker._dd._invalidateMenu then
         picker._dd._invalidateMenu()
     end
-    if picker._ddLbl then picker._ddLbl:SetText(L("Choose a profile")) end
+    if picker._ddLbl then picker._ddLbl:SetText(EllesmereUI.L("Choose a profile")) end
     SetStartEnabled(false)
     picker._dimmer:Show()
 end
