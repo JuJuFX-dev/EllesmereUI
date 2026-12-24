@@ -22,18 +22,23 @@ local EPS = 1e-4
 -- (EllesmereUI.CompareLocked): every row is account-wide or per character, or
 -- the page has no row Compare reads (Talent Reminders). Appearance is locked as
 -- a whole: its settings span every module and are not imported. A page with
--- only some account-wide rows is not listed.
+-- only some account-wide rows is not listed. A module that is account-wide as a
+-- whole says so itself (accountWide in its RegisterModule).
 local EXCLUDED = {
     ["_EUIProfiles"] = true,
     ["_EUIPatchNotes"] = true,
     ["_EUIGlobal"] = true,
     ["_EUIAppearance"] = true,
-    ["EllesmereUIPartyMode"] = true,
     ["EllesmereUIRaidFrames"] = { ["HoverCast"] = true },
     ["EllesmereUIBlizzardSkin"] = { ["Blizzard Window Skins"] = true, ["Tooltips, Menus & Popups"] = true },
     ["EllesmereUIQoL"] = { ["Shifter"] = true },
     ["EllesmereUIAuraBuffReminders"] = { ["Talent Reminders"] = true, ["Loadout Manager"] = true },
 }
+
+local function Excluded(module)
+    if not module then return nil end
+    return EXCLUDED[module] or (EllesmereUI.ModuleAccountWide and EllesmereUI.ModuleAccountWide(module)) or nil
+end
 
 -- Modules whose raw differences sit on the profile root (the unlock anchor
 -- links, counted for Global Settings): the trace cannot see those reads.
@@ -1200,6 +1205,21 @@ do
         return col, ok
     end
 
+    -- The stored keys an accessor reads ({ [fkey] = true }). A builder's kept
+    -- table (EllesmereUI.CompareRebind) is pointed at the traced profile for it.
+    function Ov.Reads(acc)
+        local Reads, rebind = EllesmereUI.SpecOverrides_AccessorReads, EllesmereUI.RunCompareRebinds
+        if not (Reads and acc.getValue) then return nil end
+        local held   -- none is collected before the way back
+        local ok, reads = pcall(Reads, { getValue = function()
+            held = rebind and rebind()
+            return acc.getValue()
+        end })
+        if rebind then rebind() end
+        held = nil
+        return ok and type(reads) == "table" and reads or nil
+    end
+
     -- The keys behind one accessor that matter here, traced once per read of
     -- a page (tr: shared by its A and B read): { all, cand, cond, and for a
     -- colour col, colOk (Ov.Colour) } or false.
@@ -1207,11 +1227,9 @@ do
         local k = tr[acc]
         if k ~= nil then return k end
         k = false
-        local Reads = EllesmereUI.SpecOverrides_AccessorReads
-        local ok, reads = false, nil
-        if Reads then ok, reads = pcall(Reads, acc) end
+        local reads = Ov.Reads(acc)
         local cs, cd = S.ovCand[folder] or {}, S.ovCond[folder] or {}
-        if ok and type(reads) == "table" then
+        if reads then
             local all, cand, cname = {}, {}, nil
             -- a colour A never set reads as its missing table only: its
             -- channels join where a layer holds one
@@ -3078,7 +3096,7 @@ end
 -------------------------------------------------------------------------------
 local function IsExcludedPage()
     local module = EllesmereUI:GetActiveModule()
-    local ex = module and EXCLUDED[module]
+    local ex = Excluded(module)
     if ex == true then return true end
     if type(ex) == "table" then
         local page = EllesmereUI:GetActivePage()
@@ -7343,7 +7361,7 @@ end
 
 local function OnPassPage(token, folder, page, key, cfgs, entry)
     if token ~= S.token then return end
-    local ex = EXCLUDED[folder]
+    local ex = Excluded(folder)
     if ex == true or (type(ex) == "table" and ex[page]) then return end
     if entry then
         cfgs = {}
@@ -7532,7 +7550,7 @@ function EllesmereUI.CompareUnread(report)
     end
     local function Page(folder, page, _, cfgs, entry)
         local own = left[folder]
-        local ex = EXCLUDED[folder]
+        local ex = Excluded(folder)
         if not own or ex == true or (type(ex) == "table" and ex[page]) then return end
         if entry then
             cfgs = {}
@@ -7926,6 +7944,16 @@ do
         if not root and labA and labA ~= labB and not (v.byContent and v.byContent(key)) then
             root = Lf("Another entry in '%1$s'", S.bName or "?")
         end
+        -- The Debuff Manager shows the custom one in effect, but its Base Icons
+        -- hold settings of their own outside it, shared by every spec: imported
+        -- they would change specs the page does not speak of.
+        local own = EllesmereUI.SpecOverrides_DmPageLockInfo and EllesmereUI.SpecOverrides_DmPageLockInfo()
+        local function Shared(acc)
+            -- (the manager's own data is no override key and never listed)
+            if own and acc and next(Ov.Reads(acc) or {}) then
+                return L("Base Icons are shared by every spec. Your current spec has its own custom Debuff Manager.")
+            end
+        end
         for i = 1, #regions do
             local aRow, bRow = aVals[i], bVals[i]
             local diffs = RowDiffs(cfgs[i], aRow, bRow)
@@ -7953,7 +7981,7 @@ do
                         if bs then it.baseA, it.baseR, it.baseG, it.baseB = bs.a, bs.aR, bs.aG, bs.aB end
                         it.reason = root or OvReason(d, module, regions[i])
                     else
-                        it.reason = root or Reason(d, acc, aRow, bRow, held, src)
+                        it.reason = root or Reason(d, acc, aRow, bRow, held, src) or Shared(not d.item and acc)
                     end
                     if d.ovr then
                         -- the override store only: B's stored value for the
@@ -7963,7 +7991,7 @@ do
                             local raw = S.ovB and S.ovB[fk]
                             local cc = rawget(regions[i], "_captureCfg") or cfgs[i]
                             local meta = { slotLabel = tostring(cc.text or "?"), module = module, page = page,
-                                section = SectionKey(regions[i]) }
+                                section = SectionKey(regions[i]), cfg = cc }
                             it.raw, it.kind = DeepCopy(raw), "dropdown"
                             it.val = { n = px and 2 or 1, it.raw, px and S.ovB and S.ovB[px] or nil }
                             it.get = function() return OvNow(fk), px and OvNow(px) or nil end
@@ -13427,6 +13455,9 @@ local function InstallHooks()
     -- Not while Unlock Mode opens (it hides the panel): compare keeps running
     -- and shows its ghosts there (Ghosts.OnUnlock ends it if the panel stays shut).
     EllesmereUI:RegisterOnHide(function()
+        -- a hidden interface (Alt+Z, a cinematic) leaves the panel shown
+        local mf = EllesmereUI._mainFrame
+        if mf and mf:IsShown() then return end
         if not Ghosts.UnlockOpen() then End() end
     end)
     if EllesmereUI.RegisterUnlockModeListener then
@@ -13442,7 +13473,7 @@ end
 -- (EUI_NS.CompareBlocks, EllesmereUI_Panel.lua).
 function EllesmereUI.CompareLocked(module, page)
     if not S.active then return false end
-    local ex = module and EXCLUDED[module]
+    local ex = Excluded(module)
     if type(ex) == "table" then return (page and ex[page]) == true end
     return ex == true
 end
@@ -13487,6 +13518,7 @@ End = function(keep)
     if EllesmereUI.SetStrike then ClearStrikes() end
     S.active = false
     if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
+    if not keep and EllesmereUI._SO_QueueManagerSession then EllesmereUI._SO_QueueManagerSession() end
     S.token = S.token + 1
     if S.cancelPass then S.cancelPass(); S.cancelPass = nil end
     S.passDone, S.filterPending = false, false

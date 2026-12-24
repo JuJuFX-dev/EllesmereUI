@@ -1177,7 +1177,8 @@ do
     --- Writes raw (store-encoded; nil = remove) as the value of every spec of
     --- the current spec's group for fkey. The entry owning fkey, else the
     --- slot's entry as a capture finds it (meta: slotLabel, module, page,
-    --- section), else a new one, its default seeded as a capture seeds it.
+    --- section, cfg = the slot's capture cfg, for one that was renamed or moved
+    --- since), else a new one, its default seeded as a capture seeds it.
     --- Writes into the existing tables (undo replays by identity); the live
     --- value is not touched. Returns true when written.
     function EllesmereUI.SpecOverrides_ImportOverride(fkey, raw, meta)
@@ -1198,6 +1199,10 @@ do
                     e = x
                     break
                 end
+            end
+            if not e and meta.cfg and I.SlotOwnerEntry then
+                e = I.SlotOwnerEntry(meta.cfg, nil, nil, module, element, page, label, store, g)
+                if e then I.TakeOverEntry(e, label, module, element, page, section) end
             end
             if not e then
                 e = { label = label, slotLabel = label,

@@ -1312,6 +1312,10 @@ local TILE_BLOCK_TEXT = {
 function EllesmereUI.SpecOverrides_OverrideTileBlock(manager, kind, gid)
     local texts = TILE_BLOCK_TEXT[manager]
     if not texts then return nil end
+    -- as the toolbar button: a session would end the comparison
+    if EllesmereUI.ProfileCompareActive and EllesmereUI.ProfileCompareActive() then
+        return "Not available while comparing profiles.", true
+    end
     local cur = CurrentSpecID()
     local owner = (manager == "dm" and DmOwnerGid or BmOwnerGid)(cur)
     local sKind, sGid = EllesmereUI.SpecOverrides_EditSessionInfo()
