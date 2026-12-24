@@ -3964,7 +3964,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Stores on the shared per-block icon keys that IconColorOf already
             -- reads, so nothing stored = Custom white, matching the block's
             -- untinted default -- no migration and no new default key.
-            if msIconRow and not EllesmereUI._prebuilding then
+            if msIconRow and (EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding) then
                 local function IconOn() return s.showIcon == true end
                 local function FlagsOff()
                     return not b.useIconClassColor and not b.useIconAccentColor
@@ -4032,20 +4032,23 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Bags low space color: inline on the threshold slider, disabled
             -- (house pattern) while the threshold is zero.
+            local function LowColor()
+                local d = ns.BAGS_LOW_COLOR
+                local c = s.lowColor
+                if c then return c.r or d[1], c.g or d[2], c.b or d[3] end
+                return d[1], d[2], d[3]
+            end
+            local function SetLowColor(r, g, bl)
+                s.lowColor = { r = r, g = g, b = bl }
+                Apply()
+            end
+            if bagsLowRow then
+                EllesmereUI.PrebuildSwatchCapture(bagsLowRow._leftRegion, LowColor, SetLowColor, false)
+            end
             if bagsLowRow and not EllesmereUI._prebuilding then
                 local rgn = bagsLowRow._leftRegion
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                    rgn, bagsLowRow:GetFrameLevel() + 3,
-                    function()
-                        local d = ns.BAGS_LOW_COLOR
-                        local c = s.lowColor
-                        if c then return c.r or d[1], c.g or d[2], c.b or d[3] end
-                        return d[1], d[2], d[3]
-                    end,
-                    function(r, g, bl)
-                        s.lowColor = { r = r, g = g, b = bl }
-                        Apply()
-                    end,
+                    rgn, bagsLowRow:GetFrameLevel() + 3, LowColor, SetLowColor,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
                 local blk = CreateFrame("Frame", nil, swatch)
