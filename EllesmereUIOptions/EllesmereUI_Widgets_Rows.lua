@@ -253,7 +253,7 @@ function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text, gate)
             return v
         end,
         -- no click turns every swatch off
-        cmpNoImport = function(v) return v == "none" and "Cannot be imported" or nil end }
+        cmpNoImport = function(v) return v == "none" and "Cannot be imported: set it by hand" or nil end }
     if type(frames) == "table" then
         acc.setValue = function(v)
             local i = type(v) == "string" and tonumber(v:match("^s(%d+)"))   -- of several lit together the first

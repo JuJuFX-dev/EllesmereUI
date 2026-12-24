@@ -199,8 +199,7 @@ local function DualWrite(setFn, k, v)
     else setFn(k, false, true); setFn(k, v == "show") end
 end
 -- setFn (optional): setFn(key, on[, hideLane]) ticks or clears one item, so
--- Compare can import a box (a dual item's lanes as clicks). An item with
--- noImport (keys that mean another thing in each profile) never gets a setter.
+-- Compare can import a box (a dual item's lanes as clicks).
 -- group (optional): CompareCheckItems' whole-list import.
 local function CheckAccessors(accs, items, getFn, prefix, setFn, group)
     if type(items) == "function" then
@@ -216,17 +215,15 @@ local function CheckAccessors(accs, items, getFn, prefix, setFn, group)
                 -- both lanes as one line: Show / Hide / None, tinted like the boxes
                 accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix, cmpList = true, cmpGroup = grp,
                     cmpKey = k, cmpDual = true, values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
-                    cmpNoImport = it.noImport and true or nil,
                     getValue = function()
                         if getFn(k, true) then return "hide" end
                         return getFn(k) and "show" or "off"
                     end,
-                    setValue = (setFn and not it.noImport) and function(v) DualWrite(setFn, k, v) end or nil }
+                    setValue = setFn and function(v) DualWrite(setFn, k, v) end or nil }
             else
                 accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true, cmpKey = k, cmpGroup = grp,
-                    cmpNoImport = it.noImport and true or nil,
                     getValue = function() return getFn(k) and true or false end,
-                    setValue = (setFn and not it.noImport) and function(v) setFn(k, v and true or false) end or nil }
+                    setValue = setFn and function(v) setFn(k, v and true or false) end or nil }
             end
         end
     end

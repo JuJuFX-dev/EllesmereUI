@@ -2145,7 +2145,6 @@ do
         -- (the names keep 40% of the room)
         local avail = math.max(0, w - 2 * PAD - btnW - GAP)
         local nameW = math.max(1, math.floor(math.min(nameNat, math.max(avail - valMax, avail * 0.4)) + 0.5))
-        f._nameW = nameW
         local xv = PAD + nameW + GAP
         local valW = math.max(0, w - PAD - btnW - xv)
         local nBtn, top, nCont = 0, 4, 0
@@ -2216,7 +2215,6 @@ do
                 aw = math.min(aw, math.max(room / 2, room - nat[i][2]))
                 bw = room - aw
                 chunks = { ca, Chunks(ln.b, d.bList or {}, bw, esc) }
-                r.aChunks, r.bChunks = chunks[1], chunks[2]
             end
             local more = 0
             local x = xv
@@ -3005,7 +3003,6 @@ local function EnsureBanner()
 
     previewHint = Take.StrokeNote(banner)
     previewHint._text:SetTextColor(1, 1, 1, 0.55)
-    banner._previewHint = previewHint
     HoverTip(previewHint, function()
         return Lf("The preview shows '%1$s'.", previewHint._name or "?")
     end)
@@ -7832,7 +7829,7 @@ do
         if tip then return tip end
         local ca = region._specOvCondActive
         if ca and ca:IsShown() then
-            return (ca._label and ca._label:GetText()) or L("Overridden in this profile")
+            return (ca._label and ca._label:GetText()) or Lf("Overridden in '%1$s'", S.aName or "?")
         end
     end
 
@@ -7857,22 +7854,22 @@ do
     local function OvReason(d, module, region)
         -- a colour goes whole: every channel must be free
         if (d.col and not d.colOk) or (not d.col and #d.fks > 1 and not Ov.Pair(d.fks)) then
-            return L("Several keys: set it in the group")
+            return L("Cannot be imported: set it in the override group")
         end
         local Why = EllesmereUI.SpecOverrides_ImportOverrideBlocked
         if not (Why and EllesmereUI.SpecOverrides_ImportOverride and LiveProfileOf(module or "")) then
-            return L("Cannot be imported")
+            return L("Cannot be imported: set it by hand")
         end
         local ok, code, text
         for _, fk in ipairs(d.col or { d.fks[1] }) do
             ok, code, text = pcall(Why, fk, SectionKey(region))
-            if not ok then return L("Cannot be imported") end
+            if not ok then return L("Cannot be imported: set it by hand") end
             if code then break end
         end
-        if not code and d.col and not d.rm and Ov.Partial(d.col) then return L("Cannot be imported") end
+        if not code and d.col and not d.rm and Ov.Partial(d.col) then return L("Cannot be imported: set it by hand") end
         if code == "nogroup" then return Lf("No override group for this spec in '%1$s'", S.aName or "?") end
         if code == "cond" then return L("Conditional: set it in the group") end
-        if code then return text or L("Cannot be imported") end
+        if code then return text or L("Cannot be imported: set it by hand") end
         return nil
     end
 
@@ -7889,24 +7886,23 @@ do
             end
             return nil
         end
-        if not acc then return L("Cannot be imported") end
-        -- cmpNoImport: true, a reason, or function(bValue) -> a reason or nil
+        if not acc then return L("Cannot be imported: set it by hand") end
+        -- cmpNoImport: a reason, or function(bValue) -> a reason or nil
         local no = acc.cmpNoImport
         if type(no) == "function" then no = no(bRow[d.acc] and bRow[d.acc][1]) end
-        if no then
-            return L(type(no) == "string" and no or "Ids differ per profile: set it by hand")
-        end
+        if no then return L(no) end
         if acc.cmpOrder and not acc.setValue then return L("Order cannot be imported yet") end
         if acc.cmpList and not acc.setValue then return L("This list cannot be imported yet") end
-        if not acc.setValue then return L("Cannot be imported") end
+        if not acc.setValue then return L("Cannot be imported: set it by hand") end
         if held then return held end
         if d.bGone then return Lf("Only in '%1$s'", S.aName or "?") end
         local p = aRow[d.acc]
+        local hidden = Lf("'%1$s' does not show this: turn on what it belongs to first", S.aName or "?")
         -- a setting A only hides (its slot holds another element) imports on its own
         if aRow.off or not p or (Take.Unset(acc, p) and not p.hid) then
-            return Lf("Only in '%1$s'", S.bName or "?")
+            return hidden
         end
-        if acc.cmpGate and not (aRow.gate and aRow.gate[d.acc]) then return L("Not shown in this profile") end
+        if acc.cmpGate and not (aRow.gate and aRow.gate[d.acc]) then return hidden end
         return nil
     end
 
@@ -7933,10 +7929,10 @@ do
         end)
         local slots = {}
         if inB == false or not bVals then return slots end
-        local root = ROOT_MODULES[module or ""] and L("Profile-wide settings cannot be imported") or nil
+        local root
         -- byContent: a key made of the entry's content (Tracking Bars groups) pairs whatever the names
-        if not root and labA and labA ~= labB and not (v.byContent and v.byContent(key)) then
-            root = Lf("Another entry in '%1$s'", S.bName or "?")
+        if labA and labA ~= labB and not (v.byContent and v.byContent(key)) then
+            root = Lf("'%1$s' has another entry in this place: set it by hand", S.bName or "?")
         end
         -- The Debuff Manager shows the custom one in effect, but its Base Icons
         -- hold settings of their own outside it, shared by every spec: imported
@@ -8566,7 +8562,6 @@ do
         local gen = n._gen
         C_Timer.After(8, function() if n._gen == gen then n:Hide() end end)
     end
-    Take.Notice = Notice
 
     -- quiet: the import only opened a row's own question (cmpAsks), whose
     -- answer writes later; no "nothing" note meanwhile.
@@ -11702,7 +11697,6 @@ function Ghosts.Init()
     --  lifted by the next open), so nothing under the map can be clicked.
     ---------------------------------------------------------------------------
     local Map = { boxes = {}, rows = {}, lines = {}, leads = {}, rings = {}, z = 1, k = 1, alpha = 1 }
-    Ghosts.Map = Map
     local bar, screenFrame
     -- mode: a / both / b; open: the unfolded section; size: "Size only" is
     -- unfolded (nil: only while nothing moved); sel: an element's key; edit:
@@ -13789,5 +13783,4 @@ EllesmereUI.NewInternals(ns, "_profileCompare", {
     OpenPicker = OpenPicker,
     IsActive = function() return S.active end,
     End = function() if S.active then End() end end,
-    SpellsBar = function(barKey) return Spells.Bar(barKey) end,
 })

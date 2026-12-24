@@ -5523,7 +5523,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 -- the stops drive the bar only with both switches on
                 local bd = SelectedTBB()
                 if not (bd and bd.stackThresholdEnabled and bd.stackThresholdMulti) then
-                    return "Use Multiple Thresholds is off in this profile"
+                    return "Turn on Use Multiple Thresholds first"
                 end
                 -- a full list takes only a stop of a stack count it already has
                 local list = type(bd.stackThresholds) == "table" and bd.stackThresholds or {}
