@@ -372,10 +372,11 @@ ns.RegisterDMUnlock = function()
     end
 end
 
--- Compare Profiles (EUI_Profiles_Compare.lua): the meter windows of the
--- profile in use as plain geometry in UIParent units, read only (no window
--- slot is created), so a window of the other profile gets a ghost where it
--- has no mover. A window at its default spot has no point (no ghost).
+-- Compare Profiles (EUI_Profiles_Compare.lua): the meter windows, the combat
+-- timer and the icon history of the profile in use as plain geometry in
+-- UIParent units, read only (no window slot is created), so one only the other
+-- profile has gets a ghost where it has no mover. One at its default spot has
+-- no point (no ghost).
 EUI._compareUnlockElements = EUI._compareUnlockElements or {}
 EUI._compareUnlockElements.EllesmereUIDamageMeters = function()
     local cfg = DB()
@@ -393,6 +394,14 @@ EUI._compareUnlockElements.EllesmereUIDamageMeters = function()
         end
         out[#out + 1] = e
     end
+    if cfg.standaloneTimer and ns.MakeSATimerUnlockElement then
+        local el = ns.MakeSATimerUnlockElement(EUI.MakeUnlockElement)
+        local w, h = el.getSize()
+        local p = el.loadPosition() or {}
+        out[#out + 1] = { key = el.key, label = el.label, w = w, h = h, est = true,
+            point = p.point, relPoint = p.relPoint, x = p.x, y = p.y }
+    end
+    if ns.CompareIconHistory then out[#out + 1] = ns.CompareIconHistory() end
     return out
 end
 local _combatEndTime = 0       -- GetTime() at combat end; control-flow sentinel (ticker teardown / freeze-once)

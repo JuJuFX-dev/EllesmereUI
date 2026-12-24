@@ -11218,14 +11218,19 @@ function Ghosts.Init()
             own = false
             if elem and elem.getSize then
                 local ok, w, h = pcall(elem.getSize, key)
-                local r = t.ratio[key] or 1
+                local r = t.scale[key] or t.ratio[key] or 1
                 if ok and Num(w) and Num(h) and w > 0 and h > 0 then
                     own = { w = w * r, h = h * r, est = LIVE_SIZE[key] }
                 end
             end
             t.size[key] = own
         end
-        local target = t[axis][key]
+        local target, other = t[axis][key], axis == "w" and "h" or "w"
+        -- Square icons: a match on one side sizes the other with it.
+        if not target and own and own[other] > 0 and t[other][key] and t.elems[key] and t.elems[key].linkedDimensions then
+            local v, est = SizeOf(t, key, other, busy)
+            return own[axis] * v / own[other], est
+        end
         if not target or (busy and busy[key]) then return own and own[axis], own and own.est end
         busy = busy or {}
         busy[key] = true
@@ -11256,7 +11261,10 @@ function Ghosts.Init()
     -- An element's rect in model t: { l, b, w, h, est }, UIParent units from
     -- its bottom left. nil, why: "default" (no stored place), "unknown" (its
     -- link leads nowhere or round in a circle). The steps and their order are
-    -- UM.ApplyAnchorPosition's (EUI_UnlockMode_Positions.lua).
+    -- UM.ApplyAnchorPosition's (EUI_UnlockMode_Positions.lua), PA.Center's and
+    -- _TryFallbackAnchor's: a change there belongs here too.
+    -- The rect is what shows; an element with insets is placed by its frame's
+    -- box round it, and only the linked side of such a target is what shows.
     local function Solve(t, key, busy)
         if t.rect[key] ~= nil then return t.rect[key] or nil, t.why[key] end
         local uw, uh = UIParent:GetWidth(), UIParent:GetHeight()
@@ -11264,6 +11272,7 @@ function Ghosts.Init()
         elseif key == "SCREEN_RIGHT" then return { l = uw, b = 0, w = 1, h = uh }
         elseif key == "SCREEN_TOP" then return { l = 0, b = uh, w = uw, h = 1 }
         elseif key == "SCREEN_BOTTOM" then return { l = 0, b = -1, w = uw, h = 1 } end
+        local none = { 0, 0, 0, 0 }
         busy = busy or {}
         if busy[key] then return nil, "unknown" end
         local elem = t.elems[key]
@@ -11276,37 +11285,64 @@ function Ghosts.Init()
         local h, e2 = SizeOf(t, key, "h")
         local est = e1 or e2 or nil
         if not (w and h) then w, h, est = 100, 30, true end
+        local il, ir, it, ib = unpack(t.ins[key] or none)
+        w, h = w + il + ir, h + it + ib
+        local function Shown(l, b)
+            return Done({ l = l + il, b = b + ib, w = w - il - ir, h = h - it - ib, est = est })
+        end
         local link = not (elem and elem.ownsPosition) and t.anchors[key]
-        if not (link and link.target) then
+        -- The fallback link takes over from a target this spec does not have. A
+        -- target without a frame in this profile leaves the element at its own place.
+        local fb = link and link.fallback
+        fb = fb and fb.target and link.target and not t.shown[link.target] and EllesmereUI.EligibleFallbackTarget
+            and EllesmereUI.EligibleFallbackTarget(link.target) and fb or nil
+        if not (link and link.target) or not fb and t.off[link.target] then
             local p = t.pos[key]
             if not p then return Done(nil, "default") end
             local a, r = POINTS[p.point] or POINTS.CENTER, POINTS[p.relPoint] or POINTS.CENTER
-            return Done({ l = r[1] * uw + p.x - a[1] * w, b = r[2] * uh + p.y - a[2] * h, w = w, h = h, est = est })
+            return Shown(r[1] * uw + p.x - a[1] * w, r[2] * uh + p.y - a[2] * h)
         end
+        local target, side, ox, oy = link.target, link.side, tonumber(link.offsetX) or 0, tonumber(link.offsetY) or 0
+        if fb then target, side, ox, oy = fb.target, fb.side, tonumber(fb.offsetX) or 0, tonumber(fb.offsetY) or 0 end
         busy[key] = true
-        local tr = Solve(t, link.target, busy)
+        local tr = Solve(t, target, busy)
         busy[key] = nil
         -- Inside a circle: every member is told by its own walk.
         if not tr then return nil, "unknown" end
-        local ox, oy = tonumber(link.offsetX) or 0, tonumber(link.offsetY) or 0
-        local cx, cy = tr.l + tr.w / 2 + ox, tr.b + tr.h / 2 + oy
-        if link.mode == "POINT" then
+        est = est or tr.est
+        local ti = t.ins[target] or none
+        local tL, tR, tT, tB = tr.l - ti[1], tr.l + tr.w + ti[2], tr.b + tr.h + ti[3], tr.b - ti[4]
+        local tCX, tCY = (tL + tR) / 2, (tT + tB) / 2
+        if side == "LEFT" then tL = tr.l elseif side == "RIGHT" then tR = tr.l + tr.w
+        elseif side == "TOP" then tT = tr.b + tr.h elseif side == "BOTTOM" then tB = tr.b end
+        local cx, cy = tCX + ox, tCY + oy
+        if link.mode == "POINT" and not fb then
             local sp, tp = POINTS[link.sourcePoint], POINTS[link.targetPoint]
             if not (sp and tp) then return Done(nil, "unknown") end
-            cx = tr.l + tr.w * tp[1] + ox + (0.5 - sp[1]) * w
-            cy = tr.b + tr.h * tp[2] + oy + (0.5 - sp[2]) * h
-        elseif link.side == "LEFT" then cx = tr.l + ox - w / 2
-        elseif link.side == "RIGHT" then cx = tr.l + tr.w + ox + w / 2
-        elseif link.side == "TOP" then cy = tr.b + tr.h + oy + h / 2
-        elseif link.side == "BOTTOM" then cy = tr.b + oy - h / 2 end
+            -- What hangs below a frame counts here (the boss cast bars); below
+            -- a target with insets it does not: its edge is the art's.
+            local down, low = t.extra[key] or 0, not t.ins[target] and t.extra[target] or 0
+            cx = tr.l + tr.w * tp[1] + ox - (-w / 2 + il + (w - il - ir) * sp[1])
+            cy = tr.b - low + (tr.h + low) * tp[2] + oy - (-h / 2 + ib - down + (h - it - ib + down) * sp[2])
+        elseif side == "LEFT" then cx = tL + ox - w / 2
+        elseif side == "RIGHT" then cx = tR + ox + w / 2
+        elseif side == "TOP" then cy = tT + oy + h / 2
+        elseif side == "BOTTOM" then cy = tB + oy - h / 2 end
+        if fb then
+            -- A bar that grows from an edge keeps that edge, not its centre.
+            local grow, free = GrowOf(t, key), side ~= "LEFT" and side ~= "RIGHT"
+            if free and (grow == "RIGHT" or grow == "LEFT") then cx = cx + (grow == "RIGHT" and w or -w) / 2
+            elseif side ~= "TOP" and side ~= "BOTTOM" and (grow == "UP" or grow == "DOWN") then cy = cy + (grow == "UP" and h or -h) / 2 end
+            return Shown(cx - w / 2, cy - h / 2)
+        end
         -- The growth-edge pin: that edge keeps its distance to the target's.
         local gd = link.refFor
         if gd and gd ~= "CENTER" and link.mode ~= "POINT" and link.offsetX and link.offsetY and GrowOf(t, key) == gd then
             if gd == "LEFT" or gd == "RIGHT" then
-                local ref = link.refX == "LEFT" and tr.l or link.refX == "RIGHT" and tr.l + tr.w or tr.l + tr.w / 2
+                local ref = link.refX == "LEFT" and tL or link.refX == "RIGHT" and tR or tCX
                 cx = ref + (link.edgeOffX or 0) + (gd == "RIGHT" and w / 2 or -w / 2)
             else
-                local ref = link.refY == "TOP" and tr.b + tr.h or link.refY == "BOTTOM" and tr.b or tr.b + tr.h / 2
+                local ref = link.refY == "TOP" and tT or link.refY == "BOTTOM" and tB or tCY
                 cy = ref + (link.edgeOffY or 0) + (gd == "UP" and h / 2 or -h / 2)
             end
         end
@@ -11321,7 +11357,7 @@ function Ghosts.Init()
                 cy = edge.side == "TOP" and er.b + er.h + off + h / 2 or er.b + off - h / 2
             end
         end
-        return Done({ l = cx - w / 2, b = cy - h / 2, w = w, h = h, est = est or tr.est })
+        return Shown(cx - w / 2, cy - h / 2)
     end
 
     -- An estimated size counts only as the difference between A and B: A has
@@ -11337,22 +11373,24 @@ function Ghosts.Init()
 
     -- Fills model t from the profile in use now: for B this runs in UnderB.
     local function Read(t, layer, base)
-        local stored, place = {}, {}
+        local stored, place, own, off = {}, {}, {}, t.off
         -- place: a bar that sits at a screen edge or fills an axis, wherever its position says
         local function At(key, elem)
-            local p = PosFor(key, elem, t.cdm, t.ab, layer, base)
+            local p = PosFor(key, not own[key] and elem or nil, t.cdm, t.ab, layer, base)
             if place[key] then return place[key](p or nil) end
             return p or stored[key] or false
         end
         for _, fn in pairs(EllesmereUI._compareUnlockElements or {}) do
             local ok, list = pcall(fn)
             for _, e in ipairs(ok and type(list) == "table" and list or {}) do
-                if type(e) == "table" and type(e.key) == "string" and Num(e.w) and Num(e.h) and e.w > 0 and e.h > 0 then
-                    t.listed[e.key], t.label[e.key] = true, e.label
-                    local size = { w = e.w, h = e.h, est = e.est }
-                    t.size[e.key] = e.est and Calibrate(t, e.key, size) or size
-                    place[e.key] = e.place
-                    if e.point and not t.elems[e.key] then
+                if type(e) == "table" and type(e.key) == "string" then
+                    off[e.key], own[e.key], place[e.key], t.scale[e.key] = e.off, e.own, e.place, e.scale
+                    if not e.off and Num(e.w) and Num(e.h) and e.w > 0 and e.h > 0 then
+                        t.listed[e.key], t.label[e.key], t.ins[e.key] = true, e.label, e.ins
+                        local size = { w = e.w, h = e.h, est = e.est }
+                        t.size[e.key] = e.est and Calibrate(t, e.key, size) or size
+                    end
+                    if e.point and (e.own or not t.elems[e.key]) then
                         stored[e.key] = { point = e.point, relPoint = e.relPoint or e.point, x = e.x or 0, y = e.y or 0 }
                     end
                 end
@@ -11381,7 +11419,17 @@ function Ghosts.Init()
                         pinned = ok and v
                     end
                 end
-                t.shown[key] = not hidden or nil
+                t.shown[key] = not (hidden or off[key]) or nil
+                -- The frame's box round what shows, and what hangs below it.
+                local k = t.scale[key] or t.ratio[key] or 1
+                if elem.getInsets and not t.ins[key] then
+                    local ok, l, r, top, b = pcall(elem.getInsets, key)
+                    if ok and Num(l) then t.ins[key] = { l * k, (r or 0) * k, (top or 0) * k, (b or 0) * k } end
+                end
+                if elem.getBottomExtra then
+                    local ok, down = pcall(elem.getBottomExtra, key)
+                    if ok and Num(down) then t.extra[key] = down * k end
+                end
                 t.pinned[key] = pinned and true or nil
                 t.pos[key] = At(key, elem)
             end
@@ -11401,7 +11449,7 @@ function Ghosts.Init()
 
     local function NewModel(cdm, ab)
         return { cdm = cdm, ab = ab, elems = EllesmereUI._unlockRegisteredElements or {}, ratio = {}, real = {}, guess = {},
-            size = {}, pos = {}, shown = {}, pinned = {}, listed = {}, label = {}, rect = {}, why = {} }
+            off = {}, scale = {}, ins = {}, extra = {}, size = {}, pos = {}, shown = {}, pinned = {}, listed = {}, label = {}, rect = {}, why = {} }
     end
 
     local function ModelA()
@@ -11421,7 +11469,7 @@ function Ghosts.Init()
         return t
     end
 
-    -- ratio: the frames' scales, read from A's.
+    -- ratio: the frames' scales, read from A's, where a module does not tell B's.
     local function ModelB(a)
         if not (S.active and S.bRoot) then return nil end
         local layer, base, links, match = Ghosts.BLayout()
@@ -11502,7 +11550,7 @@ function Ghosts.Init()
                 local other = not SameLink(it.la, it.lb)
                 local pa, pb = ma or it.ra, mb
                 if wa ~= wb and (wb or not pa) then
-                    it.kind, it.why, it.whyA = "moved", wb, wa
+                    it.kind, it.why = "moved", wb
                     if wb then it.rb = nil end
                 elseif pa and pb then
                     -- What Unlock Mode cannot resize sizes itself (the FPS Counter by its
