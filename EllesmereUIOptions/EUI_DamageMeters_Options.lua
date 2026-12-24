@@ -1901,14 +1901,15 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function() end }
         );  y = y - h
         -- Compare Profiles reads the boxes, frameless pass included.
-        EllesmereUI.CompareCheckItems(iconVisRow._rightRegion, "Visibility Options", SH_ICON_VIS_ITEMS, function(k) return SHDB()[k] or false end)
+        local function ShVisOn(k) return SHDB()[k] or false end
+        EllesmereUI.CompareCheckItems(iconVisRow._rightRegion, "Visibility Options", SH_ICON_VIS_ITEMS, ShVisOn)
         if not EllesmereUI._prebuilding then
             local rgn = iconVisRow._rightRegion
             if rgn._control then rgn._control:Hide() end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 SH_ICON_VIS_ITEMS,
-                function(k) return SHDB()[k] or false end,
+                ShVisOn,
                 function(k, v) SHDB()[k] = v; RefreshSH() end, nil, nil, nil, nil, nil, { undo = true })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
@@ -2016,14 +2017,14 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function() end }
         );  y = y - h
         -- Compare Profiles reads the boxes, frameless pass included.
-        EllesmereUI.CompareCheckItems(barVisRow._rightRegion, "Visibility Options", SH_BAR_VIS_ITEMS, function(k) return SHDB()[k] or false end)
+        EllesmereUI.CompareCheckItems(barVisRow._rightRegion, "Visibility Options", SH_BAR_VIS_ITEMS, ShVisOn)
         if not EllesmereUI._prebuilding then
             local rgn = barVisRow._rightRegion
             if rgn._control then rgn._control:Hide() end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 SH_BAR_VIS_ITEMS,
-                function(k) return SHDB()[k] or false end,
+                ShVisOn,
                 function(k, v) SHDB()[k] = v; RefreshSH() end, nil, nil, nil, nil, nil, { undo = true })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD

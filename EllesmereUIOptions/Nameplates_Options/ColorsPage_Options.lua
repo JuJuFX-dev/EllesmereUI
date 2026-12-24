@@ -1619,34 +1619,33 @@ local function BuildColorsPage(pageName, parent, yOffset)
         if k == "name"   then return ns.GetThreatColorName() end
         return false
     end
+    -- A locked Border also drops out of the summary, which then reads what is drawn.
+    local function isThreatBorderLocked()
+        return not (ns.IsBorderEnabled() or ns.IsCustomBorderEnabled())
+    end
+    local chanItems = {
+        { key = "health", label = "Health Bar" },
+        { key = "border", label = "Border",
+          lockedFn = isThreatBorderLocked,
+          excludeFromSummaryFn = isThreatBorderLocked,
+          lockedTooltip = function()
+            if EllesmereUI.BlizzStyle.Get("nameplates") then
+                return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("nameplates"), "disabled")
+            end
+            return "This option requires a Border to be selected"
+          end },
+        { key = "name",   label = "Name" },
+    }
     do
         -- Compare Profiles reads the boxes, frameless pass included.
         local l = chanRow._leftRegion
         local held = (rawget(l, "_cfg") == chanCfg or rawget(l, "_widgetCfg") == chanCfg) and l or chanRow._rightRegion
-        EllesmereUI.CompareCheckItems(held, "Show Threat On", { { key = "health", label = "Health Bar" },
-            { key = "border", label = "Border" }, { key = "name", label = "Name" } }, ThreatOn)
+        EllesmereUI.CompareCheckItems(held, "Show Threat On", chanItems, ThreatOn)
     end
     if not EllesmereUI._prebuilding then
         local rgn = chanRow._rightRegion
         if chanRow._leftRegion._cfg == chanCfg then rgn = chanRow._leftRegion end
         if rgn._control then rgn._control:Hide() end
-        -- A locked Border also drops out of the summary, which then reads what is drawn.
-        local function isThreatBorderLocked()
-            return not (ns.IsBorderEnabled() or ns.IsCustomBorderEnabled())
-        end
-        local chanItems = {
-            { key = "health", label = "Health Bar" },
-            { key = "border", label = "Border",
-              lockedFn = isThreatBorderLocked,
-              excludeFromSummaryFn = isThreatBorderLocked,
-              lockedTooltip = function()
-                if EllesmereUI.BlizzStyle.Get("nameplates") then
-                    return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("nameplates"), "disabled")
-                end
-                return "This option requires a Border to be selected"
-              end },
-            { key = "name",   label = "Name" },
-        }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             chanItems,

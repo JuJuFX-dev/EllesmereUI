@@ -614,13 +614,14 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function() end })
         y = y - h
         -- Compare Profiles reads the boxes, frameless pass included.
-        EUI.CompareCheckItems(applicantRow._rightRegion, "Hide Applicant Info", HIDE_INFO_ITEMS, function(key) return ns.OwnListGet(key) == true end)
+        local function InfoHidden(key) return ns.OwnListGet(key) == true end
+        EUI.CompareCheckItems(applicantRow._rightRegion, "Hide Applicant Info", HIDE_INFO_ITEMS, InfoHidden)
         if not EUI._prebuilding then
             local rgn = applicantRow._rightRegion
             if rgn._control then rgn._control:Hide() end
             local dd, ddRefresh = EUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, HIDE_INFO_ITEMS,
-                function(key) return ns.OwnListGet(key) == true end,
+                InfoHidden,
                 function(key, v)
                     ns.SetOwnListValue(key, v and true or false)
                     EUI:RefreshPage()  -- the Hide in Tooltip cog follows the tooltip entries

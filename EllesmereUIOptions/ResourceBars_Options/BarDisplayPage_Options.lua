@@ -213,28 +213,24 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
 
     -- Smooth Bars checkbox dropdown. Each item enables native StatusBar interpolation
     -- on its bar; off = a plain SetValue with zero added cost. Defaults all off.
+    local smoothItems = {
+        { key = "secondary", label = "Class Resource Bar" },
+        { key = "primary",   label = "Power Bar" },
+        { key = "health",    label = "Health Bar" },
+    }
+    local function SmoothOn(k)
+        local p = DB(); if not p then return false end
+        return (p[k] and p[k].smoothBars) or false
+    end
     -- Compare Profiles reads the boxes, frameless pass included.
-    EllesmereUI.CompareCheckItems(visRow._rightRegion, "Smooth Bars", { { key = "secondary", label = "Class Resource Bar" },
-        { key = "primary", label = "Power Bar" }, { key = "health", label = "Health Bar" } },
-        function(k)
-            local p = DB(); if not p then return false end
-            return (p[k] and p[k].smoothBars) or false
-        end)
+    EllesmereUI.CompareCheckItems(visRow._rightRegion, "Smooth Bars", smoothItems, SmoothOn)
     if not EllesmereUI._prebuilding then
         local rightRgn = visRow._rightRegion
         if rightRgn._control then rightRgn._control:Hide() end
-        local smoothItems = {
-            { key = "secondary", label = "Class Resource Bar" },
-            { key = "primary",   label = "Power Bar" },
-            { key = "health",    label = "Health Bar" },
-        }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 210, rightRgn:GetFrameLevel() + 2,
             smoothItems,
-            function(k)
-                local p = DB(); if not p then return false end
-                return (p[k] and p[k].smoothBars) or false
-            end,
+            SmoothOn,
             function(k, v)
                 local p = DB(); if not p then return end
                 if p[k] then p[k].smoothBars = v end

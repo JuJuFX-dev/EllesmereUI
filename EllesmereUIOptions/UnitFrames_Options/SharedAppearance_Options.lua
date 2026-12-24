@@ -991,18 +991,17 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         end
         return false
     end
+    local tipItems = {
+        { key = "unit",  label = "Unit Frame" },
+        { key = "auras", label = "Main Frames Auras" },
+        { key = "bossauras", label = "Boss Frames Auras" },
+    }
     -- Compare Profiles reads the boxes, frameless pass included.
-    EllesmereUI.CompareCheckItems(tipStrataRow._leftRegion, "Show Tooltip For", { { key = "unit", label = "Unit Frame" },
-        { key = "auras", label = "Main Frames Auras" }, { key = "bossauras", label = "Boss Frames Auras" } }, TipShown)
+    EllesmereUI.CompareCheckItems(tipStrataRow._leftRegion, "Show Tooltip For", tipItems, TipShown)
     -- Show Tooltip For checkbox-dropdown (left region)
     if not EllesmereUI._prebuilding then
         local rgn = tipStrataRow._leftRegion
         if rgn._control then rgn._control:Hide() end
-        local tipItems = {
-            { key = "unit",  label = "Unit Frame" },
-            { key = "auras", label = "Main Frames Auras" },
-            { key = "bossauras", label = "Boss Frames Auras" },
-        }
         -- Both aura items view the same per-unit showAuraTooltips key the runtime
         -- reads per element; they differ only in which units the setter fans to.
         local ALL_UNITS  = { "player", "target", "focus", "targettarget", "focustarget", "pet", "boss" }

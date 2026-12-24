@@ -3895,16 +3895,16 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Travel: the first three rows hold the click dropdowns on their left.
                 if travelClickDD and k <= 5 then travelClickDD[(k + 1) / 2] = row._leftRegion._control end
                 -- Compare Profiles reads the boxes, frameless pass included.
+                local function ItemShown(key) return ns.ClassResourceShown(s, key) end
                 if b.type == "supplies" and k == 1 then
-                    EllesmereUI.CompareCheckItems(row._leftRegion, "Visible Items", ns.ClassResourceChoices,
-                        function(key) return ns.ClassResourceShown(s, key) end)
+                    EllesmereUI.CompareCheckItems(row._leftRegion, "Visible Items", ns.ClassResourceChoices, ItemShown)
                 end
                 if b.type == "supplies" and k == 1 and not EllesmereUI._prebuilding then
                     local region = row._leftRegion
                     if region._control then region._control:Hide() end
                     local dropdown, refresh = EllesmereUI.BuildVisOptsCBDropdown(
                         region, 210, region:GetFrameLevel() + 2, ns.ClassResourceChoices,
-                        function(key) return ns.ClassResourceShown(s, key) end,
+                        ItemShown,
                         function(key, value)
                             s.hiddenItems = s.hiddenItems or {}
                             s.hiddenItems[key] = not value
@@ -4082,17 +4082,15 @@ initFrame:SetScript("OnEvent", function(self)
                     { key = "tipCharacters", label = "Characters" },
                     { key = "tipToken",      label = "WoW Token" },
                 }
-                EllesmereUI.CompareCheckItems(goldTipRow._rightRegion, "Show Tooltip Data", GOLD_TIP_ELEMENTS,
-                    function(k) return s[k] ~= false end)
+                local function TipDataOn(k) return s[k] ~= false end
+                EllesmereUI.CompareCheckItems(goldTipRow._rightRegion, "Show Tooltip Data", GOLD_TIP_ELEMENTS, TipDataOn)
                 if not EllesmereUI._prebuilding then
                     local rightRgn = goldTipRow._rightRegion
                     if rightRgn._control then rightRgn._control:Hide() end
                     local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         rightRgn, 210, rightRgn:GetFrameLevel() + 2,
                         GOLD_TIP_ELEMENTS,
-                        function(k)
-                            return s[k] ~= false
-                        end,
+                        TipDataOn,
                         function(k, v)
                             if v then s[k] = true else s[k] = false end
                         end, nil, nil, nil, nil, nil, { undo = true })
@@ -4125,17 +4123,15 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     return out
                 end
-                EllesmereUI.CompareCheckItems(crestListRow._leftRegion, "Crests Shown", CrestElements,
-                    function(k) return s[k] ~= false end)
+                local function CrestOn(k) return s[k] ~= false end
+                EllesmereUI.CompareCheckItems(crestListRow._leftRegion, "Crests Shown", CrestElements, CrestOn)
                 if not EllesmereUI._prebuilding then
                     local leftRgn = crestListRow._leftRegion
                     if leftRgn._control then leftRgn._control:Hide() end
                     local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         leftRgn, 210, leftRgn:GetFrameLevel() + 2,
                         CrestElements,
-                        function(k)
-                            return s[k] ~= false
-                        end,
+                        CrestOn,
                         function(k, v)
                             if v then s[k] = true else s[k] = false end
                             Apply()

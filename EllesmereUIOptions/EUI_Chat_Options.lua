@@ -855,7 +855,8 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return "__placeholder" end,
               setValue=function() end })
         -- Compare Profiles reads the boxes, frameless pass included.
-        EllesmereUI.CompareCheckItems(iconOptionsRow._rightRegion, "Sidebar Icons", sidebarIconItems, function(k) return Cfg(k) ~= false end,
+        local function IconOn(k) return Cfg(k) ~= false end
+        EllesmereUI.CompareCheckItems(iconOptionsRow._rightRegion, "Sidebar Icons", sidebarIconItems, IconOn,
             function() return ECHAT.ResolveSidebarIconOrder and ECHAT.ResolveSidebarIconOrder() or {} end)
         if not EllesmereUI._prebuilding then
             local rightRgn = iconOptionsRow._rightRegion
@@ -867,7 +868,7 @@ initFrame:SetScript("OnEvent", function(self)
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 rightRgn, 210, rightRgn:GetFrameLevel() + 2,
                 sidebarIconItems,
-                function(k) return Cfg(k) ~= false end,
+                IconOn,
                 function(k, v)
                     if v and ECHAT.SidebarIconExists and not ECHAT.SidebarIconExists(k) then
                         pendingIconReload = true

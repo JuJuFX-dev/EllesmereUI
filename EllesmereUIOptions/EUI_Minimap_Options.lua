@@ -948,10 +948,12 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -- Compare Profiles reads the boxes and the order, frameless pass included.
-        EllesmereUI.CompareCheckItems(extraBtnRow._leftRegion, "Show Extra Buttons", GetExtraBtnItems, function(k)
+        local function ExtraShown(k)
             local m = MinimapDB(); local heb = m and m.hideExtraBtns
             return not (heb and heb[k])
-        end, function() return {} end)
+        end
+        EllesmereUI.CompareCheckItems(extraBtnRow._leftRegion, "Show Extra Buttons", GetExtraBtnItems, ExtraShown,
+            function() return {} end)
 
         -- Replace placeholder with checkbox dropdown
         if not EllesmereUI._prebuilding then
@@ -961,11 +963,7 @@ initFrame:SetScript("OnEvent", function(self)
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 leftRgn, 210, leftRgn:GetFrameLevel() + 2,
                 GetExtraBtnItems(),
-                function(k)
-                    local m = MinimapDB(); if not m then return true end
-                    local heb = m.hideExtraBtns
-                    return not (heb and heb[k])
-                end,
+                ExtraShown,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
                     if not m.hideExtraBtns then m.hideExtraBtns = {} end

@@ -412,41 +412,40 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
           getValue=function() return "__placeholder" end,
           setValue=function() end });  y = y - h
     local roleKeyMap = { tank = "showRoleForTank", healer = "showRoleForHealer", dps = "showRoleForDPS" }
+    local function ShowRoleItems()
+        local items = {
+            { key = "tank",   label = "Tank" },
+            { key = "healer", label = "Healer" },
+            { key = "dps",    label = "DPS" },
+        }
+        if SVal("roleText", false) then
+            for _, item in ipairs(items) do
+                local colorKey = "roleText" .. item.label .. "Color"
+                item.swatch = {
+                    get = function()
+                        local c = SGet(colorKey) or ns._internals.defaults.profile[colorKey]
+                        return c.r, c.g, c.b
+                    end,
+                    set = function(r, g, b)
+                        SSet(colorKey, { r = r, g = g, b = b })
+                        if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
+                    end,
+                }
+            end
+        end
+        return items
+    end
+    local function RoleShown(k) return SVal(roleKeyMap[k], true) end
     -- Compare Profiles reads the boxes, frameless pass included.
-    EllesmereUI.CompareCheckItems(row._rightRegion, "Show Role", { { key = "tank", label = "Tank" },
-        { key = "healer", label = "Healer" }, { key = "dps", label = "DPS" } },
-        function(k) return SVal(roleKeyMap[k], true) end)
+    EllesmereUI.CompareCheckItems(row._rightRegion, "Show Role", ShowRoleItems, RoleShown)
     -- Right side placeholder dropdown is swapped for a checkbox dropdown.
     if not EllesmereUI._prebuilding then
         local rightRgn = row._rightRegion
         if rightRgn._control then rightRgn._control:Hide() end
-        local function ShowRoleItems()
-            local items = {
-                { key = "tank",   label = "Tank" },
-                { key = "healer", label = "Healer" },
-                { key = "dps",    label = "DPS" },
-            }
-            if SVal("roleText", false) then
-                for _, item in ipairs(items) do
-                    local colorKey = "roleText" .. item.label .. "Color"
-                    item.swatch = {
-                        get = function()
-                            local c = SGet(colorKey) or ns._internals.defaults.profile[colorKey]
-                            return c.r, c.g, c.b
-                        end,
-                        set = function(r, g, b)
-                            SSet(colorKey, { r = r, g = g, b = b })
-                            if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
-                        end,
-                    }
-                end
-            end
-            return items
-        end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 170, rightRgn:GetFrameLevel() + 2,
             ShowRoleItems,
-            function(k) return SVal(roleKeyMap[k], true) end,
+            RoleShown,
             function(k, v)
                 SSet(roleKeyMap[k], v)
             end, nil, nil, nil, nil, nil, { undo = true })
