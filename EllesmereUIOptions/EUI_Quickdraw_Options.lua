@@ -74,6 +74,7 @@ initFrame:SetScript("OnEvent", function(self)
     -- Which palette the ACTION MENU SETUP section is editing. Transient: the editor
     -- is a panel-session concept, not a saved setting.
     local editPalette = 1
+    local peekedPalette   -- the one edited before a Compare peek shortened it
 
     local function PaletteCount()
         return math.min(MAX_PALETTES, math.max(1, Cfg("paletteCount") or 1))
@@ -3532,7 +3533,13 @@ initFrame:SetScript("OnEvent", function(self)
         -- ns.EnsurePalette, which would CREATE the out-of-range palette and
         -- bank that junk in the profile the user has just moved to.
         local paletteCount = PaletteCount()
-        if editPalette > paletteCount then editPalette = paletteCount end
+        -- Hold to Peek builds with the other profile's count: kept for after it.
+        local peek = EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking()
+        if peekedPalette and not peek then editPalette, peekedPalette = peekedPalette, nil end
+        if editPalette > paletteCount then
+            if peek then peekedPalette = peekedPalette or editPalette end
+            editPalette = paletteCount
+        end
 
         local centerValues = { CURSOR = "Cursor", SCREEN = "Fixed Position" }
         local centerOrder  = { "CURSOR", "SCREEN" }

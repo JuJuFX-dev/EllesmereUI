@@ -2225,6 +2225,14 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
+    -- Off: the preview goes too, a Compare peek may have shown the other
+    -- profile's (EUI_DamageMeters_Timer.lua hides nothing in combat).
+    local function SyncTimerPreview()
+        if Cfg("standaloneTimer") then
+            if ns.ShowSATimerPreview then ns.ShowSATimerPreview() end
+        elseif ns.HideSATimerPreview then ns.HideSATimerPreview() end
+    end
+
     local function ShowMeterWindows()
         for _, w in ipairs(ns._windows or {}) do
             if w._emptyVis ~= nil then
@@ -2250,7 +2258,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- normally during the hidden pass.
             if not EllesmereUI._prebuilding then
                 ns._optionsOpen = true
-                if ns.ShowSATimerPreview and Cfg("standaloneTimer") then ns.ShowSATimerPreview() end
+                SyncTimerPreview()
                 if ns.ApplySpellHistory then ns.ApplySpellHistory() end
                 ShowMeterWindows()
             end
@@ -2262,7 +2270,7 @@ initFrame:SetScript("OnEvent", function(self)
         onPageCacheRestore = function(pageName)
             SyncTestBarsButton(pageName)
             ns._optionsOpen = true
-            if ns.ShowSATimerPreview and Cfg("standaloneTimer") then ns.ShowSATimerPreview() end
+            SyncTimerPreview()
             if ns.ApplySpellHistory then ns.ApplySpellHistory() end
             ShowMeterWindows()
         end,
