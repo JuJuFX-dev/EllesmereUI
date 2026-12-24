@@ -1572,10 +1572,19 @@ function EllesmereUI.CompareRebind(fn)
     Rebinds.live[fn] = true
     EllesmereUI.RegisterWidgetRefresh(function() pcall(fn) end)
 end
+-- Returns the live fns it ran (nil: none). A caller that swaps the profile
+-- keeps that list until it has swapped back: a rebuilt page's fn, held only
+-- weakly, could be collected in between, and what still uses its getters (an
+-- undo step) would stay on the other profile.
 function EllesmereUI.RunCompareRebinds()
-    local sink = Rebinds.sink
+    local sink, held = Rebinds.sink, nil
     if sink then for i = 1, #sink do pcall(sink[i]) end end
-    for fn in pairs(Rebinds.live) do pcall(fn) end
+    for fn in pairs(Rebinds.live) do
+        held = held or {}
+        held[#held + 1] = fn
+    end
+    if held then for i = 1, #held do pcall(held[i]) end end
+    return held
 end
 
 function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)

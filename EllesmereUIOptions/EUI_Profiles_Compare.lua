@@ -732,7 +732,7 @@ UnderB = function(fn, ...)
     -- Page builders that keep a profile table for their getters follow the
     -- swap the same way (EllesmereUI.CompareRebind), here and after it.
     local rebind = EllesmereUI.RunCompareRebinds
-    if rebind then rebind() end
+    S.held = rebind and rebind()   -- none is collected before the swap back
     -- Profile-root data: the same rule, put back before UnderB returns.
     local r, aRoot = S.root, S.aRoot
     local savedFields, savedFonts, fontsSwapped
@@ -762,6 +762,7 @@ UnderB = function(fn, ...)
     for db, real in pairs(saved) do db.profile = real end
     if npSet then pcall(npSet, npDB.profile) end
     if rebind then rebind() end
+    S.held = nil
     if savedFields then
         for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
     end
@@ -1232,7 +1233,7 @@ do
         local npSet = type(nI) == "table" and rawget(nI, "SetProfile") or nil
         local rebind = EllesmereUI.RunCompareRebinds
         if npSet then pcall(npSet, root) end
-        if rebind then rebind() end
+        local _held = rebind and rebind()   -- none is collected before the way back
         local p = ReadAccessor(acc)
         db.profile = saved
         if npSet then pcall(npSet, saved) end

@@ -31,6 +31,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
     -- is internal-only (forced by custom button shapes at render time).
     local function ProcP() return EAB.db.profile end
     local _procGlowPreview
+    local _procGlowRgn   -- the style's row on the open page
     local UpdateProcGlowPreview
     local GO = EllesmereUI.GlowOptions
     -- Custom button shapes force Shape Glow at render time (none/cropped do not).
@@ -82,12 +83,23 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         confirm = function(v, commit)
             local p = ProcP()
             if ((p.procGlowType == 0) or (p.procGlowEnabled == false)) and v ~= 0 then
+                -- Enable records the pick as its own step; the click itself
+                -- wrote nothing. Asked from the Glows page: no step.
+                local rgn = _procGlowRgn
+                if not (rgn and rgn:IsVisible()) then rgn = nil end
                 EllesmereUI:ShowConfirmPopup({
                     title       = "Custom Proc Glow Settings",
                     message     = "Custom proc glow may cause a slight loss in performance efficiency. Do you want to enable it?",
                     confirmText = "Enable",
                     cancelText  = "Cancel",
-                    onConfirm   = commit,
+                    undoOwnStep = rgn and true or nil,
+                    onConfirm   = function()
+                        if not rgn then commit(); return end
+                        EllesmereUI._UndoDo(rgn, nil, nil, true, function()
+                            EAB:RefreshProcGlows()
+                            UpdateProcGlowPreview(_procGlowPreview)
+                        end, commit)
+                    end,
                     onCancel    = function() EllesmereUI:RefreshPage() end,
                 })
                 return
@@ -610,6 +622,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         GO.AttachInline(row._leftRegion, procGlowDesc, row._rightRegion)
         if not EllesmereUI._prebuilding then
             local leftRgn = row._leftRegion
+            _procGlowRgn = leftRgn
             _procGlowPreview = CreatePreviewIcon(leftRgn)
             -- Joins the inline chain left of the glow cog.
             _procGlowPreview:ClearAllPoints()
