@@ -792,10 +792,11 @@ local function HasRegisteredDefault(fkey)
     return t[SegKey(t, segs[#segs])] ~= nil
 end
 
-local function WriteLive(fkey, v)
-    local folder, path = SplitFKey(fkey)
-    local t = folder and DBFor(folder)
-    if type(t) ~= "table" then return false end
+-- Writes an override value into the module table t: the live profile
+-- (WriteLive), or Compare Profiles' throwaway copy of another one.
+function EllesmereUI.SpecOverrides_WriteInto(t, fkey, v)
+    local _, path = SplitFKey(fkey)
+    if type(t) ~= "table" or not path then return false end
     -- Raid-size tier overrides are the ONE allowlisted subtree whose numeric
     -- segments are DICTIONARY keys (tier 10/15/25/30), not array indices: absent
     -- means "not customized yet", and RF's options UI fabricates sub-tables on
@@ -845,6 +846,11 @@ local function WriteLive(fkey, v)
         up[upKey] = nil
     end
     return true
+end
+
+local function WriteLive(fkey, v)
+    local folder = SplitFKey(fkey)
+    return EllesmereUI.SpecOverrides_WriteInto(folder and DBFor(folder), fkey, v)
 end
 
 -- Reads a value out of a profiles snapshot (pre-change originals).

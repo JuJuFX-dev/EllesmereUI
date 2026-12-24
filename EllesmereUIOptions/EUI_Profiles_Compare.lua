@@ -421,9 +421,8 @@ end
 
 -- B's spec and conditional overrides for the current spec and context, laid
 -- over its copy (B was saved in the state of its last spec and conditional).
--- Same walk as the core's WriteLive: a missing numeric segment is an array
--- entry B does not have, so nothing is created for it; a deletion marker on a
--- key with a registered default is skipped, as the apply sites do.
+-- Written by the core's own writer (SpecOverrides_WriteInto); a deletion
+-- marker on a key with a registered default is skipped, as the apply sites do.
 local function SegKey(t, seg)
     if t[seg] ~= nil then return seg end
     local n = tonumber(seg)
@@ -450,23 +449,8 @@ local function HasDefault(folder, segs)
 end
 
 local function SetPath(copy, folder, path, v)
-    local segs = Segments(path)
-    local t, up, upKey = copy, nil, nil
-    for i = 1, #segs - 1 do
-        local k = SegKey(t, segs[i])
-        if type(t[k]) ~= "table" then
-            if v == nil or tonumber(segs[i]) ~= nil then return end
-            t[k] = {}
-        end
-        up, upKey = t, k
-        t = t[k]
-    end
-    if v == nil and HasDefault(folder, segs) then return end
-    local k = SegKey(t, segs[#segs])
-    if t[k] == nil and v ~= nil and type(k) == "string" and tonumber(k) then k = tonumber(k) end
-    t[k] = v
-    -- a colour without its last channel is unset, as in WriteLive
-    if v == nil and up and next(t) == nil and segs[#segs]:find("^[rgba]$") and not tonumber(upKey) then up[upKey] = nil end
+    if v == nil and HasDefault(folder, Segments(path)) then return end
+    EllesmereUI.SpecOverrides_WriteInto(copy, folder .. FS .. path, v)
 end
 
 -- copy, dv (optional): another copy, read as Default Editing Mode shows it or not.
