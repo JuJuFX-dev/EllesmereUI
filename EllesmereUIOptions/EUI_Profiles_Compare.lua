@@ -3128,14 +3128,19 @@ do
         if type(cfg) ~= "table" or cfg.noCapture then cfg = nil end
         -- a widget whose value is more than its choice (Max Duration's seconds,
         -- Visibility's checklist), alone or with other settings in its slot
-        cfg = cfg and cfg.cmpCfg or cfg
+        -- (a function: made now, so a build without Compare costs nothing)
+        local function Own(a)
+            if type(a.cmpCfg) == "function" then a.cmpCfg = a.cmpCfg() end
+            return a.cmpCfg or a
+        end
+        cfg = cfg and Own(cfg)
         local own = cfg and cfg.accessors
         for i = 1, own and #own or 0 do
             if own[i].cmpCfg then
                 local k = held[own]
                 if not (k and k.n == #own) then
                     local accs = {}
-                    for x, a in ipairs(own) do accs[x] = a.cmpCfg or a end
+                    for x, a in ipairs(own) do accs[x] = Own(a) end
                     k = { n = #own, cfg = { type = "multi", text = cfg.text, accessors = accs } }
                     held[own] = k
                 end

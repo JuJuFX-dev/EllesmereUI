@@ -716,7 +716,7 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
     leftRgn._captureCfg = {
         type = "dropdown", text = opts.label or "Visibility",
         getValue = EllesmereUI._VisCaptureGetter(opts),
-        cmpCfg = EllesmereUI._VisCompareCfg(opts),
+        cmpCfg = function() return EllesmereUI._VisCompareCfg(opts) end,
         setValue = function(v)
             local s = opts.getStore()
             if not s then return end
@@ -922,7 +922,7 @@ function EllesmereUI.BuildVisibilityRow(W, parent, y, opts, rightCfg)
             local function Real(o)
                 return { type = "dropdown", text = o.label or "Visibility",
                          getValue = EllesmereUI._VisCaptureGetter(o), setValue = function() end,
-                         cmpCfg = EllesmereUI._VisCompareCfg(o) }
+                         cmpCfg = function() return EllesmereUI._VisCompareCfg(o) end }
             end
             cap(leftCfg and row._rightRegion or row._leftRegion, Real(opts), true)
             if rightVis and not leftCfg then cap(row._rightRegion, Real(rightVis), true) end
