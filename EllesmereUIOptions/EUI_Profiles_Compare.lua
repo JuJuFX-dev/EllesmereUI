@@ -5802,16 +5802,6 @@ do
         end
         return v
     end
-    -- Links of an index no bar holds now (a deleted bar's): its own anchor and
-    -- size matches go before a new bar takes it. Links onto it stay: they
-    -- follow whatever bar holds that index in each spec (EUI_CDM_BuffBarStore.lua).
-    function Spells.TbbClearLinks(key)
-        local db = EllesmereUIDB
-        if type(db) ~= "table" then return end
-        for _, s in ipairs({ "unlockAnchors", "unlockWidthMatch", "unlockHeightMatch", "unlockWidthMatchExtra", "unlockHeightMatchExtra" }) do
-            if type(db[s]) == "table" then db[s][key] = nil end
-        end
-    end
     -- Tracking Bars: B's bars that A lacks (by the page's keys; none without a
     -- spell), one dialog line each. A copy of B's bar and position goes to the
     -- end of A's list: A's bars, indices and Unlock links stay. Its group: A's
@@ -5841,41 +5831,15 @@ do
             local e = P.b.byId[gB]
             gA = into and P.a.byId[into[gB] or false] and into[gB] or e and e.mate and e.mate.gid or nil
         end
-        local mode = gB == 0 and "none" or gA and "join" or "new"
         local nb = DeepCopy(b)
         if nb.stylePresetName and not (ns.FindTBBStylePreset and ns.FindTBBStylePreset(nb.stylePresetName)) then nb.stylePresetName = nil end
-        local idx = #bars + 1
-        Spells.TbbClearLinks("TBB_" .. idx)
-        local pos = type(pb.tbbPositions) == "table" and pb.tbbPositions[tostring(bi)] or nil
-        if mode == "join" then
-            -- shared with the group, as a bar added to it is styled
-            local src = ns.TBBGroupStyleSource(gA)
-            for _, k in ipairs({ "height", "width", "verticalOrientation", "strata" }) do nb[k] = src and src[k] end
-            ns.TBBSetBarGroup(nb, gA)
-            bars[idx] = nb
-        elseif mode == "new" then
-            -- smallest id free of bars and of memberless global links
-            local used = {}
-            for _, c in ipairs(bars) do used[ns.TBBBarGroupID(c)] = true end
-            for k, g in pairs(type(t.groups) == "table" and t.groups or {}) do
-                if type(g) == "table" and g.globalKey and tonumber(k) then used[tonumber(k)] = true end
-            end
-            local g = 1
-            while used[g] do g = g + 1 end
-            if into then into[gB] = g end
-            ns.TBBSetBarGroup(nb, g)
-            bars[idx] = nb
-            ns.TBBResetGroupSettings(g)
-            local v = Spells.TbbGroupVals(ns, pb, tb, gB)
-            ns.TBBSetGroupGrow(g, v.grow)
-            ns.TBBSetGroupSpacing(g, v.spacing)
-            ns.TBBSetGroupName(g, v.name)
-            pos = v.pos or pos
-        else
-            ns.TBBSetBarGroup(nb, 0)
-            bars[idx] = nb
+        local new = gB ~= 0 and not gA
+        if new then
+            gA = ns.TBBFreeGroupID()
+            if into then into[gB] = gA end
         end
-        if type(pos) == "table" then ns.GetTBBPositions()[tostring(idx)] = DeepCopy(pos) end
+        ns.AddTrackedBuffBarCopy(nb, type(pb.tbbPositions) == "table" and pb.tbbPositions[tostring(bi)] or nil,
+            gA or 0, new and Spells.TbbGroupVals(ns, pb, tb, gB) or nil)
         return true
     end
     function Spells.TbbSlots()
@@ -5954,13 +5918,6 @@ do
         end
     end
     -- How many more custom bars fit (AddCDMBar's count).
-    function Spells.CdmRoom(ns)
-        local n = 0
-        for _, b in ipairs(Spells.CdmBars(false)) do
-            if b.key ~= "cooldowns" and b.key ~= "utility" and b.key ~= "buffs" and not b.isGhostBar then n = n + 1 end
-        end
-        return (ns.MAX_CUSTOM_BARS or 20) - n
-    end
     -- How many override values (spec and conditional) name bar i of a profile.
     function Spells.CdmBarOv(prof, i)
         local n, pre = 0, CDM_FOLDER .. FS .. table.concat({ "cdmBars", "bars", tostring(i), "" }, PS)
@@ -6039,7 +5996,7 @@ do
     function Spells.CdmBarAdd(key)
         local ns, DC = CDM(), EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
         local pa = ModProf(false)
-        if not (ns and DC and pa and ns.BuildAllCDMBars) or Spells.CdmBarAt(key) or Spells.CdmRoom(ns) < 1 then return end
+        if not (ns and DC and pa and ns.BuildAllCDMBars) or Spells.CdmBarAt(key) or ns.CustomBarRoom() < 1 then return end
         local copy, def = BuildCopy(CDM_FOLDER), nil
         if copy then ApplyOverrides(CDM_FOLDER, copy, true) end
         for _, bd in ipairs(copy and copy.cdmBars and copy.cdmBars.bars or {}) do
@@ -6054,31 +6011,10 @@ do
         if type(nb.anchorTo) == "string" and not CDM_FIXED[nb.anchorTo] and nb.anchorTo:sub(1, 4) ~= "erb_" then nb.anchorTo = "none" end
         local pos, grow, layered = Ghosts.BPos(key, copy)
         if layered then nb.growDirection = grow end
-        -- a list left from a bar of this key A once had goes first
-        local okA, spA = pcall(ns.GetActiveSpecProfiles)
-        for _, prof in pairs(okA and type(spA) == "table" and spA or {}) do
-            if type(prof) == "table" and type(prof.barSpells) == "table" then prof.barSpells[key] = nil end
-        end
-        ns._cdmStoreMemo = nil
-        Spells.TbbClearLinks("CDM_" .. key)
-        pa.cdmBars.bars[#pa.cdmBars.bars + 1] = nb
-        pa.cdmBarPositions = type(pa.cdmBarPositions) == "table" and pa.cdmBarPositions or {}
-        pa.cdmBarPositions[key] = pos and DC(pos) or nil
-        -- Unlock layouts per spec or condition: one that does not know the bar
-        -- reads the base layout (ApplyLayer)
-        local root = EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
-        local base = type(root) == "table" and type(root.specUnlockOverrides) == "table" and root.specUnlockOverrides.baselineLayout
-        if type(base) == "table" and type(base.cdmPos) == "table" then
-            base.cdmPos[key] = pos and DC(pos) or nil
-            base.cdmGrow = type(base.cdmGrow) == "table" and base.cdmGrow or {}
-            base.cdmGrow[key] = nb.growDirection
-        end
         Spells.cdmAdded[key] = true
         Spells.cdmTouched = Spells.cdmTouched or {}
         Spells.cdmTouched[key] = true
-        local ba = ns.GetBarSpellData(key)
-        if ba then ba.assignedSpells = {} end
-        ns.BuildAllCDMBars()
+        local ba = ns.AddCDMBarCopy(nb, pos)
         local src, bb = Spells.CdmSrc(Spec(S.spellB), key)
         if ba and bb then
             if type(bb.barSettings) == "table" then ba.barSettings = DC(bb.barSettings) end
@@ -6330,7 +6266,7 @@ do
         for _, x in ipairs(okI and type(info) == "table" and info or {}) do
             if x.key == ns.GetActiveSpecKey() then specName = x.name end
         end
-        local room, n, hidden = Spells.CdmRoom(ns), 0, {}
+        local room, n, hidden = ns.CustomBarRoom(), 0, {}
         for i, bd in ipairs(Spells.CdmBars(true)) do
             local key = type(bd) == "table" and bd.key
             if key and not bd.isGhostBar and key ~= ns.GHOST_CD_BAR_KEY and key ~= ns.FOCUSKICK_BAR_KEY
