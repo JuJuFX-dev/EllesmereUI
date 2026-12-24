@@ -8142,14 +8142,10 @@ do
             -- page is built inside it, so the step's view is the new bar
             local keep
             for _, it in ipairs(live) do keep = keep or it.keep end
-            local u
-            if keep and root then
-                u = EllesmereUI._UndoDoBegin(frame, nil, nil, Root, after, keep)
-            else
-                u = EllesmereUI._UndoBegin(frame, nil, after, "diff", nil, nil,
-                    root and Root or NO_ROOT, ImportRecord(live, module))
-            end
+            local u = EllesmereUI._UndoDoBegin(frame, nil, nil, root and Root or NO_ROOT, after, keep,
+                not (keep and root) and ImportRecord(live, module) or nil)
             if u then
+                u.import, u.strictTx, u.quiet = true, true, keep and true or nil
                 u.labelTag = tag
                 if label then u.label, u.section = label, nil end
             end
@@ -8162,8 +8158,12 @@ do
                 if it.settle then it.held = Holds(it); Take.Try(it.settle) end
             end
             -- A's first override entry: the panel shows the base from now on,
-            -- so a hand edit after the import lands in the base, not in the spec
-            if #ovr > 0 and not ViewActive() and EllesmereUI.SpecOverrides_ResumeDefaultView then
+            -- so a hand edit after the import lands in the base, not in the spec.
+            -- In that view already: out and back in, which tidies the store (new
+            -- defaults, entries no group holds) inside this step instead of when
+            -- the window closes, so undo still finds what the import left.
+            if #ovr > 0 and EllesmereUI.SpecOverrides_ResumeDefaultView then
+                if ViewActive() then pcall(EllesmereUI.SpecOverrides_SuspendDefaultView) end
                 pcall(EllesmereUI.SpecOverrides_ResumeDefaultView)
             end
             -- a new element shows only after its module and page are rebuilt
