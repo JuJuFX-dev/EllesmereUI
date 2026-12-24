@@ -333,7 +333,7 @@ end
 -- reads the page, once per cog. Every cog adds its checklists (reordercheck and
 -- checkdropdown: one toggle per item; the order of cmpOrder or openOrder) and
 -- reorder rows (unless row.disabled() is true); a cog without captureRegion
--- also adds every row Spec Overrides would capture (BuildInlineCog's rule),
+-- also adds every row Spec Overrides would capture (_CogRowAccessor),
 -- multiswatch and togglecolor rows, and opts.cmpRows (a custom popup's rows).
 do
     local cogAccs = setmetatable({}, { __mode = "k" })    -- opts -> accessors
@@ -404,10 +404,12 @@ do
                 -- the swatch its clicks chose (read only: the popup's frames are not built)
                 local ch = EllesmereUI.CompareSwatchChoice and EllesmereUI.CompareSwatchChoice(nil, row.swatches, nil, row.label)
                 if ch then ch.cmpPre = title; accs[#accs + 1] = ch end
-            elseif Fn(row.get) and (row.set or cmpOnly) and t ~= "button" then
-                accs[#accs + 1] = { type = t, text = row.label, cmpPre = title, getValue = row.get,
-                    setValue = Fn(row.set), hasAlpha = row.hasAlpha, min = row.min, max = row.max, step = row.step,
-                    values = row.values, order = row.order, cmpAsks = row.cmpAsks }
+            else
+                local acc = EllesmereUI._CogRowAccessor(row, cmpOnly)
+                if acc then
+                    acc.cmpPre = title
+                    accs[#accs + 1] = acc
+                end
             end
             -- the popup row a difference marks (CompareCogRows)
             for i = first, #accs do accs[i].cmpRow = accs[i].cmpRow or host or row end

@@ -630,28 +630,11 @@ local function BuildInlineCog(rgn, opts)
     EllesmereUI.CompareCogChecklists(rgn, opts)
     if EllesmereUI._prebuilding then
         -- Compare Profiles' row pass: the rows BuildCogPopup's capture adds to
-        -- captureRegion (EllesmereUI_Widgets_CogPopup.lua, same row rules).
+        -- captureRegion.
         local cap = EllesmereUI._comparePrebuild and EllesmereUI._PrebuildCapture
         if cap and opts.captureRegion then
-            local rows = opts.rows
-            if opts.sections then
-                rows = {}
-                for _, sec in ipairs(opts.sections) do
-                    for _, row in ipairs(sec.rows) do rows[#rows + 1] = row end
-                end
-            end
-            local function Capture(row)
-                cap(opts.captureRegion, { type = row.type, text = row.label, getValue = row.get, setValue = row.set,
-                    min = row.min, max = row.max, step = row.step, values = row.values, order = row.order })
-            end
-            for _, row in ipairs(rows or {}) do
-                if row.captureRows and not row.noCapture then
-                    for _, cr in ipairs(row.captureRows) do Capture(cr) end
-                elseif row.get and row.set and not row.noCapture and row.type ~= "button"
-                   and row.type ~= "reorder" and row.type ~= "reordercheck" and row.type ~= "checkdropdown" then
-                    Capture(row)
-                end
-            end
+            local function Capture(acc) cap(opts.captureRegion, acc) end
+            for _, sec in ipairs(opts.sections or { opts }) do EllesmereUI._EachCogCapture(sec.rows or {}, Capture) end
         end
         return
     end

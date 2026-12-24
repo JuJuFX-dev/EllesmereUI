@@ -88,6 +88,29 @@ end
 --  shows. Rows take every field they take in opts.rows. The popup is clamped to
 --  the screen.
 -------------------------------------------------------------------------------
+-- The one rule for a cog row that is a plain setting: its accessor, or nil.
+-- Spec Overrides capture it below, Compare Profiles on the page and in its
+-- hidden build (BuildInlineCog, EllesmereUI.CompareCogChecklists). readOnly: a
+-- row without a setter counts too. row.cmpAsks, row.cmpUsed: Compare's own.
+local NOT_PLAIN = { button = true, reorder = true, reordercheck = true, checkdropdown = true }
+function EllesmereUI._CogRowAccessor(row, readOnly)
+    if row.noCapture or not row.get or not (row.set or readOnly) or NOT_PLAIN[row.type] then return nil end
+    return { type = row.type, text = row.label, getValue = row.get, setValue = row.set,
+        min = row.min, max = row.max, step = row.step, values = row.values, order = row.order,
+        hasAlpha = row.hasAlpha, cmpAsks = row.cmpAsks, cmpUsed = row.cmpUsed }
+end
+
+-- fn(accessor, row) for every setting opts.captureRegion holds; a captureRows
+-- entry comes with the popup row it stands for.
+function EllesmereUI._EachCogCapture(rows, fn)
+    for _, row in ipairs(rows) do
+        for _, one in ipairs(row.captureRows and not row.noCapture and row.captureRows or { row }) do
+            local acc = EllesmereUI._CogRowAccessor(one)
+            if acc then fn(acc, row) end
+        end
+    end
+end
+
 local function BuildCogPopup(opts)
     -- Every row the popup can show: opts.rows, or the rows of every section in order.
     local allRows = opts.rows
@@ -102,25 +125,12 @@ local function BuildCogPopup(opts)
     -- row.captureRows: plain rows captured in place of a row the capture cannot hold (a checkbox dropdown
     -- that is a view over settings captured before as toggles: Corner Radius Sides, EllesmereUI_RoundedCorners.lua).
     if opts.captureRegion and EllesmereUI.AddCaptureAccessor and allRows then
-        local function Capture(row, host)
-            EllesmereUI.AddCaptureAccessor(opts.captureRegion, {
-                type = row.type, text = row.label, getValue = row.get, setValue = row.set,
-                min = row.min, max = row.max, step = row.step,
-                values = row.values, order = row.order,
-                -- Grouping kept so the Spec Overrides page mirrors the slot 1:1 with a real inline cog.
-                fromCog = true, cogTitle = opts.title,
-                cmpRow = host or row,   -- Compare Profiles marks this popup row
-            })
-        end
-        for _, row in ipairs(allRows) do
-            if row.captureRows and not row.noCapture then
-                for _, cr in ipairs(row.captureRows) do Capture(cr, row) end
-            elseif row.get and row.set and not row.noCapture
-               and row.type ~= "button" and row.type ~= "reorder"
-               and row.type ~= "reordercheck" and row.type ~= "checkdropdown" then
-                Capture(row)
-            end
-        end
+        EllesmereUI._EachCogCapture(allRows, function(acc, row)
+            -- Grouping kept so the Spec Overrides page mirrors the slot 1:1 with a real inline cog.
+            acc.fromCog, acc.cogTitle = true, opts.title
+            acc.cmpRow = row   -- Compare Profiles marks this popup row
+            EllesmereUI.AddCaptureAccessor(opts.captureRegion, acc)
+        end)
     end
 
     local SIDE_PAD         = 14
