@@ -189,14 +189,15 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
 
     -- Non-EUI source: no EUI frame spawned, so nothing below applies. Keep the
     -- Visibility row (hosts the Frame Source cog + "Never Show" way back), grey
-    -- it for Blizzard source, and show a one-line notice in place of settings.
-    if not EllesmereUI._prebuilding then
+    -- it for Blizzard source, and show a one-line notice in place of settings
+    -- (a Compare Profiles hidden build stops here too: it counts the same rows).
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
         local srcNow = ns.GetUnitFrameSource(optState.selectedUnit)
         if srcNow ~= "eui" then
             -- The right slot used to hold this unit's Visibility Options and was hidden
             -- here because it is meaningless for a Blizzard frame. It now holds the
             -- profile-wide Show Nicknames toggle, which stays live for every source.
-            if srcNow == "blizzard" then
+            if srcNow == "blizzard" and not EllesmereUI._prebuilding then
                 -- Visibility modes only drive the EUI frame: block the dropdown
                 -- (the cog stays live to switch back).
                 local ctl = visRow._leftRegion._control
