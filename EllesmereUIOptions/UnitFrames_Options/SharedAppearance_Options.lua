@@ -3305,11 +3305,19 @@ function ns.UFO_BuildExtrasSection(parent, y, ctx)
             UNIT_DB_MAP[optState.selectedUnit]().combatIndicatorCustomColor = { r=r, g=g, b=b }
             ReloadAndUpdate(); UpdatePreview()
         end
-        EllesmereUI.PrebuildSwatchCapture(ciRgn, combatIndicatorCustomColorGet, combatIndicatorCustomColorSet)
+        local function CombatColorUsable()
+            local style = SValSupported("combatIndicatorStyle", "class")
+            -- All custom combat icons (combat0..5) are shown as-is, so the custom-
+            -- color swatch doesn't apply to them.
+            return SValSupported("combatIndicatorColor", "custom") == "custom" and style ~= "none"
+                and not style:find("^combat%d")
+        end
+        EllesmereUI.PrebuildSwatchCapture(ciRgn, combatIndicatorCustomColorGet, combatIndicatorCustomColorSet, nil, nil, CombatColorUsable)
         if not EllesmereUI._prebuilding then
             local combatSwatch = EllesmereUI.BuildColorSwatch(ciRgn, ciRgn:GetFrameLevel() + 5,
                 combatIndicatorCustomColorGet,
                 combatIndicatorCustomColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            EllesmereUI.CompareColorUsed(ciRgn, combatIndicatorCustomColorGet, CombatColorUsable)
             combatSwatch:SetPoint("RIGHT", ciRgn._lastInline or ciRgn._control, "LEFT", -8, 0)
             ciRgn._lastInline = combatSwatch
             local combatSwatchBlock = CreateFrame("Frame", nil, combatSwatch)
@@ -3318,12 +3326,7 @@ function ns.UFO_BuildExtrasSection(parent, y, ctx)
             combatSwatchBlock:EnableMouse(true)
             combatSwatchBlock:Hide()
             local function UpdateSwatchVisibility()
-                local colorMode = SValSupported("combatIndicatorColor", "custom")
-                local style = SValSupported("combatIndicatorStyle", "class")
-                -- All custom combat icons (combat0..5) are shown as-is, so the custom-
-                -- color swatch doesn't apply to them.
-                local isRawIcon = style:find("^combat%d") and true or false
-                local usable = colorMode == "custom" and style ~= "none" and not isRawIcon
+                local usable = CombatColorUsable()
                 combatSwatch:SetAlpha(usable and 1 or 0.3)
                 if usable then combatSwatchBlock:Hide() else combatSwatchBlock:Show() end
             end

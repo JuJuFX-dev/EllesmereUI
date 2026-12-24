@@ -162,6 +162,17 @@ function EllesmereUI.AddCaptureAccessor(region, acc)
     end
 end
 
+-- Compare Profiles: used() is false in a profile where the color of getValue on
+-- region takes no effect (a Class Color switch beside it is on). It then counts
+-- only where the other profile uses it. A page row or cog row says it in its
+-- own cfg (cmpUsed).
+function EllesmereUI.CompareColorUsed(region, getValue, used)
+    local cc = type(region) == "table" and rawget(region, "_captureCfg")
+    for _, a in ipairs(type(cc) == "table" and (cc.accessors or { cc }) or {}) do
+        if a.getValue == getValue then a.cmpUsed = used; return end
+    end
+end
+
 -- Names the accessor of getValue in region's capture group (an inline swatch
 -- built without a label), so a Compare card line says what it is. Never the
 -- slot's own cfg: its text is the Spec Overrides entry's slot label.

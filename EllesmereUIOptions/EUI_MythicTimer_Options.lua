@@ -1703,6 +1703,7 @@ initFrame:SetScript("OnEvent", function(self)
                       set=function(v) local c = TSB(); if c then c.targetClassColor = v and true or false; TSBRefresh() end end },
                     { type="colorpicker", label="Custom Color",
                       disabled=function() local c = TSB(); return not c or c.targetClassColor ~= false end,
+                      cmpUsed=function() local c = TSB(); return c ~= nil and c.targetClassColor == false end,
                       disabledTooltip="Class Colored Names to be off",
                       get=function()
                           local c = TSB()
@@ -1973,6 +1974,7 @@ initFrame:SetScript("OnEvent", function(self)
                           set=function(v) local t = TFB(); if t then t.targetClassColor = v and true or false; TFBRefresh() end end },
                         { type="colorpicker", label="Custom Color",
                           disabled=function() local t = TFB(); return not t or t.targetClassColor ~= false end,
+                          cmpUsed=function() local t = TFB(); return t ~= nil and t.targetClassColor == false end,
                           disabledTooltip="Class Colored Names to be off",
                           get=function()
                               local t = TFB()

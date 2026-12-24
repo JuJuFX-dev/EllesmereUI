@@ -3317,6 +3317,12 @@ local function ReadCfgs(cfgs, folder, tr)
                 row.lit = row.lit or {}
                 if ok and type(a) == "number" then row.lit[j] = a >= 0.99 end
             end
+            -- a color a switch beside it turns off (cmpUsed): as one not chosen
+            if acc.cmpUsed then
+                local ok, on = pcall(acc.cmpUsed)
+                row.lit = row.lit or {}
+                if ok then row.lit[j] = on and true or false end
+            end
             local keys = ov and Ov.Keys(acc, folder, tr)
             if keys then
                 row.ov = row.ov or {}
@@ -3430,7 +3436,7 @@ local function RowDiffs(cfg, aRow, bRow)
         local differs, sa, sb = false, nil, nil
         local only, was   -- a color B has not chosen: its opacity alone
         if GatedOff(acc, j, aRow, bRow) then differs = false
-        elseif bRow.lit and bRow.lit[j] == false then
+        elseif bRow.lit and bRow.lit[j] == false then   -- B does not use this color
             only, was = Take.OpacityOnly(acc, aRow[j], bRow[j])
             differs = only ~= nil and not Same(was, only[4])
         else

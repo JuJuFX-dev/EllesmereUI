@@ -429,6 +429,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
               setValue=function(r, g, b, a)
                   SetUnifiedColor(r, g, b, a)
               end,
+              cmpUsed=function() return not p.pushedUseClassColor end,
               hasAlpha=true },
             { type="toggle", text="Class Colored Bar Interactions",
               tooltip=INTERACTIONS_TIP,

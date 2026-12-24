@@ -1048,12 +1048,13 @@ end
 -- capture at the end of BuildColorSwatch), also for a swatch built by hand
 -- inside a _prebuilding guard, which calls this in its place. Only on a slot
 -- the pass already holds (a sunk stand-in region); a no-op outside the pass.
--- text (optional): the swatch's name on Compare's card line.
-local function PrebuildSwatchCapture(parentFrame, getValue, setValue, hasAlpha, text)
+-- text (optional): the swatch's name on Compare's card line. used (optional):
+-- EllesmereUI.CompareColorUsed's fn.
+local function PrebuildSwatchCapture(parentFrame, getValue, setValue, hasAlpha, text, used)
     local cap = EllesmereUI._PrebuildCapture
     if not (cap and EllesmereUI._prebuilding and type(parentFrame) == "table") then return end
     if rawget(parentFrame, "_captureCfg") == nil then return end
-    cap(parentFrame, { type = "colorpicker", hasAlpha = hasAlpha, getValue = getValue, setValue = setValue, text = text })
+    cap(parentFrame, { type = "colorpicker", hasAlpha = hasAlpha, getValue = getValue, setValue = setValue, text = text, cmpUsed = used })
 end
 EllesmereUI.PrebuildSwatchCapture = PrebuildSwatchCapture
 

@@ -834,13 +834,18 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         SWrite("combatIndicatorCustomColor", { r=r, g=g, b=b })
         if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
     end
-    EllesmereUI.PrebuildSwatchCapture(ciRow._rightRegion, combatIndicatorCustomColorGet, combatIndicatorCustomColorSet)
+    local function combatIndicatorColorUsed()
+        return SVal("combatIndicatorColor", "custom") ~= "classcolor"
+            and not SVal("combatIndicatorStyle", "standard"):find("^combat%d")
+    end
+    EllesmereUI.PrebuildSwatchCapture(ciRow._rightRegion, combatIndicatorCustomColorGet, combatIndicatorCustomColorSet, nil, nil, combatIndicatorColorUsed)
     if not EllesmereUI._prebuilding then
         local rgn = ciRow._rightRegion
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, ciRow:GetFrameLevel() + 3,
             combatIndicatorCustomColorGet,
             combatIndicatorCustomColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
+        EllesmereUI.CompareColorUsed(rgn, combatIndicatorCustomColorGet, combatIndicatorColorUsed)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
