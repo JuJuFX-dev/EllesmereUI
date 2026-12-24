@@ -2302,7 +2302,8 @@ local function BuildSidebar()
                 if n > 0 then fs:SetCount(tostring(n)) end
                 fs:SetShown(n > 0)
             end
-            btn._cmpTip = n > 0 and TabTip(d.labels and d.labels[btn._name]) or nil
+            local note = d and d.notes and d.notes[btn._name]   -- what the page tells but does not count
+            btn._cmpTip = n > 0 and (TabTip(d.labels and d.labels[btn._name]) .. (note and "\n\n" .. note or "")) or note or nil
             btn._cmpTipOpts = n > 0 and { justify = "LEFT", footer = n == 1 and EllesmereUI.L("1 setting differs")
                 or EllesmereUI.Lf("%1$d settings differ", n) } or nil
         end

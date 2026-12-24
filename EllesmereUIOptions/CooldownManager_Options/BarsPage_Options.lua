@@ -1452,6 +1452,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                       if rowsNotTwo() then return "This option requires exactly 2 rows" end
                       return "Custom Base Row Count"
                   end,
+                  -- without a saved count half the bar's spells: nothing to compare
+                  cmpUsed=function()
+                      local bd = BD()
+                      return bd.customTopRowEnabled and (bd.topRowCount or 0) > 0
+                  end,
                   get=function()
                       local bd = BD()
                       if bd.topRowCount and bd.topRowCount > 0 then return bd.topRowCount end

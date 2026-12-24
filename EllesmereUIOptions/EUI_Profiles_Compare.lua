@@ -4550,7 +4550,8 @@ do
     local GLOW = { [0] = "None", [1] = "Pixel Glow", [2] = "Shape Glow", [3] = "Action Button Glow",
         [4] = "Auto-Cast Shine", [5] = "GCD", [6] = "Modern WoW Glow", [7] = "Classic WoW Glow" }
     local ENUMS = {
-        procGlow = GLOW, activeGlow = GLOW, buffGlow = GLOW, frigidGlow = GLOW,
+        procGlow = GLOW, activeGlow = GLOW, buffGlow = GLOW, frigidGlowStyle = GLOW, maxStacksGlow = GLOW,
+        frigidGlow = { always = "Always", instance = "Only in Dungeons and Raids", combat = "Only in Combat" },
         activeSwipeMode = { custom = "CD Swipe Color", class = "CD Swipe Class Colored", none = "Hide Active State" },
         cdStateEffect = { lowerAlphaOnCD = "Lower Alpha (On CD)", hiddenOnCD = "Hidden (On CD)",
             hiddenReady = "Hidden (CD Ready)", hiddenUnusable = "Hidden (Until Usable)",
@@ -4560,26 +4561,59 @@ do
             hiddenCastableShift = "Hidden Until Castable (Shift Icons)",
             hiddenFormShift = "Hidden Outside Form/Stance (Shift Icons)" },
         hideCDSwipe = { reverse = "Reverse Swipe", hide = "Hide CD Swipe" },
+        alwaysShow = { on = "Show", off = "Hide", missing = "Show When Missing" },
+        hostedMissingVis = { hidden = "Hidden", hiddenShift = "Hidden (Shift Icons)" },
+        glowColor = { class = "Class Color", custom = "Custom" },
+        buffGlowColor = { class = "Class Color", custom = "Custom" },
+        cdSwipeColor = { class = "Class Color", custom = "Custom", none = "None" },
+        buffGlowStackOperator = { lt = "Below (<)", lte = "At Most (<=)", eq = "Exactly (=)", gte = "At Least (>=)", gt = "Above (>)" },
     }
+    ENUMS.cooldownTextPosition = { bottomright = "Bottom Right", bottom = "Bottom", bottomleft = "Bottom Left", left = "Left",
+        topleft = "Top Left", top = "Top", topright = "Top Right", right = "Right", center = "Center" }
+    ENUMS.stackCountPosition = ENUMS.cooldownTextPosition
+    -- A setting's name as the icon's menu has it (SpellPicker_Options.lua); a
+    -- pair is a popup's title and its row. A color goes by its stem.
     local NAMES = {
-        procGlow = "Glow", activeGlow = "Active Glow", buffGlow = "Buff Glow", frigidGlow = "Frigid Glow",
-        activeSwipeMode = "Active State", cdStateEffect = "Cooldown State Effect",
-        hideCDSwipe = "CD Swipe", reverseSwipe = "Reverse Swipe", alwaysShow = "Always Show",
-        showCooldownText = "Cooldown Text", showBuffStacks = "Stacks", showSwingTimer = "Swing Timer",
+        procGlow = "Proc Glow", activeGlow = "Active State Glow", maxStacksGlow = "Max Charges Glow",
+        buffGlow = "Buff Glow", glowWhenVisible = "Glow When Visible", glowColor = "Glow Effect Color",
+        buffGlowColor = "Glow Effect Color", frigidGlow = "Frigid Power Glow",
+        frigidGlowStyle = { "Frigid Power Glow", "Glow Style" }, frigidSoundKey = "Frigid Power Audio",
+        activeSwipeMode = "Active State", activeSwipeClassColor = "CD Swipe Class Colored", activeSwipe = "CD Swipe Color",
+        activeBorderEnabled = { "Active State", "Border Color" }, activeBorder = { "Active State", "Border Color" },
+        cdStateEffect = "Cooldown State Effect", desatInactive = "Desaturate Inactive", desatNotActive = "Non Active State",
+        noDesatOnCD = "Cooldown Saturation", noResourceTint = "Ignore Resource Cost",
+        outOfRangeColoring = "Out of Range Coloring", hideCDSwipe = "Cooldown Swipe", reverseSwipe = "Reverse Swipe",
+        cdSwipeColor = "Cooldown Swipe", alwaysShow = "Always Show Buff", missingShowBelow = "Also Show Below",
+        hostedMissingVis = "Visibility When Missing", stanceBarHide = "Stance Bar", showSwingTimer = "Swing Timer",
+        showBuffStacks = "Buff Stacks", thresholdSeconds = "Threshold Seconds", thresholdDecimals = "Threshold Decimals",
+        thresholdColorEnabled = "Threshold Color", thresholdColor = "Threshold Color",
+        showCooldownText = { "Duration Text", "Show Duration" }, cooldownFontSize = { "Duration Text", "Size" },
+        cooldownText = { "Duration Text", "Color" }, cooldownTextPosition = { "Duration Text", "Position" },
+        cooldownTextX = { "Duration Text", "X Offset" }, cooldownTextY = { "Duration Text", "Y Offset" },
+        showChargeStackText = { "Stack Text and Glows", "Show Stack Text" }, stackCountSize = { "Stack Text and Glows", "Size" },
+        stackCount = { "Stack Text and Glows", "Color" }, stackCountPosition = { "Stack Text and Glows", "Position" },
+        stackCountX = { "Stack Text and Glows", "X Offset" }, stackCountY = { "Stack Text and Glows", "Y Offset" },
+        buffGlowStackEnabled = { "Stack Text and Glows", "Glow at Stacks" },
+        buffGlowStackOperator = { "Stack Text and Glows", "Comparison" },
+        buffGlowStackThreshold = { "Stack Text and Glows", "Stack Count" },
+        borderSize = { "Border", "Size" }, border = { "Border", "Color" },
         suppressGCD = "Suppress GCD", hideChargeText = "Hide Charge Text",
         chargeHideSwipe = "Hide Swipe (Charges)", hideRechargeEdge = "Hide Recharge Edge",
         chargeHideCdText = "Hide Duration (Charges > 0)",
         chargeHideUntilSpent = "Stay Hidden While Charges Remain",
-        cdReadySoundKey = "Sound: CD Ready", buffActiveSoundKey = "Sound: Buff Gain",
-        buffLostSoundKey = "Sound: Buff Loss", talentConditions = "Talent Conditions",
+        cdReadySoundKey = "Audio Effect on CD Ready", buffActiveSoundKey = "Audio on Buff Gain",
+        buffLostSoundKey = "Audio on Buff Loss", talentConditions = "Talent Conditions",
         customIcon = "Custom Icon",
     }
-    -- "cooldownFontSize" -> "Cooldown Font Size"
+    -- translated; a key without a name: "someNewKey" -> "Some New Key"
     local function Human(k)
-        if NAMES[k] then return NAMES[k] end
+        local n = NAMES[k]
+        if type(n) == "table" then return Lf("%1$s: %2$s", L(n[1]), L(n[2])) end
+        if n then return L(n) end
         local t = k:gsub("(%l)(%u)", "%1 %2")
-        return (t:gsub("^%l", string.upper))
+        return L((t:gsub("^%l", string.upper)))
     end
+    Spells.Label = Human
     local function CDM() return EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER] end
     local function Spec(sp)
         local ns = CDM()
@@ -4599,12 +4633,16 @@ do
     -- (SetOwn, SpellPicker_Options.lua): false renders as nil for them.
     local CLEAR = {}
     for k in ("procGlow activeGlow buffGlow frigidGlow activeSwipeMode activeSwipeClassColor alwaysShow"
-        .. " reverseSwipe hideCDSwipe showBuffStacks showSwingTimer stanceBarHide cdStateGlowStyle"
+        .. " reverseSwipe hideCDSwipe showSwingTimer stanceBarHide cdStateGlowStyle"
         .. " frigidGlowStyle glowColor buffGlowColor cdSwipeColor cdReadySoundKey buffActiveSoundKey"
         .. " buffLostSoundKey frigidSoundKey desatInactive desatNotActive noDesatOnCD noResourceTint"
-        .. " glowWhenVisible maxStacksGlow missingShowBelow hostedMissingVis activeBorderEnabled"):gmatch("%S+") do
+        .. " glowWhenVisible maxStacksGlow missingShowBelow suppressGCD hideChargeText chargeHideSwipe"
+        .. " hideRechargeEdge chargeHideCdText chargeHideUntilSpent outOfRangeColoring hostedMissingVis activeBorderEnabled"):gmatch("%S+") do
         CLEAR[k] = true
     end
+    -- Unset is on for this one: false is its Off, and true stands where a tier's
+    -- Off would show through.
+    local UNSET_ON = { showBuffStacks = true }
     local CDS = { cdStateEffect = true, cdStateGlow = true, cdStateGlowStyle = true,
         cdStateGlowAlpha = true, cdStateLowerAlpha = true }
     local CDS_GLOW = { pixelGlowReady = "Glow (CD Ready)", pixelGlowReadyUsable = "Glow CD Ready (Resource Aware)",
@@ -4636,10 +4674,14 @@ do
     end
     local function Flat(e)
         local t = {}
-        for _, src in ipairs({ e.all or false, e.bar or false, e.own or false, e.cas or false }) do
+        -- an empty slot shows none of the bar's (its own: Talent Conditions)
+        local tier = not e.empty
+        for _, src in ipairs({ tier and e.all or false, tier and e.bar or false, e.own or false, e.cas or false }) do
             if type(src) == "table" then for k, v in pairs(src) do t[k] = v end end
         end
-        for k, v in pairs(t) do if v == false and CLEAR[k] then t[k] = nil end end
+        for k, v in pairs(t) do
+            if (v == false and CLEAR[k]) or (v == true and UNSET_ON[k]) then t[k] = nil end
+        end
         return t
     end
     -- A Forever slot: { key = own spell, read = the entry the icon reads }, as
@@ -4654,7 +4696,10 @@ do
     local function Side(ns, prof, barKey, isB)
         local out = { order = {}, eff = {} }
         local bs = prof and prof.barSpells and prof.barSpells[barKey]
-        if type(bs) ~= "table" then return out end
+        if type(bs) ~= "table" then
+            if not prof or barKey ~= "buffs" then return out end
+            bs = {}
+        end
         local fam = ns.SettingsFamilyKey and ns.SettingsFamilyKey(barKey) or "spellSettingsCD"
         local bd = BarData(ns, barKey, isB)
         local mp = ModProf(isB)
@@ -4688,7 +4733,36 @@ do
                 end
             end
         end
+        if barKey == "buffs" then Spells.ViewerSide(ns, prof, bs, bd, out, isB) end
         return out
+    end
+    -- The default buff bar lists no spells: the buffs it shows (A's, for both
+    -- profiles) with their settings, keyed as the icon menu does
+    -- (ResolveBuffSettingsKey, SpellPicker_Options.lua). viewer: which of them a
+    -- profile shows is the order's matter (Spells.ListSlot), not a spell's.
+    function Spells.ViewerSide(ns, prof, bs, bd, out, isB)
+        local ok, list = pcall(ns.CollectDefaultBuffTrackEntries or function() end)
+        local okA, spA = pcall(ns.GetActiveSpecProfiles)
+        local pa = okA and Spec(spA) or {}
+        local storeA = type(pa.spellSettingsBuff) == "table" and pa.spellSettingsBuff or {}
+        local store = type(prof.spellSettingsBuff) == "table" and prof.spellSettingsBuff or {}
+        local held = isB and Spells.HeldBy(ns, prof, true)
+        for i, v in ipairs(ok and type(list) == "table" and list or {}) do
+            local ck = v.cdID and ("c" .. v.cdID)
+            if ck and v.sid and not (held and held(ck)) then
+                local twin = ns.IsCollidedBuffSid and ns.IsCollidedBuffSid(v.sid)
+                local key = (storeA[ck] ~= nil or twin) and ck or v.sid
+                if out.eff[key] == nil then
+                    local own, ownKey = store[ck], ck
+                    if own == nil and not twin then own, ownKey = OwnOf(ns, store, v.sid) end
+                    local e = { own = type(own) == "table" and own or nil, ownKey = ownKey, fam = "spellSettingsBuff",
+                        bar = bs.barSettings or nil, all = type(bd) == "table" and bd.barSpellSettings or nil,
+                        idx = i, id = v.sid, viewer = true }
+                    e.flat = Flat(e)
+                    out.order[#out.order + 1], out.eff[key] = key, e
+                end
+            end
+        end
     end
     -- The Cooldown State Effect as it renders (preset icons: their own store only).
     local function CdsTable(e)
@@ -4715,14 +4789,46 @@ do
         if v == nil then return L("Default") end
         local e = ENUMS[k]
         if e and e[v] then return L(e[v]) end
+        if type(v) == "string" and k:find("SoundKey$") then
+            local names = CDM() and CDM().FOCUSKICK_SOUND_NAMES
+            return v == "none" and L("None") or type(names) == "table" and names[v] or v
+        end
+        if k == "showBuffStacks" and v == false then return L("Off") end
         if v == true then return L("On") elseif v == false then return L("Off") end
         if type(v) == "number" then return (string.format("%.2f", v):gsub("%.?0+$", "")) end
         if type(v) == "table" then return L("Custom") end
         return tostring(v)
     end
     -- The settings that differ ({ part, a, b, aR.. } as the row card takes).
-    local function Diffs(a, b)
+    -- What a bar's icons show where they set nothing of their own (the icon
+    -- menu's valChanged fallbacks, SpellPicker_Options.lua).
+    local BASE = { showCooldownText = true, cooldownFontSize = 12, cooldownTextPosition = "center", cooldownTextX = 0,
+        cooldownTextY = 0, cooldownTextR = 1, cooldownTextG = 1, cooldownTextB = 1, showChargeStackText = true,
+        stackCountSize = 11, stackCountPosition = "bottomright", stackCountX = 0, stackCountY = 0, stackCountR = 1,
+        stackCountG = 1, stackCountB = 1, borderSize = 1, borderR = 0, borderG = 0, borderB = 0 }
+    local function BaseOf(ns, barKey, isB)
+        local copy, bd = S.copies[CDM_FOLDER], nil
+        if not isB then bd = BarData(ns, barKey)
+        else
+            for _, x in ipairs(copy and type(copy.cdmBars) == "table" and copy.cdmBars.bars or {}) do
+                if type(x) == "table" and x.key == barKey then bd = x end
+            end
+        end
+        local t = {}
+        for k, v in pairs(BASE) do
+            local own = bd and bd[k]
+            if own == nil then t[k] = v else t[k] = own end
+        end
+        return t
+    end
+    -- baseA, baseB (optional): BaseOf each bar. One side set to what the other
+    -- shows from its bar is no difference.
+    local function Diffs(a, b, baseA, baseB)
         local keys, seen, out = {}, {}, {}
+        local function Eff(t, base, k)
+            if t[k] == nil and base then return base[k] end
+            return t[k]
+        end
         for _, t in ipairs({ a, b }) do
             for k in pairs(t) do
                 if type(k) == "string" and k:sub(1, 1) ~= "_" and not seen[k] and not CDS[k] then
@@ -4740,7 +4846,7 @@ do
                     done[stem] = true
                     local same = true
                     for _, c in ipairs({ "R", "G", "B", "A" }) do
-                        local x, y = a[stem .. c], b[stem .. c]
+                        local x, y = Eff(a, baseA, stem .. c), Eff(b, baseB, stem .. c)
                         if not (x == y or (type(x) == "number" and type(y) == "number" and math.abs(x - y) < 0.002)) then
                             same = false
                         end
@@ -4751,13 +4857,13 @@ do
                             return string.format("#%02X%02X%02X", (t[stem .. "R"] or 0) * 255 + 0.5,
                                 (t[stem .. "G"] or 0) * 255 + 0.5, (t[stem .. "B"] or 0) * 255 + 0.5)
                         end
-                        out[#out + 1] = { part = L(Human(stem)), a = Hex(a), b = Hex(b), stem = stem,
+                        out[#out + 1] = { part = Human(stem), a = Hex(a), b = Hex(b), stem = stem,
                             aR = a[stem .. "R"], aG = a[stem .. "G"], aB = a[stem .. "B"],
                             bR = b[stem .. "R"], bG = b[stem .. "G"], bB = b[stem .. "B"] }
                     end
                 end
-            elseif not SameDeep(a[k], b[k]) then
-                out[#out + 1] = { part = L(Human(k)), a = Text(k, a[k]), b = Text(k, b[k]), k = k }
+            elseif not SameDeep(Eff(a, baseA, k), Eff(b, baseB, k)) then
+                out[#out + 1] = { part = Human(k), a = Text(k, a[k]), b = Text(k, b[k]), k = k }
             end
         end
         return out
@@ -4775,7 +4881,9 @@ do
     end
 
     local function SpellName(key)
-        local id = type(key) == "number" and key or tonumber(tostring(key):match("^c?(%d+)$") or "")
+        if type(key) == "string" then return Spells.BuffName(key) end   -- "c<id>": a Cooldown Manager entry, no spell
+        if CDM() and CDM().IsEmptySlotMarker and CDM().IsEmptySlotMarker(key) then return L("Empty Slot") end
+        local id = key
         local name = id and id > 0 and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
         -- the CDM's item entries: -itemID (<= -100), an equipment slot (-13/-14: the item in it)
         if id and id < 0 and C_Item and C_Item.GetItemNameByID then
@@ -4825,17 +4933,18 @@ do
             end
         end
         local res, n = {}, 0
+        local baseA, baseB = BaseOf(ns, barKey), BaseOf(ns, barKey, true)
         for i, key in ipairs(A.order) do
             local ea, eb = A.eff[key], B.eff[key]
             if eb == nil then
-                if not ea.empty then
+                if not ea.empty and not ea.viewer then
                     res[key] = { name = SpellName(key), onlyA = true, ord = i, diffs = { { part = L("Spell"),
                         a = L("Tracked"), b = L("None"), bGone = true,
                         only = "a", onlyText = Lf("Only in '%1$s'", ShortName(S.aName)) } } }
                     n = n + 1
                 end
             else
-                local d = Diffs(ea.flat, eb.flat)
+                local d = Diffs(ea.flat, eb.flat, baseA, baseB)
                 local ca, cb = Cds(ns, CdsTable(ea)), Cds(ns, CdsTable(eb))
                 if not SameDeep(ca, cb) then
                     d[#d + 1] = { part = L("Cooldown State Effect"), a = CdsText(ca), b = CdsText(cb), cds = true }
@@ -4844,7 +4953,7 @@ do
             end
         end
         for i, key in ipairs(B.order) do
-            if A.eff[key] == nil and not B.eff[key].empty then
+            if A.eff[key] == nil and not B.eff[key].empty and not B.eff[key].viewer then
                 res[key] = { name = SpellName(key), onlyB = true, ord = #A.order + i, eb = B.eff[key] }
                 n = n + 1
             end
@@ -4999,7 +5108,7 @@ do
                     local k = d.k
                     local toCas = InCas(k)
                     it.val = { n = 1, DC(eb.flat[k]) }
-                    if eb.flat[k] == nil and not toCas and TierHas(k) and not CLEAR[k] then
+                    if eb.flat[k] == nil and not toCas and TierHas(k) and not (CLEAR[k] or UNSET_ON[k]) then
                         it.reason = it.reason or why
                     end
                     it.get = function()
@@ -5010,7 +5119,7 @@ do
                         local t = Target(barKey, key, toCas)
                         if not t then return end
                         t[k] = DC(v)
-                        if v == nil and not toCas and (rawget(t, k) == nil) and t[k] ~= nil then t[k] = false end
+                        if v == nil and not toCas and (rawget(t, k) == nil) and t[k] ~= nil then t[k] = UNSET_ON[k] or false end
                         Spells.Touch(barKey, nil, true)
                     end
                 end
@@ -5090,15 +5199,25 @@ do
     end
     -- The default bar's order as it renders: B's own order with the flag, else
     -- present keys in Blizzard's order (gaps keep their slots, as the reconcile).
-    function Spells.BuffOrder(ns, bs, held)
+    -- like, more (optional): the other profile's order and its held; without a
+    -- stored order the bar shows Blizzard's, which the game stores on first sight.
+    function Spells.BuffOrder(ns, bs, held, like, more)
         local out = {}
         for i, k in ipairs(type(bs.buffDisplayOrder) == "table" and bs.buffDisplayOrder or {}) do out[i] = k end
+        local fresh = like and not bs._buffDisplayOrderUserModified and type(out[1]) ~= "string"
+        if fresh then
+            out = {}
+            for _, k in ipairs(like) do if not held(k) then out[#out + 1] = k end end
+        end
         if bs._buffDisplayOrderUserModified then return out end
         local rank, n = {}, 0
         local ok, pool = pcall(ns.EnumerateCDMViewerSpells, true)
         for _, e in ipairs(ok and type(pool) == "table" and pool or {}) do
             local k = type(e.cdID) == "number" and ("c" .. e.cdID) or (type(e.sid) == "number" and ("s" .. e.sid)) or nil
-            if k and rank[k] == nil and not held(k) then n = n + 1; rank[k] = n end
+            if k and rank[k] == nil and not held(k) then
+                n = n + 1; rank[k] = n
+                if fresh and more(k) then out[#out + 1] = k end
+            end
         end
         local pres = {}
         for _, k in ipairs(out) do if rank[k] then pres[#pres + 1] = k end end
@@ -5367,6 +5486,17 @@ do
         Spells.ListTouch(barKey)
         if ns.MaybePropagateRPT then pcall(ns.MaybePropagateRPT) end
     end
+    -- How many of ids B gives settings of their own on that bar: a list's import
+    -- brings the spells, their settings differ from then on.
+    function Spells.OwnCount(ns, pb, barKey, ids)
+        if #ids == 0 then return 0 end
+        local n, eff = 0, Side(ns, pb, barKey, true).eff
+        for _, id in ipairs(ids) do
+            local e = eff[(EntryKey(ns, id))]
+            if e and ((type(e.own) == "table" and next(e.own)) or (type(e.cas) == "table" and next(e.cas))) then n = n + 1 end
+        end
+        return n
+    end
     -- The import slot of a bar's list ("Spells", "Spell order" or "Spells and
     -- order"), or nil when the lists render the same.
     function Spells.ListSlot(barKey)
@@ -5417,7 +5547,7 @@ do
         sigA, nA, tA, idA, oA, fA = SigA()
         if def then
             heldA, heldB = Spells.HeldBy(ns, pa, false), Spells.HeldBy(ns, pb, true)
-            order = Spells.BuffOrder(ns, bb, heldB)
+            order = Spells.BuffOrder(ns, bb, heldB, oA, heldA)
             flag = bb._buffDisplayOrderUserModified and true or nil
             sigB, nB = sigB .. "|" .. table.concat(order, ",") .. "|" .. (flag and "1" or "0"), #order
             for _, k in ipairs(order) do
@@ -5488,6 +5618,10 @@ do
             local more = #lines - 8
             for i = #lines, 9, -1 do lines[i] = nil end
             lines[9] = Lf("and %1$d more", more)
+        end
+        local again = Spells.OwnCount(ns, pb, barKey, added)
+        if again > 0 then
+            lines[#lines + 1] = Lf("New spells with settings of their own in '%1$s': %2$d. Import again for these settings.", S.bName or "?", again)
         end
         local head = content and L("Replaces the spell list of this bar") or L("Sets the spell order of this bar")
         local slot = { title = title, frame = _G.EllesmereUIFrame, items = {},
@@ -5590,6 +5724,18 @@ do
                 for k in pairs(e.set) do if k:sub(1, 2) ~= "n:" and not y.has[k] then e.quiet = false end end
             end
         end
+        -- the bars both have, by group and in its order: only told, never counted
+        local function Shape(x, y)
+            local l = {}
+            for _, e in ipairs(x.groups) do
+                local t = {}
+                for _, k in ipairs(e.keys) do if k:sub(1, 2) ~= "n:" and y.has[k] then t[#t + 1] = k end end
+                if #t > 0 then l[#l + 1] = table.concat(t, ",") end
+            end
+            table.sort(l)
+            return table.concat(l, ";")
+        end
+        P.arranged = Shape(P.a, P.b) ~= Shape(P.b, P.a)
         local aN = ShortName(S.aName)
         P.already, P.allBars = Lf("Already in '%1$s'", aN), Lf("All bars in '%1$s'", aN)
         P.allWhy = Lf("'%1$s' has all these bars, grouped differently.", aN) .. "\n" .. L("Nothing to import.")
@@ -5681,8 +5827,14 @@ do
         local t = ns.GetTrackedBuffBars()
         t.bars = t.bars or {}
         local bars = t.bars
-        local aKeys = ns._TBBCompareKeys(bars)
-        for _, k in ipairs(aKeys) do if k == want then return end end
+        -- by how many of its like each profile has: the second of two like bars
+        -- may come first (a group's), and then holds the first's key
+        local function Like(list)
+            local n, base = 0, want:gsub("#%d+$", "")
+            for _, k in ipairs(ns._TBBCompareKeys(list)) do if k:gsub("#%d+$", "") == base then n = n + 1 end end
+            return n
+        end
+        if Like(bars) >= Like(tb.bars) then return end
         local gB = ns.TBBBarGroupID(b)
         local P, gA = gB ~= 0 and Spells.TbbPairs() or nil, nil
         if P then
@@ -6207,6 +6359,10 @@ do
                 if not off and #src > 0 and ns.HasRPTSync and ns.HasRPTSync() then
                     tips[#tips + 1] = L("Synced specs follow this bar's racials, trinkets, potions and buff presets")
                 end
+                local again = not off and pb and Spells.OwnCount(ns, pb, key, src) or 0
+                if again > 0 then
+                    tips[#tips + 1] = Lf("New spells with settings of their own in '%1$s': %2$d. Import again for these settings.", S.bName or "?", again)
+                end
                 -- the lines under it: warnings, then the current spec's spells
                 local rows, unread = {}, false
                 if reason then
@@ -6677,6 +6833,7 @@ do
         for _, slot in pairs(pf._previewSlots) do
             if type(slot) == "table" and slot.IsShown and slot:IsShown() and slot._slotIdx then
                 local key = byIdx[slot._slotIdx] or SlotKey(ns, slot, bd, barKey)
+                if key ~= nil and not res[key] and slot._previewCdID then key = "c" .. slot._previewCdID end
                 local e = key ~= nil and res[key]
                 if e and e.diffs then
                     Spells.Dress(slot, barKey, key, e.name, e.diffs, e.movedOnly or nil, vert)
@@ -7316,6 +7473,10 @@ local function PushCounts(clear)
         end
         counts[folder] = n
         details[folder] = { pages = pn, labels = pl }
+        local P = folder == CDM_FOLDER and pages["Tracking Bars"] and Spells.TbbPairs()
+        if P and P.arranged then
+            details[folder].notes = { ["Tracking Bars"] = L("The bars are grouped or ordered differently. This is not compared.") }
+        end
     end
     -- Per selector entry (the sidebar tooltip lists them under their tab):
     -- details[folder].entries[page] = { { text, n, only }, ... }.
