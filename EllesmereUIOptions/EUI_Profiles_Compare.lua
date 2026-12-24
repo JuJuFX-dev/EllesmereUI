@@ -397,6 +397,11 @@ S.login = {
         if not (p.cdmBars and p.cdmBars.enabled) then return end
         ns.MigrateAlwaysShowBuffsToPerBar()
         ns.MigrateCustomBuffBarsToBuffBars()
+        for _, bd in ipairs(p.cdmBars.bars or {}) do ns.MigrateGlowModes(bd) end
+    end,
+    EllesmereUIAuraBuffReminders = function(ns, p)
+        ns.MigrateProfile(p)
+        ns._abrInternals.EnsureGlowModeMigrated(p.display)
     end,
 }
 -- Runs them with the module's profile, look and Unlock Mode links on B
