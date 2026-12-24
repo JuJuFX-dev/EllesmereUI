@@ -4427,8 +4427,12 @@ end
 -- expanded (the search's own expansion), so the rows its counts include are
 -- on the page. Off: back to the search box's state.
 function EllesmereUI.SetCompareExpand(on)
+    -- no comparison ran: an open search keeps its sections
+    if not on and not EUI_NS._compareExpand then return end
     EUI_NS._compareExpand = on and true or nil
-    local typed = tabBar and tabBar._searchBox and tabBar._searchBox:GetText() ~= ""
+    local side = EllesmereUI._sidebarSearchBox
+    local typed = (tabBar and tabBar._searchBox and tabBar._searchBox:GetText() ~= "")
+        or (side and side:GetText() ~= "")
     if EllesmereUI.SetLessCommonSearchActive then
         EllesmereUI.SetLessCommonSearchActive(on or typed or false)
     end
