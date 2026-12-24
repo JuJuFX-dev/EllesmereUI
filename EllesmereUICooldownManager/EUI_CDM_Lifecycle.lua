@@ -40,6 +40,15 @@ local _playerRace, _playerClass
 -------------------------------------------------------------------------------
 --  Register CDM bars with unlock mode
 -------------------------------------------------------------------------------
+
+-- FocusKick is pinned to the focus nameplate, so it has no mover, and neither
+-- has a bar anchored to the party frame, the player frame or the mouse cursor.
+local function HasMover(bd)
+    local at = bd.anchorTo
+    return bd.enabled and not bd.isGhostBar and bd.key ~= FOCUSKICK_BAR_KEY
+        and at ~= "partyframe" and at ~= "playerframe" and at ~= "mouse"
+end
+
 RegisterCDMUnlockElements = function()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     local MK = EllesmereUI.MakeUnlockElement
@@ -58,13 +67,7 @@ RegisterCDMUnlockElements = function()
     for _, barData in ipairs(ECME.db.profile.cdmBars.bars) do
         local key = barData.key
         local frame = cdmBarFrames[key]
-        -- FocusKick is pinned to the focus nameplate, so it has no mover.
-        if frame and barData.enabled and not barData.isGhostBar and key ~= FOCUSKICK_BAR_KEY then
-            -- Skip bars anchored to party frame, player frame, or mouse cursor
-            local isPartyAnchored = barData.anchorTo == "partyframe"
-            local isPlayerFrameAnchored = barData.anchorTo == "playerframe"
-            local isMouseAnchored = barData.anchorTo == "mouse"
-            if not isPartyAnchored and not isPlayerFrameAnchored and not isMouseAnchored then
+        if frame and HasMover(barData) then
             local bd = barDataByKey[key]
             -- Additional Bar Offset: the unlock-anchored side folds through the
             -- shared _anchorExtraOffset registry (both ApplyAnchorPosition
@@ -260,7 +263,6 @@ RegisterCDMUnlockElements = function()
                     return false
                 end,
             })
-            end -- not isPartyAnchored
         end
     end
 
@@ -798,9 +800,7 @@ EllesmereUI._compareUnlockElements.EllesmereUICooldownManager = function()
     local positions = (p and p.cdmBarPositions) or {}
     local out = {}
     for _, bd in ipairs((p and p.cdmBars and p.cdmBars.bars) or {}) do
-        local at = bd.anchorTo
-        if bd.enabled and not bd.isGhostBar and bd.key ~= FOCUSKICK_BAR_KEY
-            and at ~= "partyframe" and at ~= "playerframe" and at ~= "mouse" then
+        if HasMover(bd) then
             local w, h = GetStableCDMBarSize(bd.key, nil, bd)   -- no frame: from its settings and spells
             local pos = positions[bd.key]
             out[#out + 1] = { key = "CDM_" .. bd.key, label = EllesmereUI.Lf("CDM: %1$s", tostring(bd.name or bd.key)),

@@ -21,6 +21,12 @@ I.ecmeSetters[#I.ecmeSetters + 1] = function(v) ECME = v end
 -------------------------------------------------------------------------------
 --  Unlock Mode Registration
 -------------------------------------------------------------------------------
+-- A bar's name on its mover; a group's own while it stands for the group.
+local function MoverLabel(cfg, i, gid, isGroup)
+    return isGroup and (ns.TBBGroupName(gid) or EllesmereUI.Lf("Tracking Bar Group %d", gid))
+        or EllesmereUI.Lf("Tracking Bar: %s", ns.TBBCustomName(cfg) or cfg.name or EllesmereUI.Lf("Bar %d", i))
+end
+
 function ns.RegisterTBBUnlockElements()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     if not ECME or not ECME.db then return end
@@ -50,9 +56,7 @@ function ns.RegisterTBBUnlockElements()
         if bar then
             elements[#elements + 1] = MK({
                 key   = "TBB_" .. posKey,
-                label = isGroupMover
-                    and (ns.TBBGroupName(barGid) or EllesmereUI.Lf("Tracking Bar Group %d", barGid))
-                    or EllesmereUI.Lf("Tracking Bar: %s", ns.TBBCustomName(cfg) or cfg.name or EllesmereUI.Lf("Bar %d", idx)),
+                label = MoverLabel(cfg, idx, barGid, isGroupMover),
                 group = "Cooldown Manager",
                 order = 650,
                 noResize = true,
@@ -398,13 +402,10 @@ EllesmereUI._compareUnlockElements.TrackingBars = function()
             local global = gk and ns.TBBGlobalGroup(gk)
             local p = pos[tostring(i)]
             if global then p = global.pos end
-            local label
-            if global then label = EllesmereUI.Lf("Tracking Bars: %1$s", global.name or gk)
-            elseif gid ~= 0 and ns.TBBGroupedCount(gid) >= 2 then
-                label = ns.TBBGroupName(gid) or EllesmereUI.Lf("Tracking Bar Group %d", gid)
-            end
+            local label = global and EllesmereUI.Lf("Tracking Bars: %1$s", global.name or gk)
+                or MoverLabel(cfg, i, gid, gid ~= 0 and ns.TBBGroupedCount(gid) >= 2)
             out[#out + 1] = { key = global and "TBBG_" .. gk or "TBB_" .. i,
-                label = label or EllesmereUI.Lf("Tracking Bar: %s", ns.TBBCustomName(cfg) or cfg.name or EllesmereUI.Lf("Bar %d", i)),
+                label = label,
                 w = cfg.width or 270, h = cfg.height or 24,
                 point = p and p.point, relPoint = p and (p.relPoint or p.point), x = p and p.x or 0, y = p and p.y or 0 }
         end
