@@ -7381,6 +7381,78 @@ local function RunPass(only)
     end, only)
 end
 
+-- Development check, called by nothing: the stored differences no row of any
+-- page reads, so nothing marks or counts them. /run EllesmereUI.CompareUnread()
+-- while comparing. Per page each value of B is set to A's for one read of
+-- every row: a value that changes none has no row there. Leaves out positions
+-- and what lies outside a module's profile (spells, fonts, colors).
+-- report(list) gets the keys, else they go to the chat.
+function EllesmereUI.CompareUnread(report)
+    local Walker = EllesmereUI.WalkPageRows
+    if not (S.active and S.passDone and Walker) or S.cancelPass or S.peeking then return end
+    local token, left = S.token, {}
+    for folder, keys in pairs(S.raw) do
+        local pos, own = POSITION_KEYS[folder], {}
+        for fkey in pairs(S.copies[folder] and keys or {}) do
+            local segs = Segments(fkey:sub(#folder + #FS + 1))
+            if not (pos and pos[segs[1]]) then own[fkey] = segs end
+        end
+        left[folder] = own
+    end
+    local function Seen(rows)
+        for _, row in ipairs(rows) do
+            local vals = {}
+            for k, it in pairs(row.items and row.items.map or {}) do vals[k] = it.value == nil or it.value end
+            row.items = vals
+        end
+        return rows
+    end
+    local function Page(folder, page, _, cfgs, entry)
+        local own = left[folder]
+        local ex = EXCLUDED[folder]
+        if not own or ex == true or (type(ex) == "table" and ex[page]) then return end
+        if entry then
+            cfgs = {}
+            if entry.wrapper then CollectCfgs(entry.wrapper, cfgs) end
+        end
+        local live = LiveProfileOf(folder)
+        UnderBKey(folder, page, function()
+            local before = Seen(ReadCfgs(cfgs or {}))
+            for fkey, segs in pairs(own) do
+                local a, b = live, S.copies[folder]
+                for i = 1, #segs - 1 do
+                    a, b = type(a) == "table" and a[SegKey(a, segs[i])], type(b) == "table" and b[SegKey(b, segs[i])]
+                end
+                if type(a) == "table" and type(b) == "table" then
+                    local last = segs[#segs]
+                    local k = b[SegKey(b, last)] ~= nil and SegKey(b, last) or SegKey(a, last)
+                    local was = b[k]
+                    b[k] = EllesmereUI.Lite.DeepCopy(a[k])
+                    local ok, now = pcall(ReadCfgs, cfgs or {})
+                    b[k] = was
+                    if ok and not SameDeep(before, Seen(now)) then own[fkey] = nil end
+                end
+            end
+        end)
+    end
+    S.cancelPass = Walker(function(...)
+        if token == S.token then Page(...) end
+    end, function()
+        if token ~= S.token then return end
+        S.cancelPass = nil
+        local list = {}
+        for _, own in pairs(left) do
+            for fkey in pairs(own) do list[#list + 1] = (fkey:gsub("[" .. FS .. PS .. "]", ".")) end
+        end
+        table.sort(list)
+        if report then report(list) else
+            for _, k in ipairs(list) do print(k) end
+        end
+        local nextOne = next(passQueue)
+        if nextOne then passQueue[nextOne] = nil; RunPass(nextOne) end
+    end)
+end
+
 local function SessionActive()
     return EllesmereUI.SpecOverrides_EditSessionActive
         and EllesmereUI.SpecOverrides_EditSessionActive() or false
