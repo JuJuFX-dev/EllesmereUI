@@ -4723,7 +4723,7 @@ do
         local function One(ka, kb)
             if ns.IsVariantOf(ka, kb) then return true end
             local rn = RankName and RankName(ka)
-            return rn ~= nil and rn == RankName(kb)
+            return rn and rn == RankName(kb) or false
         end
         for i, kb in ipairs(ns.IsVariantOf and not buff and B.order or {}) do
             if A.eff[kb] == nil and type(kb) == "number" and kb > 0 then
@@ -7355,7 +7355,7 @@ local function RequestRestart()
     restartQueued = true
     C_Timer.After(0, function()
         restartQueued = false
-        if S.active and S.bName then Start(S.bName, true) end
+        if S.active and S.bName then Take.OrEnd(function() Start(S.bName, true) end) end
     end)
 end
 
@@ -7497,13 +7497,30 @@ local function Walk()
     if not peekBuild then Take.SyncTiles() end
 end
 
+-- fn(...) with its error handed to the error handler: the caller goes on.
+function Take.Try(fn, ...)
+    local ok, r = pcall(fn, ...)
+    if not ok then geterrorhandler()(r) end
+    return ok, r
+end
+
+-- Runs fn; when it raises, Compare ends and says so. page: fn read the page
+-- on screen, else the profiles.
+function Take.OrEnd(fn, page)
+    if Take.Try(fn) then return end
+    Take.Try(End)
+    EllesmereUI:ShowConfirmPopup({
+        title = L("Compare & Import"),
+        message = page and EllesmereUI.L("This page can't be compared. The comparison was closed.")
+            or EllesmereUI.L("These profiles can't be compared. The comparison was closed."),
+        confirmText = L("OK"),
+        hideCancel = true,
+        onConfirm = function() end,
+    })
+end
+
 local function WalkNow()
-    if not S.active then return end
-    local ok, err = pcall(Walk)
-    if not ok and err then
-        geterrorhandler()(err)
-        End()
-    end
+    if S.active then Take.OrEnd(Walk, true) end
 end
 
 local walkQueued = false
@@ -7936,6 +7953,14 @@ do
         return SamePacked(cur, it.val) and cur[1] ~= nil
     end
 
+    -- The module's full refresh; false where it has none. One that raises has
+    -- run: the step around it still ends.
+    local function Refresh(module)
+        if not EllesmereUI.RunModuleRefresh then return false end
+        local ok, done = Take.Try(EllesmereUI.RunModuleRefresh, module)
+        return not ok or done
+    end
+
     -- One undo step over several setters (the undo's own record): open
     -- keeps every item's value before, close after; undo and redo run the
     -- setters with one side's values (last item first for the old side),
@@ -7983,7 +8008,7 @@ do
                     if not ok then geterrorhandler()(err) end
                 end
             end
-            if EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
+            Refresh(module)
             for _, it in ipairs(items) do
                 if it.item then EllesmereUI:RefreshPage(true); break end
             end
@@ -8091,7 +8116,7 @@ do
             -- through each setter, run once with the value undo put back
             -- (not a row that asks for a reload).
             local function after()
-                if not (EllesmereUI.RunModuleRefresh and EllesmereUI.RunModuleRefresh(module)) then
+                if not Refresh(module) then
                     for _, it in ipairs(live) do
                         -- (a whole one's setter may write more than its getter reads: its undoAfter applies)
                         local p = not (it.item or it.reload or it.ovr or it.whole) and Pack(pcall(it.get))
@@ -8134,7 +8159,7 @@ do
             end
             -- counted before the clean-up, which may turn an id of B into its base
             for _, it in ipairs(live) do
-                if it.settle then it.held = Holds(it); it.settle() end
+                if it.settle then it.held = Holds(it); Take.Try(it.settle) end
             end
             -- A's first override entry: the panel shows the base from now on,
             -- so a hand edit after the import lands in the base, not in the spec
@@ -8142,10 +8167,10 @@ do
                 pcall(EllesmereUI.SpecOverrides_ResumeDefaultView)
             end
             -- a new element shows only after its module and page are rebuilt
-            if elements and EllesmereUI.RunModuleRefresh then EllesmereUI.RunModuleRefresh(module) end
+            if elements then Refresh(module) end
             -- without a step (a noUndo row) this notice is the barrier
             Notify(frame)
-            if u and keep then EllesmereUI:RefreshPage(true) end
+            if u and keep then Take.Try(EllesmereUI.RefreshPage, EllesmereUI, true) end
             -- a list's menu acts as it closes (a page rebuild, a reload prompt)
             local shut = {}
             for _, it in ipairs(live) do
@@ -8266,7 +8291,7 @@ do
             EllesmereUI._setCDMBar(added[1].key)
             rebuild = true
         end
-        EllesmereUI:RefreshPage(rebuild and true or nil)
+        Take.Try(EllesmereUI.RefreshPage, EllesmereUI, rebuild and true or nil)
         C_Timer.After(0, function()
             if not S.active or quiet then return end
             local more = 0
@@ -13285,8 +13310,10 @@ Start = function(bName, keep)
             ComputeRaw(folder)
         end
     end
-    EllesmereUI.RunBudgeted(build, 8, function()
-        if token ~= S.token then return end
+    local function Step(fn)
+        return function() if token == S.token then Take.OrEnd(fn) end end
+    end
+    EllesmereUI.RunBudgeted(build, 8, Step(function()
         S.bGid = ResolveBGid()
         S.bGidOpen = nil
         S.view = EllesmereUI.SpecOverrides_ViewActive
@@ -13295,8 +13322,7 @@ Start = function(bName, keep)
         S.ovShow = S.view or S.ovOn
         BuildRootCopies()
         BuildSpellCopy()
-        EllesmereUI.RunBudgeted(finish, 8, function()
-            if token ~= S.token then return end
+        EllesmereUI.RunBudgeted(finish, 8, Step(function()
             if not StillValid() then End(); return end
             ComputeRootRaw()
             Ov.Refresh()
@@ -13315,8 +13341,8 @@ Start = function(bName, keep)
             UpdateBanner(IsExcludedPage())
             RequestWalk()
             Ghosts.Refresh()
-        end)
-    end)
+        end))
+    end))
 end
 
 -------------------------------------------------------------------------------
