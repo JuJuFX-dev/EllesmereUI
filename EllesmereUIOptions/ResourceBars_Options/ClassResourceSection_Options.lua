@@ -602,7 +602,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         -- Per-spec class-resource enables live in Spec Overrides: "Show Class Resource" is captured while editing as a group.
     end
     -- Chains left of the Class Resource cog in Simple mode (rgn._lastInline), or of the toggle itself in Advanced
-    if not EllesmereUI._prebuilding then
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
     AddFormBarBtn(classEnableRow._leftRegion, cfg, RebuildClass)
     end
 
@@ -1560,6 +1560,10 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         RefreshClass()
     end
     EllesmereUI.PrebuildSwatchCapture(classColorRow._leftRegion, textColorGet, textColorSet)
+    local function AddTextForms(leftOf)
+        AddFormTextBtn(classColorRow._leftRegion, leftOf, function() return DB() and DB().secondary end, RefreshClass)
+    end
+    if EllesmereUI._comparePrebuild then AddTextForms() end
     if not EllesmereUI._prebuilding then
         local rgn = classColorRow._leftRegion
         local ctrl = rgn._control
@@ -1584,7 +1588,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         end
         EllesmereUI.RegisterWidgetRefresh(UpdateSwatchDis)
         UpdateSwatchDis()
-        AddFormTextBtn(rgn, swatch, function() return DB() and DB().secondary end, RefreshClass)
+        AddTextForms(swatch)
     end
 
 		-- class settings [start]

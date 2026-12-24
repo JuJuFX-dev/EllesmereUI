@@ -1128,7 +1128,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             -- Spell Cost Color, left of the toggle: dimmed and blocked
             -- while Spell Cost Prediction is off.
             local function CostSwatch(rgn)
-                if EllesmereUI._prebuilding then return end
+                if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
                 EllesmereUI.BuildInlineSwatches(rgn, {
                     { tooltip = "Spell Cost Color",
                       getValue = function()

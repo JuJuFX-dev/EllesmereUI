@@ -298,7 +298,7 @@ local function BuildSelfCombatTextSection(parent, y)
     end
     -- A category toggle's color, locked while the feature or that category is off
     local function sctSwatch(rgn, key, colorKey, label)
-        if EllesmereUI._prebuilding then return end
+        if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
         EllesmereUI.BuildInlineSwatches(rgn, { {
             disabled = function() return sctOff() or not SCTGet(key) end,
             disabledTooltip = function() return sctOff() and "Self Combat Text" or label end,

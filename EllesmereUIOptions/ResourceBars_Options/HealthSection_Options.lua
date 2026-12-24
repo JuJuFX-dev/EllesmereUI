@@ -59,7 +59,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
               c.orientation = v; Refresh()
           end }
     );  y = y - h
-    if not EllesmereUI._prebuilding then
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
     AddFormBarBtn(healthEnableRow._leftRegion, cfg, RebuildHealth)
     end
 
@@ -889,7 +889,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   end },
             },
         })
-        if not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshHealth) end
+        if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshHealth) end
     end
 
     -- Row 5: Text Size | Threshold & Hash Lines
