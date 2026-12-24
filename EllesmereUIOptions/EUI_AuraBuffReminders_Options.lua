@@ -3299,6 +3299,13 @@ initFrame:SetScript("OnEvent", function(self)
         row = inkyRow
 
         -- Inline "Choose Zones" button on the right region (Inky Black)
+        local function SetZones(text)
+            local c = CDB(); if c then c.inkyBlackZones = text or ""; RefreshAll() end
+        end
+        EllesmereUI.CompareSetting(row._rightRegion, { type="input", text="Inky Black Potion Zone IDs",
+            getValue=function() local c = CDB(); return c and c.inkyBlackZones or "" end,
+            setValue=SetZones,
+            cmpUsed=function() local c = CDB(); return c ~= nil and c.enabled ~= nil and c.enabled.inky_black end })
         if not EllesmereUI._prebuilding then
             local rgn = row._rightRegion
             local eg = EllesmereUI.ELLESMERE_GREEN or {r=0, g=0.82, b=0.62}
@@ -3366,9 +3373,7 @@ initFrame:SetScript("OnEvent", function(self)
                             end
                         end,
                     },
-                    onConfirm = function(text)
-                        local cc = CDB(); if cc then cc.inkyBlackZones = text or ""; RefreshAll() end
-                    end,
+                    onConfirm = SetZones,
                 })
             end)
 

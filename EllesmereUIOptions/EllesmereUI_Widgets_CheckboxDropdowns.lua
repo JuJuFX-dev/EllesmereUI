@@ -313,6 +313,14 @@ function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn, setFn,
     if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
 end
 
+-- Compare Profiles: a setting no factory control holds (a button that opens a
+-- popup), as the cfg of its slot. Spec Overrides do not see it.
+function EllesmereUI.CompareSetting(rgn, cfg)
+    if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
+    rawset(rgn, "_cmpCfg", cfg)
+    if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
+end
+
 -- Compare Profiles: one box of a checkbox grid as a slot of its own, on its
 -- cell (a hidden build: a bare table). extra: more accessors of that box.
 -- _labelText names an import's undo step.

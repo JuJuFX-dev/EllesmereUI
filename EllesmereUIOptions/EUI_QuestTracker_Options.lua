@@ -142,6 +142,14 @@ initFrame:SetScript("OnEvent", function(self)
         -- EUI tracker always stays on screen (owner 2026-11-29). Wrapped in a
         -- Frame so the search system collects it as an orphan and auto-hides it
         -- during search. Not in the hidden pre-build.
+        local function ForceOnScreen() return Cfg("forceOnScreen") == true end
+        local function SetForceOnScreen(v)
+            Set("forceOnScreen", v and true or false)
+            if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+        end
+        if not EUI_TAB and EllesmereUI._prebuilding then
+            EllesmereUI.CompareGridCell({}, "Force Quest Tracker on Screen", ForceOnScreen, SetForceOnScreen)
+        end
         if not EUI_TAB and not EllesmereUI._prebuilding then
             local fontPath = EllesmereUI.GetFontPath() or STANDARD_TEXT_FONT
             local infoFrame = CreateFrame("Frame", nil, parent)
@@ -170,18 +178,19 @@ initFrame:SetScript("OnEvent", function(self)
             fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75)
             fosFS:SetPoint("CENTER")
             local function UpdateForceOnScreenLabel()
-                local on = Cfg("forceOnScreen") == true
+                local on = ForceOnScreen()
                 fosFS:SetText(EllesmereUI.L(on and "Allow Quest Tracker to be Moved Offscreen" or "Force Quest Tracker on Screen"))
                 fosBtn:SetSize(fosFS:GetStringWidth() + 12, 18)
             end
             UpdateForceOnScreenLabel()
+            EllesmereUI.RegisterWidgetRefresh(UpdateForceOnScreenLabel)
+            EllesmereUI.CompareGridCell(fosBtn, "Force Quest Tracker on Screen", ForceOnScreen, SetForceOnScreen)
             fosBtn:SetPoint("TOP", infoLabel, "BOTTOM", 0, -10)
             fosBtn:SetScript("OnEnter", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 1) end)
             fosBtn:SetScript("OnLeave", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75) end)
             fosBtn:SetScript("OnClick", function()
                 if InCombatLockdown() then return end
-                Set("forceOnScreen", not (Cfg("forceOnScreen") == true))
-                if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+                SetForceOnScreen(not ForceOnScreen())
                 UpdateForceOnScreenLabel()
                 if EditModeManagerFrame and not CUSTOM then ShowUIPanel(EditModeManagerFrame) end
             end)
