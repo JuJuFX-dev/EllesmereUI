@@ -3126,8 +3126,23 @@ do
         if type(cfg) == "table" then cfg = OverPlaceholder(cfg, rawget(region, "_captureCfg")) end
         cfg = cfg or rawget(region, "_captureCfg")
         if type(cfg) ~= "table" or cfg.noCapture then cfg = nil end
-        -- a widget whose value is more than its choice (Max Duration's seconds)
+        -- a widget whose value is more than its choice (Max Duration's seconds,
+        -- Visibility's checklist), alone or with other settings in its slot
         cfg = cfg and cfg.cmpCfg or cfg
+        local own = cfg and cfg.accessors
+        for i = 1, own and #own or 0 do
+            if own[i].cmpCfg then
+                local k = held[own]
+                if not (k and k.n == #own) then
+                    local accs = {}
+                    for x, a in ipairs(own) do accs[x] = a.cmpCfg or a end
+                    k = { n = #own, cfg = { type = "multi", text = cfg.text, accessors = accs } }
+                    held[own] = k
+                end
+                cfg = k.cfg
+                break
+            end
+        end
         -- a swatch list's chosen swatch (EllesmereUI.CompareSwatchChoice)
         local ch = rawget(region, "_cmpChoice")
         for i = type(ch) == "table" and #ch or 0, 1, -1 do
