@@ -149,16 +149,10 @@ local BAGS_DEFAULTS = {
 local db = EllesmereUI.Lite.NewDB("EllesmereUIBagsDB", BAGS_DEFAULTS)
 EllesmereUI._bagsDB = db
 
-local initFrame = CreateFrame("Frame")
-initFrame:RegisterEvent("PLAYER_LOGIN")
-initFrame:SetScript("OnEvent", function(self)
-    self:UnregisterEvent("PLAYER_LOGIN")
-
-    if not EllesmereUIDB then EllesmereUIDB = {} end
-    local p = db.profile
-
-    -- The bank grouping dropdowns were replaced by two toggles. Convert the
-    -- short-lived string keys once, then drop them.
+-- The bank grouping dropdowns were replaced by two toggles. Convert the
+-- short-lived string keys once, then drop them. Also run by Compare Profiles
+-- on its throwaway copy of the other profile.
+function ns.MigrateBankGrouping(p)
     if p.bankGroupBy ~= nil then
         if p.bankGroupBy == "category" then
             p.bankGroupByCategory = true
@@ -168,6 +162,17 @@ initFrame:SetScript("OnEvent", function(self)
         p.bankGroupBy = nil
         p.bankSubGroupBy = nil
     end
+end
+
+local initFrame = CreateFrame("Frame")
+initFrame:RegisterEvent("PLAYER_LOGIN")
+initFrame:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_LOGIN")
+
+    if not EllesmereUIDB then EllesmereUIDB = {} end
+    local p = db.profile
+
+    ns.MigrateBankGrouping(p)
 
     -- Default disabled categories: Housing and Quest Items off by default
     if EllesmereUIDB.bagDisabledCategoriesSeeded == nil then

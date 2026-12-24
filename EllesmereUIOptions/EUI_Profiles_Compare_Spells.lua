@@ -174,6 +174,58 @@ do
         local ok, st = pcall(RS.Open, barKey, bs, store, id, i, isB and prof or nil)
         return ok and st and { key = st.own, read = st.readKey, listed = id, slot = i } or nil
     end
+    -- Spells Blizzard tracks that no bar of B lists show on their default bar;
+    -- the game writes them down only while a profile is in use
+    -- (ns.ReseedAssignedSpellsFromLiveIcons). B's copy gets those A has written
+    -- down, beside A's neighbour. Not where B hides what it does not place: a
+    -- fresh import, a list from before the hidden spells.
+    function Spells.FillDefaults()
+        local ns = CDM()
+        if not (ns and S.spellB and ns.GetActiveSpecProfiles and ns.EnumerateCDMViewerSpells and ns.FindVariantIndexInList) then return end
+        local okA, spA = pcall(ns.GetActiveSpecProfiles)
+        local pa, pb = okA and Spec(spA), Spec(S.spellB)
+        local all = type(pb) == "table" and pb.barSpells
+        if type(all) ~= "table" or pb._importGhostMode then return end
+        local function List(p, k)
+            local bs = type(p) == "table" and type(p.barSpells) == "table" and p.barSpells[k]
+            return type(bs) == "table" and type(bs.assignedSpells) == "table" and bs.assignedSpells or {}
+        end
+        if not pb._barFilterModelV6 and (#List(pb, "cooldowns") > 0 or #List(pb, "utility") > 0) then return end
+        local Find = ns.FindVariantIndexInList
+        local RankName = EllesmereUI.IS_FOREVER and ns.CDMRankName
+        local CV = _G.C_CooldownViewer
+        local function Has(p, id)
+            local name = RankName and RankName(id)
+            for k in pairs(type(p) == "table" and type(p.barSpells) == "table" and p.barSpells or {}) do
+                local l = List(p, k)
+                if Find(l, id) then return true end
+                for _, x in ipairs(name and l or {}) do
+                    if type(x) == "number" and x > 0 and RankName(x) == name then return true end
+                end
+            end
+            return false
+        end
+        local ok, pool = pcall(ns.EnumerateCDMViewerSpells, false)
+        for _, e in ipairs(ok and type(pool) == "table" and pool or {}) do
+            local key = e.viewerName == "UtilityCooldownViewer" and "utility" or "cooldowns"
+            -- a slot can show another spell than its own: listed by either
+            local okI, info = pcall(CV and CV.GetCooldownViewerCooldownInfo, e.cdID)
+            local own = okI and type(info) == "table" and info.spellID or e.sid
+            if type(all[key]) == "table" and (Has(pa, e.sid) or Has(pa, own)) and not (Has(pb, e.sid) or Has(pb, own)) then
+                local la, lb = List(pa, key), List(pb, key)
+                all[key].assignedSpells = lb
+                local at, ia = #lb + 1, Find(la, e.sid) or Find(la, own)
+                if ia then
+                    at = 1
+                    for i = ia - 1, 1, -1 do
+                        local x = Find(lb, la[i])
+                        if x then at = x + 1; break end
+                    end
+                end
+                table.insert(lb, at, ia and la[ia] or e.sid)
+            end
+        end
+    end
     -- One side of a bar: { order = { key, ... }, eff = { [key] = entry } }.
     local function Side(ns, prof, barKey, isB)
         local out = { order = {}, eff = {} }

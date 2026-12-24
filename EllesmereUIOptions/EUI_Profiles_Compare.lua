@@ -465,6 +465,8 @@ S.login = {
         ns.MigrateProfile(p)
         ns._abrInternals.EnsureGlowModeMigrated(p.display)
     end,
+    EllesmereUIMinimap = function(ns, p) ns.MigrateExtraBtns(p.minimap) end,
+    EllesmereUIBags = function(ns, p) ns.MigrateBankGrouping(p) end,
 }
 -- Runs them with the module's profile, look and Unlock Mode links on B
 -- (S.latches: Latch below); all of it is put back, an error included.

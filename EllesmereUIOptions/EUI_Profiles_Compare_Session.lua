@@ -1152,6 +1152,7 @@ Start = function(bName, keep)
         S.ovShow = S.view or S.ovOn
         BuildRootCopies()
         BuildSpellCopy()
+        Spells.FillDefaults()
         EllesmereUI.RunBudgeted(finish, 8, Step(function()
             if not StillValid() then End(); return end
             ComputeRootRaw()
