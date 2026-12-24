@@ -11714,19 +11714,12 @@ function Ghosts.Init()
     local SEC_OF = { moved = "place", size = "place", a = "a", b = "b", anchor = "anchor" }
     local LIST_W, ROW_H, HEAD_H, FOOT_H, GLIDE = 264, 20, 30, 36, 0.4
 
-    -- The filter box's rule (FilterKeeps, EUI_UnlockMode_Filter.lua): every
-    -- word in the name, as shown or untranslated.
+    -- The top bar's filter rule, on the name as shown or untranslated.
     function Map.Keeps(it)
-        if not view.words then return true end
-        local raw = bT.a.label[it.key] or bT.b.label[it.key]
+        local Keeps = EllesmereUI._unlockFilter.Keeps
+        if Keeps(view.words, it.label) then return true end
         local ok, plain = pcall(EllesmereUI.GetBarLabel or tostring, it.key)
-        local names = { it.label:lower(), tostring(raw or ok and plain or ""):lower() }
-        for _, name in ipairs(names) do
-            local all = true
-            for _, w in ipairs(view.words) do all = all and name:find(w, 1, true) ~= nil end
-            if all then return true end
-        end
-        return false
+        return Keeps(view.words, bT.a.label[it.key] or bT.b.label[it.key] or ok and plain or "")
     end
 
     -- The items, their sections and the order < > steps through. A chain stays
@@ -12481,7 +12474,9 @@ function Ghosts.Init()
         end
         return b
     end
-    -- A switch: cells side by side in one rounded frame.
+    -- The window's view switch: cells side by side in one rounded frame. Not
+    -- BuildSegmentedControl: two of them carry their box's look as a sample,
+    -- the names change with the profiles, and it fills the window's width.
     local function Switch(parent, defs, click)
         local sw = CreateFrame("Frame", nil, parent)
         sw:SetFrameLevel(parent:GetFrameLevel() + 1)
@@ -12512,23 +12507,23 @@ function Ghosts.Init()
         end
         return sw
     end
-    -- texts by mode; the cells share width w by their text, or take their own.
+    -- texts by mode; the cells share width w by their text.
     local function FitSwitch(sw, texts, samples, h, w)
         local sum, own = 0, {}
         for i, seg in ipairs(sw._segs) do
             seg._fs:SetText(texts[seg._mode])
-            own[i] = math.floor((seg._fs:GetStringWidth() or 40) + (samples and samples[seg._mode] and 32 or 18))
+            own[i] = math.floor((seg._fs:GetStringWidth() or 40) + (samples[seg._mode] and 32 or 18))
             sum = sum + own[i]
         end
-        local x, all = 0, w or sum
+        local x = 0
         for i, seg in ipairs(sw._segs) do
-            local cw = i == #sw._segs and all - x or math.floor(own[i] * all / sum)
+            local cw = i == #sw._segs and w - x or math.floor(own[i] * w / sum)
             seg:ClearAllPoints()
             seg:SetPoint("LEFT", sw, "LEFT", x, 0)
             seg:SetSize(cw, h)
             x = x + cw
         end
-        sw:SetSize(all, h)
+        sw:SetSize(w, h)
     end
     local function PaintSwitch(sw, mode)
         for _, seg in ipairs(sw._segs) do
@@ -12538,14 +12533,11 @@ function Ghosts.Init()
         end
     end
 
-    -- The filter's text as words (ParseFilter's rule). Only the window's own
-    -- box filters the map; the top bar's empties itself with the bar.
+    -- Only the window's own box filters the map; the top bar's empties itself
+    -- with the bar.
     function Map.ReadFilter()
-        local text, words = tostring(Map.box:GetText() or ""), nil
-        for w in text:lower():gmatch("%S+") do
-            words = words or {}
-            words[#words + 1] = w
-        end
+        local text = tostring(Map.box:GetText() or "")
+        local words = EllesmereUI._unlockFilter.Parse(text)
         Map.hint:SetShown(text == "")
         Map.clear:SetShown(text ~= "")
         local key = words and table.concat(words, " ") or ""
@@ -12566,7 +12558,7 @@ function Ghosts.Init()
             EllesmereUI.MakeRoundedCard(c, 0.2, 0.98, nil, 0.05, 0.06, 0.07)
             c._fs = {}
             local y = 12
-            for i, d in ipairs({ { "aold" }, { "b" }, { "b", true }, { "thin" }, { "ghost" }, {}, {}, {}, {}, {} }) do
+            for i, d in ipairs({ { "aold" }, { "b" }, { "b", true }, { "thin" }, { "ghost" }, {}, {}, {}, {}, {}, {} }) do
                 if i == 6 then y = y + 6 end
                 if d[1] then
                     local g = MakeBox(c, false)
@@ -12586,7 +12578,7 @@ function Ghosts.Init()
         end
         local w = 0
         for i, t in ipairs({ Lf("Place in '%1$s'", S.aName), Lf("Place in '%1$s'", S.bName), L("Size estimated"), L("Same place, another size"),
-            L("No difference in this list"), L("Double Click an element: move it in Edit Layout."), L("Drag the title: move this window."), L("Double Click the title: put it back."),
+            L("No difference in this list"), L("Positions are only shown, not imported: move the element in Edit Layout."), L("Double Click an element: move it in Edit Layout."), L("Drag the title: move this window."), L("Double Click the title: put it back."),
             L("Hold Shift: hide this window."), L("Escape: leave Unlock Mode.") }) do
             c._fs[i]:SetText(t)
             w = math.max(w, (c._fs[i]:GetStringWidth() or 0) + (i < 6 and 52 or 24))
@@ -12671,7 +12663,7 @@ function Ghosts.Init()
         local sbg = s:CreateTexture(nil, "BACKGROUND")
         sbg:SetAllPoints()
         sbg:SetColorTexture(0.02, 0.025, 0.03, 0.9)
-        EllesmereUI.MakeRoundedBorder(s, 1, 1, 1, 0.18, sbg)
+        local edge = EllesmereUI.MakeRoundedBorder(s, 1, 1, 1, 0.18, sbg)
         local icon = s:CreateTexture(nil, "ARTWORK")
         icon:SetSize(13, 13)
         icon:SetPoint("LEFT", s, "LEFT", 8, 0)
@@ -12693,8 +12685,8 @@ function Ghosts.Init()
         box:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
         box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
         -- A click anywhere else gives the keyboard back.
-        box:SetScript("OnEditFocusGained", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
-        box:SetScript("OnEditFocusLost", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+        box:SetScript("OnEditFocusGained", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN"); edge:SetColor(1, 1, 1, 0.4) end)
+        box:SetScript("OnEditFocusLost", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN"); edge:SetColor(1, 1, 1, 0.18) end)
         box:SetScript("OnHide", function(self) self:ClearFocus() end)
         box:SetScript("OnEvent", function(self) if not s:IsMouseOver() then self:ClearFocus() end end)
         Map.search, Map.box = s, box
@@ -12705,6 +12697,8 @@ function Ghosts.Init()
         local x = EllesmereUI.MakeFont(Map.clear, 12, nil, 1, 1, 1, 0.6)
         x:SetPoint("CENTER")
         x:SetText("x")
+        Map.clear:SetScript("OnEnter", function() x:SetTextColor(1, 1, 1, 1) end)
+        Map.clear:SetScript("OnLeave", function() x:SetTextColor(1, 1, 1, 0.6) end)
         Map.clear:SetScript("OnClick", function() box:SetText(""); box:ClearFocus() end)
         Map.clear:Hide()
         Map.scroll = CreateFrame("ScrollFrame", nil, p)
@@ -13048,7 +13042,7 @@ function Ghosts.Init()
         local w = it and math.min(math.ceil(bar._name:GetUnboundedStringWidth() or 0) + 2, 220) or 0
         bar._name:SetWidth(math.max(1, w))
         bar:SetWidth(bar._w + aw + (it and w + 10 or 0))
-        PaintSwitch(bar._sw, view.only and "only" or "all")
+        bar._paint()
         bar:SetShown(view.edit)
     end
 
@@ -13101,11 +13095,17 @@ function Ghosts.Init()
         bar._next = Button(bar, ">", L("Next difference"), function() Map.Step(1) end)
         bar._next:SetSize(26, 26)
         bar._next:SetPoint("LEFT", bar._at, "RIGHT", 6, 0)
-        bar._sw = Switch(bar, {
-            { mode = "only", tip = L("Shows only the selected element.") },
-            { mode = "all", tip = L("Shows every element: for snapping, anchoring and matching sizes.") },
-        }, function(mode) Map.Only(mode == "only") end)
-        FitSwitch(bar._sw, { only = L("Only This"), all = L("All Elements") }, nil, 26)
+        local sw, _, paint, cells = EllesmereUI.BuildSegmentedControl({
+            parent = bar, square = true, height = 26, width = 170, undo = false,
+            keys = { "only", "all" }, labels = { only = L("Only This"), all = L("All Elements") },
+            getChecked = function(mode) return (mode == "only") == view.only end,
+            onToggle = function(mode) Map.Only(mode == "only") end,
+        })
+        bar._sw, bar._paint = sw, paint
+        for mode, tip in pairs({ only = L("Shows only the selected element."),
+            all = L("Shows every element: for snapping, anchoring and matching sizes.") }) do
+            cells[mode]:HookScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, tip, { justify = "LEFT" }) end)
+        end
         bar._sw:SetPoint("LEFT", bar._next, "RIGHT", 10, 0)
         -- the selection's name last, as wide as its text (PaintBar)
         bar._name = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.95)
