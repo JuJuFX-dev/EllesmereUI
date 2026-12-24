@@ -1730,24 +1730,6 @@ function EllesmereUI.CompareCogRows(anchor)
     end
 end
 
--- Card lines: the setting, then A's and B's value under each profile's name.
--- A slot with one setting named like the slot skips the setting line.
-local function CardText(title, diffs)
-    local GREY, CMP = "|cffb4b4bc", CMP_HEX
-    local esc = Take.Esc
-    local lines = { "|cffffffff" .. esc(title) .. "|r" }
-    local aName, bName = esc(S.aName or "A"), esc(S.bName or "B")
-    for i = 1, #diffs do
-        local d = diffs[i]
-        if #diffs > 1 or d.part ~= title then
-            lines[#lines + 1] = esc(d.part)
-        end
-        lines[#lines + 1] = "   " .. GREY .. aName .. ":|r  " .. esc(d.a)
-        lines[#lines + 1] = "   " .. CMP .. bName .. ":  " .. esc(d.b) .. "|r"
-    end
-    return table.concat(lines, "\n")
-end
-
 -- diffs: { { part, a, b }, ... } in the slot's accessor order.
 -- own (Spells.MarkGlows): { bar, key, acts }, a row imported with its button.
 local function ShowMark(region, title, diffs, own)
@@ -1755,7 +1737,6 @@ local function ShowMark(region, title, diffs, own)
     m._diffs, m._title = diffs, title
     own = own or {}
     m._acts, m._cmpSpellBar, m._cmpSpellKey = own.acts, own.bar, own.key
-    m._card = CardText(title, diffs)
     m._hit:Show()
     m:Show()
     Take.SeatOvBadge(region, true)
@@ -4214,7 +4195,9 @@ function Take.MoreMark(sf)
         EllesmereUI.ShowWidgetTooltip(self, table.concat(names, "\n"), { justify = "LEFT" })
     end)
     btn:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-    m:SetScript("OnUpdate", function() if Take.ScrollOf(sf) ~= m._at then m.Look() end end)
+    sf:HookScript("OnVerticalScroll", function()
+        if sf._euiCmpMore == m and m:IsShown() and Take.ScrollOf(sf) ~= m._at then m.Look() end
+    end)
     sf._euiCmpMore = m
     local Pool = EllesmereUI._Pool
     if Pool and Pool.Gen and Pool.Gen(sf) then
