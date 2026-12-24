@@ -354,6 +354,9 @@ local function SideHolds(x, side, strict, at)
     if at then
         if v ~= nil and v == x[side] and x[side == "old" and "new" or "old"] == nil
             and type(x.key) == "number" and rawget(at, 1) ~= nil then return true end
+        -- none on this side, but the module's refresh made its own again (a
+        -- store it seeds): the other side's contents are no outside change
+        if v ~= nil and x[side] == nil then return Eq(v, x[side == "old" and "newC" or "oldC"]) end
         return Eq(v, x[side == "old" and "oldC" or "newC"])
     end
     if v ~= x[side] then return false end
@@ -845,7 +848,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
             -- step maps them too: its setters put a new color table per
             -- write, and undo must put the opening's table back (an older
             -- opening's step holds that one).
-            if diffOnly and (ident or group) then
+            if ident or (diffOnly and group) then
                 e.map = {}
                 e.snap = CopyMapped(root, e.map)
             else
@@ -1094,8 +1097,8 @@ end
 --- Without a step it keeps the value (get) or a copy of the root (deep, for
 --- a diff write), so _UndoInputEnd notifies a barrier only for a real change.
 --- Hand the result to _UndoInputEnd after the write (nil is fine).
---- ident: a diff write whose tables may move (a re-sort); undo puts the
---- same tables back, as for _UndoDoBegin.
+--- ident: a write whose tables may move (a re-sort) or be replaced; undo
+--- puts the same tables back, as for _UndoDoBegin.
 function EllesmereUI._UndoInputBegin(holder, frame, get, set, kind, fmt, deep, ident)
     local moved = holder and (holder._undoMod ~= EllesmereUI:GetActiveModule()
         or holder._undoPage ~= EllesmereUI:GetActivePage())

@@ -2601,6 +2601,10 @@ initFrame:SetScript("OnEvent", function(self)
                               ns.SetFillBlock(barId, blockId)
                               HardRefresh()
                           end
+                      end,
+                      -- Compare Profiles: only another block can take the role
+                      cmpNoImport = function(v)
+                          return not v and "This block is already the 'Fill Remaining Space' block. Check another block to move the role." or nil
                       end },
                     { type = "toggle", text = "Force Centered",
                       tooltip = "Pins this block to the exact center of the bar.",

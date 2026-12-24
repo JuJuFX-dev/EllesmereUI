@@ -223,16 +223,28 @@ function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text, gate)
     if #unnamed == 1 then values["s" .. unnamed[1]] = "Custom Color" end
     local acc = { type = "dropdown", text = text, values = values, order = order, cmpGate = gate, cmpSwatches = swatches,
         getValue = function()
-            local on = {}
+            local on, names, shown = {}, {}, false
             for _, i in ipairs(idx) do
                 local ok, a = pcall(swatches[i].refreshAlpha)
-                if ok and type(a) == "number" and a >= 0.99 then on[#on + 1] = "s" .. i end
+                if not ok or type(a) ~= "number" or a > 0.2 then shown = true end
+                if ok and type(a) == "number" and a >= 0.99 then
+                    on[#on + 1], names[#names + 1] = "s" .. i, EllesmereUI.L(values["s" .. i])
+                end
             end
-            return #on == 0 and "none" or table.concat(on, ",")
-        end }
+            -- All at the alpha of a row switched off (0.15; not chosen is 0.3):
+            -- no choice to read. A getter that raises is not compared.
+            if not shown then error("no choice shown", 0) end
+            if #on == 0 then return "none" end
+            local v = table.concat(on, ",")
+            -- several lit at once are one choice (Swing Timer's three bars)
+            if #on > 1 then values[v] = table.concat(names, ", ") end
+            return v
+        end,
+        -- no click turns every swatch off
+        cmpNoImport = function(v) return v == "none" and "Cannot be imported" or nil end }
     if type(frames) == "table" then
         acc.setValue = function(v)
-            local i = type(v) == "string" and tonumber(v:match("^s(%d+)$"))
+            local i = type(v) == "string" and tonumber(v:match("^s(%d+)"))   -- of several lit together the first
             local sc, f = i and swatches[i], i and frames[i]
             if not (sc and f) then return end
             if acc.getValue() == v then

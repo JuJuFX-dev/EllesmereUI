@@ -8064,7 +8064,7 @@ do
     end
 
     -- Writes items whose value in A still differs from B's. One plain
-    -- setting: a step of its own, as a click on its row (_UndoWrite). More:
+    -- setting: a step with its value, as a click on its row. More:
     -- one diff step over ImportRoot, as Apply to All records (undo writes
     -- back every key the setters changed, then runs the module refresh and
     -- the rows' own undoAfter); a setter that depends on another's state is
@@ -8093,11 +8093,25 @@ do
         local one = #live == 1 and not elements and #ovr == 0 and type(live[1].val[1]) ~= "table"
             and not live[1].spell and not live[1].whole
         if one then
+            -- over ImportRoot too, so the neighbours its setter resets come
+            -- back; not a row that asks first (its prompt records the step)
             local it = live[1]
-            EllesmereUI._UndoWrite(it.frame, it.get, it.set, it.kind, it.fmt, function()
-                Run(it)
-                Notify(it.frame)
-            end)
+            local root = not it.asks and ImportRoot(live, module) or nil
+            local u = EllesmereUI._UndoInputBegin(nil, it.frame, it.get, it.set, it.kind, it.fmt,
+                root and function() return root end, root ~= nil)
+            if root and u and u.fresh then
+                u.import, u.strictTx = true, true
+                local rowAfter = it.after or u.after
+                u.after = function()   -- the setter painted before they were back
+                    Refresh(module)
+                    if it.repaint then pcall(it.repaint) end
+                    if type(rowAfter) == "function" then pcall(rowAfter) end
+                end
+            end
+            Run(it)
+            Notify(it.frame)
+            EllesmereUI._UndoInputEnd(u)
+            if u and u.import then u.t = nil end   -- no slider drag merges into it
         else
             local root = ImportRoot(live, module)
             -- the override store joins the step (made first, so undo finds it)
