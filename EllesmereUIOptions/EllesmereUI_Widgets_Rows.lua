@@ -213,7 +213,8 @@ function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text, gate)
     for i, sc in ipairs(swatches) do
         if type(sc) == "table" and type(sc.onClick) == "function" and type(sc.refreshAlpha) == "function" then
             idx[#idx + 1] = i
-            local nm = EllesmereUI.SwatchName(sc.tooltip) or (type(sc.getValue) == "function" and Guess(sc))
+            local nm = EllesmereUI.SwatchName(sc.tooltip) or (sc.gradient and "Color Scale")
+                or (type(sc.getValue) == "function" and Guess(sc))
             if not nm then unnamed[#unnamed + 1] = i end
             values["s" .. i] = nm or ("Color " .. i)
             order[#order + 1] = "s" .. i
