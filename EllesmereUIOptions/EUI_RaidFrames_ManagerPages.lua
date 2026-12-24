@@ -4139,8 +4139,16 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 return p and type(p.bm2) == "table" and type(p.bm2.filters) == "table" and p.bm2.filters.list or {}
             end
             local function KeyOf(f) return type(f.preset) == "string" and "p:" .. f.preset or "n:" .. tostring(f.name) end
+            -- of several with one name the one used here
             local function Find(key)
-                for _, f in ipairs(Lib()) do if KeyOf(f) == key then return f end end
+                local first
+                for _, f in ipairs(Lib()) do
+                    if KeyOf(f) == key then
+                        if FilterGet(f.id) or FilterGet(f.id, true) then return f end
+                        first = first or f
+                    end
+                end
+                return first
             end
             -- Filled when Compare reads the boxes, which it does before the elements.
             local boxed = {}
@@ -4168,8 +4176,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     local key = KeyOf(f)
                     local lane = not (boxed[key] or seen[key] or ns.BM2_HiddenPresetFilter(f.id))
                         and (FilterGet(f.id, true) and "hide" or FilterGet(f.id) and "show") or nil
-                    seen[key] = true
                     if lane then
+                        seen[key] = true
                         -- without its number: A holds the filter under its own
                         local data = {}
                         for k, v in pairs(f) do if k ~= "id" then data[k] = v end end
@@ -4179,9 +4187,10 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 end
                 -- the spells of a filter both have (as ns.PABMP_CompareFilters): ticked ones count
                 wipe(seen)
-                for _, f in ipairs(Lib()) do
-                    local key = KeyOf(f)
+                for _, any in ipairs(Lib()) do
+                    local key = KeyOf(any)
                     if boxed[key] and not seen[key] then
+                        local f = Find(key)
                         local on, n = {}, 0
                         for id, v in pairs(f.spells or {}) do if v then on[id], n = true, n + 1 end end
                         out[#out + 1] = { key = "s:" .. key, text = EllesmereUI.Lf("Filter '%1$s': spells", f.name), value = on,

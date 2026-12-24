@@ -420,8 +420,8 @@ function ns.PABMP_CompareFilters(rgn, label, head, Get, Set)
         local out, seen = {}, {}
         for _, f in ipairs((ns.PAB_Filters and ns.PAB_Filters()) or {}) do
             local lane = not (boxed[f.name] or seen[f.name]) and Lane(f.id)
-            seen[f.name] = true
             if lane then
+                seen[f.name] = true
                 -- without its number: A holds the filter under its own
                 local data = {}
                 for k, v in pairs(f) do if k ~= "id" then data[k] = v end end
