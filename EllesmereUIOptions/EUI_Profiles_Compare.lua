@@ -1047,16 +1047,11 @@ local function ChipText(acc, p, full)
     return "{...}"
 end
 
--- A row differs only where its control would show something else: a slider
--- value both sides round to the same box text, a pixel slider at the same
--- screen pixel, a dropdown key both resolve to the same entry read as equal.
--- Multi-value getters other than colours compare by value only.
--- A swatch without opacity (hasAlpha false) counts by its colour alone: its
--- setter keeps the profile's own opacity, which has a control of its own.
--- An order accessor (cmpOrder, OrderAccessor in the checklist widgets):
--- only the keys both lists hold count, in each profile's order; nil in either
--- profile (the order takes no effect there) is no difference. Returns true and
--- both shared lists when they differ.
+-- A row differs only where its control would show something else (the same box
+-- text, screen pixel or dropdown entry reads as equal). A swatch without opacity
+-- (hasAlpha false) counts by its colour alone. An order (cmpOrder): only the
+-- keys both lists hold, nil in either profile is no difference; returns true
+-- and both shared lists when they differ.
 local function AccDiffers(acc, pa, pb)
     if acc.cmpOrder then
         local la, lb = pa and pa[1], pb and pb[1]
@@ -2916,7 +2911,10 @@ local function EnsureBanner()
 
     -- Import B's values on this page (Take.OpenDialog): icon, text and the
     -- page's difference count; dimmed at 0.
-    local take = BannerButton(box, 32, L("Import"), function() Take.OpenDialog() end)
+    local function Empty()
+        return S.passDone and (S.pageCount or 0) == 0 and not (Take.HasList and Take.HasList())
+    end
+    local take = BannerButton(box, 32, L("Import"), function() if not Empty() then Take.OpenDialog() end end)
     local ico = take:CreateTexture(nil, "OVERLAY")
     PP.Size(ico, 16, 16)
     PP.Point(ico, "LEFT", take, "LEFT", 9, 0)
@@ -2943,7 +2941,7 @@ local function EnsureBanner()
     PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
     take:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
-            local why = Take.Why and Take.Why()
+            local why = Take.Why and Take.Why() or Empty() and L("No differences on this page") or nil
             EllesmereUI.ShowWidgetTooltip(self, why or Lf("Import values from '%1$s'...", S.bName or "?"),
                 { justify = "LEFT", footer = not why and Take.HasList and Take.HasList()
                     and L("Includes this bar's spells and their order") or nil })
@@ -3040,8 +3038,6 @@ WindowFrame = function(on)
     end
     if winFrame then winFrame:SetShown(on) end
 end
-function Take.winFrame() return winFrame end
-function Take.banner() return banner end
 
 -- Unlock Mode anchors that differ, by name (the Unlock Mode row's tooltip).
 local function AnchorNames(raw)
@@ -3272,13 +3268,11 @@ do
     end
     -- CompareItems: elements a profile may have or lack, read under A and B.
     -- fn() -> { { key, text, value, chip, copy, idle, pairOnly, diffTip }, ... }
-    -- (idle: no effect there; pairOnly: compared only where both have it;
-    -- diffTip(aValue, bValue): the line's tooltip). Each differing one counts a row.
-    -- put(key, data) writes B's element into A (nil data removes it, for undo);
-    -- put = true: the checklist dropdown on rgn ticks its box. ready(key): a
-    -- reason A cannot take it now, or nil. menu: the dropdown lists the elements
-    -- only B has (EllesmereUI.CompareListExtras).
-    -- after: run by an import's undo and redo, for this row's boxes too.
+    -- (idle: no effect there; pairOnly: only where both have it; diffTip(a, b):
+    -- the line's tooltip). Each differing one counts a row. put(key, data) writes
+    -- B's into A (nil removes it, for undo; put = true: the checklist on rgn ticks
+    -- its box). ready(key): why A cannot take it now. menu: the dropdown lists what
+    -- only B has (CompareListExtras). after: run by an import's undo and redo.
     function EllesmereUI.CompareItems(rgn, label, fn, put, ready, menu, after)
         if type(rgn) ~= "table" or type(fn) ~= "function" then return end
         rawset(rgn, "_cmpItems", { text = label, fn = fn, put = put, ready = ready, menu = menu and true or nil, after = after })
@@ -8491,7 +8485,7 @@ do
     -- parent switch made takeable (before: takeable on the page before).
     -- added: the CDM bars this import brought ({ key, name, tip, never }), the
     -- first of them selected by now; withRows: settings came along.
-    local function Notice(taken, more, added, withRows)
+    local function Notice(taken, more, added, withRows, of)
         if not banner then return end
         local n = banner._takeNote
         if not n then
@@ -8511,6 +8505,7 @@ do
             elseif added and added[1].never then
                 t = withRows and Lf("Imported values and added '%1$s' (hidden), now selected here", name) or Lf("Added '%1$s' (hidden), now selected here", name)
             elseif added then t = withRows and Lf("Imported values and added '%1$s', now selected here", name) or Lf("Added '%1$s', now selected here", name)
+            elseif taken > 0 and (of or 0) > taken then t = Lf("Imported %1$d of %2$d settings from '%3$s'", taken, of, name)
             else t = taken > 0 and Lf("Imported values from '%1$s'", name) or L("Nothing could be imported") end
             if more == 1 then t = t .. "  " .. L("1 more row can be imported now")
             elseif more > 1 then t = t .. "  " .. Lf("%1$d more rows can be imported now", more) end
@@ -8576,7 +8571,12 @@ do
     -- quiet: the import only opened a row's own question (cmpAsks), whose
     -- answer writes later; no "nothing" note meanwhile.
     -- added: new CDM bars: the first is selected, its preview flashes once.
-    local function After(before, taken, rebuild, quiet, added, withRows)
+    -- items: what was asked for; taken counts the rows of it that hold B's now.
+    local function After(before, taken, items, rebuild, quiet, added, withRows)
+        local of, seen = 0, {}
+        for _, it in ipairs(items) do
+            if not seen[it.frame] then seen[it.frame], of = true, of + 1 end
+        end
         if added and EllesmereUI._setCDMBar then
             EllesmereUI._setCDMBar(added[1].key)
             rebuild = true
@@ -8588,7 +8588,7 @@ do
             for k in pairs(TakeableKeys(Take.PageSnap())) do
                 if not before[k] then more = more + 1 end
             end
-            Notice(taken, more, added, withRows)
+            Notice(taken, more, added, withRows, of)
             local pf = added and EllesmereUI._cdmHeaderPreview
             if pf and EllesmereUI.PlayWhiteFlash then EllesmereUI.PlayWhiteFlash(pf) end
         end)
@@ -8622,7 +8622,7 @@ do
         if not items or (title and slot.title ~= title) then return end
         local before = TakeableKeys(Take.PageSnap())
         local n, rebuild, wrote = Apply(items, region, Lf("Import from '%1$s'", ShortName(S.bName)))
-        if wrote then After(before, n, rebuild, n == 0 and #items == 1 and items[1].asks) end
+        if wrote then After(before, n, items, rebuild, n == 0 and #items == 1 and items[1].asks) end
     end
     -- direct (the card's buttons, which show every value already): no
     -- confirmation, unless the import removes an override or cannot be undone.
@@ -9200,7 +9200,7 @@ do
         headR:SetPoint("BOTTOMRIGHT", ln, "BOTTOMRIGHT", -6, 4)
         headR:SetWordWrap(false)
         ln._headR = headR
-        -- a line under a new bar: the spec, then its text (Take.SubLine)
+        -- a line under a new bar: the spec, then its text (Take.SubLines)
         for _, k in ipairs({ "_subN", "_subT" }) do
             local fs = EllesmereUI.MakeFont(ln, Take.FONT.sub, nil, 1, 1, 1, 1)
             fs:SetJustifyH("LEFT")
@@ -9510,7 +9510,7 @@ do
         ln._tipIdle = (ln._subT:GetUnboundedStringWidth() or 0) <= (ln._subT:GetWidth() or 0)
         if r.line then Take.PaintLink(r.line, lost and "lost" or on and "on" or "off") end
     end
-    -- The line's box: at its usual place, or small at x (Take.SubLine).
+    -- The line's box: at its usual place, or small at x (Take.SubLines).
     function Take.SeatBox(ln, x, alpha)
         local sz = x and Take.BOX_S or Take.BOX
         if ln._boxSz ~= sz then
@@ -10208,7 +10208,7 @@ do
             b.tip = Take.TipLine(Take.TIP_NAME, b.name) .. (#b.tips > 0 and ("\n" .. table.concat(b.tips, "\n")) or "")
         end
         if wrote then
-            After(before, n, rebuild, n == 0 and #items == 1 and items[1].asks, #added > 0 and added or nil, withRows)
+            After(before, n, items, rebuild, n == 0 and #items == 1 and items[1].asks, #added > 0 and added or nil, withRows)
         end
     end
 
@@ -10746,9 +10746,8 @@ end
 --  Debuff Manager, Player Aura Bars): a pale tile at the list's end. A page
 --  registers EllesmereUI._compareTiles[folder][page] = { entries(profile) ->
 --  { key, bucket, src, name, group (inherited: its name), kind }, face(src),
---  why(e), room(bucket), rows(e) (dialog notes; { anchor = name, key }: the
---  entry it is anchored to, only in B too), with(e), has(e), add(e), settle(e), after, keep,
---  title, new } and draws them with EllesmereUI.CompareGhostTiles.
+--  why(e), room(bucket), rows(e) (dialog notes; { anchor = name, key }), with(e),
+--  has(e), add(e), settle(e), after, keep, title, new }.
 -------------------------------------------------------------------------------
 Take.tilesDrawn = {}
 function Take.TilePage()
