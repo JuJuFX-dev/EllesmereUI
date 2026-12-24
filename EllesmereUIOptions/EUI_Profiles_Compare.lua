@@ -99,6 +99,7 @@ local S = {
     rows = {},           -- folder -> page -> { n, labels[, variants] } (row counts)
     passDirty = {},      -- folder -> true: written to, count its pages again
     passDone = false,    -- the first row pass has finished
+    same = false,        -- and it found no difference anywhere (PushCounts)
     cancelPass = nil,    -- stops the running row pass
     swapped = nil,       -- db -> real profile while UnderB runs
     pageCount = 0,
@@ -2872,6 +2873,7 @@ local function EnsureBanner()
     HoverTip(box, function()
         return Lf("Comparing '%1$s' with '%2$s'", S.aName or "?", S.bName or "?"),
             L("Hover a marked setting to see and import values. Positions are listed at Unlock Mode in the sidebar.")
+                .. "\n" .. L("Closing this window ends the comparison.")
     end)
     local pillA = ProfilePill(box, false)
     pillA:SetPoint("LEFT", bannerText, "RIGHT", 12, 0)
@@ -3067,7 +3069,8 @@ local function UpdateBanner(excluded)
     local h = banner._onlyBHint
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local r = h and not excluded and S.rows[module or ""] and S.rows[module][page or ""]
-    if r and r.emptyA then
+    r = r and r.emptyA and r or nil
+    if r then
         local names = {}
         for i, e in ipairs(r.onlyB) do
             if i > 12 then names[i] = Lf("and %1$d more", #r.onlyB - 12); break end
@@ -3076,10 +3079,21 @@ local function UpdateBanner(excluded)
         h._tip = Take.OnlyTag(true, true) .. "\n" .. table.concat(names, "\n")
         h._tipFoot = #r.onlyB == 1 and L("1 entry") or Lf("%1$d entries", #r.onlyB)
         h._text:SetText(Lf("%1$d only in '%2$s'", #r.onlyB, ShortName(S.bName)))
-        h:SetTextWidth(h._text:GetUnboundedStringWidth() or 0)
-        h:Show()
+        h._text:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
     elseif h then
-        h:Hide()
+        -- Beside a page that is not compared (the start is on one): what to do
+        -- next. Two equal profiles say so on every page.
+        local text = S.passDone and S.same and L("No differences found")
+            or excluded and (S.passDone and L("Open a module on the left: the numbers show where the profiles differ.")
+                or L("Counting differences...")) or nil
+        h._tip, h._tipFoot = L("Closing this window ends the comparison."), nil
+        h._text:SetText(text or "")
+        h._text:SetTextColor(S.passDone and CMP_R or 1, S.passDone and CMP_G or 1, S.passDone and CMP_B or 1, S.passDone and 1 or 0.55)
+        r = text
+    end
+    if h then
+        h:SetTextWidth(h._text:GetUnboundedStringWidth() or 0)
+        h:SetShown(r and true or false)
     end
     if banner.FitBox then banner.FitBox() end   -- after the hint: it takes room
 end
@@ -7478,6 +7492,10 @@ local function PushCounts(clear)
         details["_EUIUnlock"] = { title = L("Unlock Mode"), pages = {}, labels = {}, extra = unlockLines,
             list = unlockList }
     end
+    S.same = next(S.rows) ~= nil
+    for _, n in pairs(counts) do if n > 0 then S.same = false end end
+    for _, d in pairs(details) do if d.entries or d.notes then S.same = false end end
+    for _, pages in pairs(S.rows) do for _, r in pairs(pages) do if r.emptyA then S.same = false end end end
     fn(counts, details)
     UpdateSelectorBadges()
 end
