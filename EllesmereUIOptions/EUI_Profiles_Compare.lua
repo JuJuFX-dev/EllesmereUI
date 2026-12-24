@@ -357,12 +357,91 @@ function EllesmereUI.CompareSpellDiff(a, b)
     return table.concat(lines, "\n")
 end
 
+-- The one-time steps a module runs at login on the profile in use only (style
+-- seeds, conversions): B's copy gets them from the module's own functions, or
+-- a profile not used since would show them as differences. A step added to a
+-- module's login belongs here too. Each is stamped or can run again.
+S.login = {
+    EllesmereUIRaidFrames = function(ns, p)
+        if ns.RF_Stock() then ns.RF_SeedStock(p, ns.RF_Style()) end
+        ns.RF_MigrateSmRaidBar(p)
+        ns._NormalizePartySyncSections()
+        ns._NormalizeTierOffsetAnchors()
+    end,
+    EllesmereUIUnitFrames = function(ns, p)
+        if ns.UF_Blizz() then ns.UF_SeedStock(p, ns.UF_Style(), ns.UF_Forever()) end
+        -- Player Aura Bars' first start (CreateBars): Blizzard's Edit Mode
+        -- layout, the same for every profile, and the older module's look
+        local s, I = p.playerAuraBars, rawget(ns, "_pabInternals")
+        if type(s) ~= "table" or not I then return end
+        if not s.pabEnableSeeded then
+            s.pabEnableSeeded = true
+            local old = p.playerAuras
+            if s.enabled == nil and type(old) == "table" and old.enabled == true then s.enabled = true end
+        end
+        if s.enabled == true then I.SeedDefaultBuffsDebuffsFromLegacySources(s) end
+    end,
+    EllesmereUINameplates = function(ns, p)
+        if ns.NP_Blizz() then ns.NP_SeedStock(p) end
+        if ns.NP_Classic() then ns.NP_SeedClassic(p) end
+        if ns.NP_Forever() then ns.NP_SeedForever(p) end
+    end,
+    EllesmereUIResourceBars = function(ns, p)
+        if ns.ERB_CastBlizz() then ns.ERB_SeedStockCast(p.castBar) end
+        if ns.ERB_BarsClassic() then ns.ERB_SeedStockBars(p, "classic") end
+    end,
+    EllesmereUIDamageMeters = function(ns, p)
+        if ns.DMClassic() then ns.DMSeedClassic(p.dm) end
+    end,
+    EllesmereUICooldownManager = function(ns, p)
+        if not (p.cdmBars and p.cdmBars.enabled) then return end
+        ns.MigrateAlwaysShowBuffsToPerBar()
+        ns.MigrateCustomBuffBarsToBuffBars()
+    end,
+}
+-- Runs them with the module's profile, look and Unlock Mode links on B
+-- (S.latches: Latch below); all of it is put back, an error included.
+function S.RunLogin(folder, copy)
+    local fn, ns = S.login[folder], EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[folder]
+    if not (fn and copy and type(ns) == "table") or S.swapped then return end
+    local saved, links = {}, {}
+    for _, db in ipairs(Registry() or {}) do
+        if db.folder == folder and type(db.profile) == "table" then
+            saved[db] = db.profile
+            db.profile = copy
+        end
+    end
+    local I = rawget(ns, "_npInternals")
+    local setNP = type(I) == "table" and rawget(I, "SetProfile")
+    if setNP then pcall(setNP, copy) end
+    local layout = folder == "EllesmereUIResourceBars" and S.bRoot and S.bRoot.unlockLayout
+    if type(layout) == "table" then
+        for k, from in pairs({ unlockAnchors = "anchors", unlockWidthMatch = "widthMatch", unlockHeightMatch = "heightMatch",
+            unlockWidthMatchExtra = "widthMatchExtra", unlockHeightMatchExtra = "heightMatchExtra" }) do
+            links[k] = EllesmereUIDB[k] or false
+            EllesmereUIDB[k] = layout[from] or {}
+        end
+    end
+    local latch = S.latches.Take(saved)
+    local ok, err = pcall(fn, ns, copy)
+    S.latches.Put(latch)
+    for k, v in pairs(links) do EllesmereUIDB[k] = v or nil end
+    for db, real in pairs(saved) do
+        db.profile = real
+        if setNP then pcall(setNP, real) end
+    end
+    -- Raid Frames keeps per-section flags read from the profile
+    if folder == "EllesmereUIRaidFrames" and ns._RefreshProxyModes then ns._RefreshProxyModes() end
+    if not ok then geterrorhandler()(err) end
+end
+
 -- A module whose profiles number their entries themselves (Data Bars) gives
 -- B's copy A's numbers (EllesmereUI._compareAlign[folder](copy, live, B's root)):
 -- on every build of a copy, and again after a change in A. fn returns old
 -- number -> new and the Unlock Mode key prefixes these numbers follow; the
 -- runs add up in S.renum, from B's stored number to the current one.
 local function AlignCopy(folder, copy)
+    S.RunLogin(folder, copy)
     local fn = copy and EllesmereUI._compareAlign and EllesmereUI._compareAlign[folder]
     if not fn then return end
     local ok, map, prefixes = pcall(fn, copy, LiveProfileOf(folder), S.bRoot)
@@ -677,6 +756,7 @@ do
         if not rec then return end
         for i = 1, #rec do rec[i][1][rec[i][2]] = rec[i][3] end
     end
+    S.latches = Latch
 end
 
 -------------------------------------------------------------------------------
@@ -5802,7 +5882,7 @@ do
         if not def then return end
         local nb = DC(def)
         nb.visibilityOverride = nil   -- B's override marker; no override comes along
-        -- the old Auras type: what MigrateCustomBuffBarsToBuffBars does to it
+        -- the old Auras type, left where B has the module off (S.login)
         if nb.barType == "custom_buff" then nb.barType = "buffs" end
         -- nb.overflowTarget: maybe a bar of the same import (CdmBarsSettle)
         if type(nb.anchorTo) == "string" and not CDM_FIXED[nb.anchorTo] and nb.anchorTo:sub(1, 4) ~= "erb_" then nb.anchorTo = "none" end
