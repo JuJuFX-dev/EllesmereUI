@@ -6,6 +6,58 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  one synchronous call under pcall (UnderB) and is restored on every path: a
 --  swap that outlived the call would let logout, harvest or sync save B as A.
 -------------------------------------------------------------------------------
+--  For module authors: what a page tells Compare  -- eui-style: allow comment-budget
+--  Factory rows, their cogs, inline swatches and gradients count by
+--  themselves. Everything below is for the rest; without it a setting is
+--  silently not compared (/run EllesmereUI.CompareUnread() while comparing
+--  lists those). Each function is described where it is defined.
+--
+--  A setting no factory control holds:
+--    CompareCheckItems   a checklist             CompareGridCell   a checkbox grid's box
+--    CompareSetting      behind a button         CompareItems      entries a profile may lack
+--    row.cmpRows, opts.cmpRows   the rows of a cog's own popup
+--    region._cmpCfg      a cfg (or a function making it) in the place of the
+--                        slot's _captureCfg, which stays Spec Overrides'
+--    cfg.cmpCfg          the same for one setting inside a cfg
+--
+--  Fields of a setting's cfg (the first three run under each profile):
+--    cmpShown()    false: not on screen there, reads as unset
+--    cmpGate()     compared while true in A or B, imported only where true in A
+--    cmpUsed()     colors: false: stored but without effect, counts only where B
+--                  uses it (CompareColorUsed for an inline swatch)
+--    cmpGone(v)    this value means "nothing here"
+--    cmpOrder()    a checklist row's drag order: only keys both profiles have count
+--    cmpPre        the name before the setting's own on the card
+--    cmpNoImport   a reason, or function(bValue) -> reason or nil
+--    cmpAsks       true, or function(bValue): the setter opens a question
+--    cmpWhole      the setter writes several keys: undo covers the profile
+--  The other cmp* and _cmp* names are set by the widgets and by this file.
+--
+--  A page:
+--    CompareRebind(fn)   the getters keep a profile table in an upvalue
+--    CompareRowMark, CompareGateRows   rows of an entry that is off or missing
+--    CompareTrackMenu    its own selector menu; its rows: CompareMenuNote, -Tip,
+--                        -Extras, -Strike, CompareExtraRow
+--    _comparePrebuild    true in Compare's hidden build. Skip a part with
+--                        "_prebuilding and not _comparePrebuild", never with
+--                        _prebuilding alone, or its rows count only once opened
+--    RegisterModule: accountWide (true or { [page] = true }: locked),
+--    compareRootPages, compareReadPage (EllesmereUI_GlobalSearch.lua)
+--
+--  Tables on EllesmereUI, by module folder, all optional:
+--    _comparePreview     repaints the page's preview (Hold to Peek);
+--                        _comparePreviewPages: { [page] = true }, only these
+--    _compareAlign       (copy, live, bRoot): numbers B's entries as A does
+--    _compareAfter       refills runtime tables from A after a read under B
+--    _compareBars        entries only in B, for the import dialog
+--    _compareCards, _compareTiles   [folder][page]: the same drawn on the page
+--    _compareUnlockElements   (any key) the frames of the profile in use for the
+--      map, as a list, read only, UIParent units. key; label, w, h; est: the size is an
+--      estimate; point, relPoint, x, y; off: no frame in this profile; own: the
+--      spot is this line's, not the registered element's; scale: the frame's
+--      own scale; ins: { left, right, top, bottom } between frame and visible
+--      art; place(pos): pos moved to where the module really puts the frame
+-------------------------------------------------------------------------------
 local _, ns = ...
 local PP = EllesmereUI.PanelPP
 local L, Lf = EllesmereUI.L, EllesmereUI.Lf
