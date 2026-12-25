@@ -591,8 +591,16 @@ function Take.PreviewGuard()
         if #rows > 0 then EllesmereUI.ShowCompareList(g._cnt, Take.Differ(#rows), rows, { head = EllesmereUI.L("Entry") }) end
     end)
     g._cnt:SetScript("OnLeave", function() EllesmereUI.HideCompareList() end)
-    g._specBrd = CreateFrame("Frame", nil, g)
-    g._specBrd:EnableMouse(false)
+    -- Editing Spec's frame (Take.LiftSpec) takes the mouse for the field, which
+    -- stays in the clipped scroll area below the cover
+    g._specBrd = CreateFrame("Button", nil, g)
+    for _, ev in ipairs({ "OnEnter", "OnLeave", "OnClick" }) do
+        g._specBrd:SetScript(ev, function(_, ...)
+            local btn = Take.specUp and Take.specUp.btn
+            local fn = btn and btn:GetScript(ev)
+            if fn then fn(btn, ...) end
+        end)
+    end
     g._specLine = EllesmereUI.MakeRoundedBorder(g._specBrd, 1, 1, 1, 1)
     g._specBrd:Hide()
     g:Hide()
