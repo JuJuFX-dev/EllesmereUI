@@ -1613,12 +1613,21 @@ end
 
 --- Compare Profiles: the group another profile's custom manager (dm: the
 --- Debuff Manager) goes into: the one whose manager the current spec uses, else
---- its owning group, as SpecOverrides_ImportOverride; nil: none holds the spec.
---- Returns the group and the spec.
-function EllesmereUI.SpecOverrides_ManagerGroup(dm)
+--- of the groups holding the spec the one called name (the other profile's), the
+--- one with this spec alone, the owning one; nil: none holds it. Returns the
+--- group and the spec.
+function EllesmereUI.SpecOverrides_ManagerGroup(dm, name)
     local sid, owner = _activeSpec or CurrentSpecID(), nil
     if dm then owner = DmOwnerGid(sid) else owner = BmOwnerGid(sid) end
-    return owner and GroupById(owner) or EllesmereUI.SpecOverrides_OwningGroupFor(sid), sid
+    if owner then return GroupById(owner), sid end
+    local best, rank
+    for _, g in ipairs(GetGroups() or {}) do
+        for _, id in ipairs(g.specs or {}) do
+            local r = id == sid and (g.name == name and 3 or #g.specs == 1 and 2 or 1)
+            if r and (not rank or r > rank) then best, rank = g, r end
+        end
+    end
+    return best, sid
 end
 
 --- The tables SpecOverrides_ImportManager writes, for its undo step (made here
@@ -1634,7 +1643,7 @@ end
 --- Stores only: the base managers are live meanwhile (SpecOverrides_BaseManagers),
 --- their release paints it. Returns the group's id.
 function EllesmereUI.SpecOverrides_ImportManager(dm, layer, from)
-    local g, sid = EllesmereUI.SpecOverrides_ManagerGroup(dm)
+    local g, sid = EllesmereUI.SpecOverrides_ManagerGroup(dm, from.name)
     local stores = EllesmereUI.SpecOverrides_ManagerStores(dm)
     if not (sid and stores[1] and stores[2]) then return nil end
     if not g then
@@ -1648,11 +1657,14 @@ function EllesmereUI.SpecOverrides_ImportManager(dm, layer, from)
     return g.id
 end
 
---- True when group gid holds more than that manager: overrides, a custom Unlock
---- Mode or the other manager (undo would leave them without their group).
-function EllesmereUI.SpecOverrides_GroupUsed(gid, dm)
+--- True when group gid holds more than that manager and the overrides came
+--- names (keys): others, a custom Unlock Mode or the other manager (undo would
+--- leave them without their group).
+function EllesmereUI.SpecOverrides_GroupUsed(gid, dm, came)
     for _, e in ipairs(I.GetStore() or {}) do
-        if e.group == gid then return true end
+        for fkey in pairs(e.group == gid and e.values and e.values.default or {}) do
+            if not came[fkey] then return true end
+        end
     end
     local s
     if dm then s = GetBmStore() else s = GetDmStore() end

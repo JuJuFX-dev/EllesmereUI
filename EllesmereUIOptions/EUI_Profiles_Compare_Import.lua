@@ -604,7 +604,10 @@ do
         else
             local root = ImportRoot(live, module)
             -- the override store joins the step (made first, so undo finds it)
-            local prof = #ovr > 0 and root and EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+            -- (it.stores: an item that writes overrides besides its own)
+            local stores = #ovr > 0
+            for _, it in ipairs(live) do stores = stores or it.stores or false end
+            local prof = stores and root and EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
             if prof then
                 prof.specOverrides = prof.specOverrides or {}
                 root[#root + 1] = prof.specOverrides
@@ -632,7 +635,7 @@ do
                     end
                 end
                 for _, f in ipairs(afters) do pcall(f) end
-                if #ovr > 0 and EllesmereUI.SpecOverrides_StoreChanged then pcall(EllesmereUI.SpecOverrides_StoreChanged) end
+                if stores and EllesmereUI.SpecOverrides_StoreChanged then pcall(EllesmereUI.SpecOverrides_StoreChanged) end
             end
             -- an item's guard (a CDM bar's): false takes the step out of undo
             local function Root()
@@ -677,7 +680,7 @@ do
             -- In that view already: out and back in, which tidies the store (new
             -- defaults, entries no group holds) inside this step instead of when
             -- the window closes, so undo still finds what the import left.
-            if #ovr > 0 and EllesmereUI.SpecOverrides_ResumeDefaultView then
+            if stores and EllesmereUI.SpecOverrides_ResumeDefaultView then
                 if ViewActive() then pcall(EllesmereUI.SpecOverrides_SuspendDefaultView) end
                 pcall(EllesmereUI.SpecOverrides_ResumeDefaultView)
             end

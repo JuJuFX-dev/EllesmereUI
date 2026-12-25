@@ -1144,11 +1144,12 @@ do
     --- Why a value cannot go into the current spec's override group of the
     --- active profile, or nil: a code ("nospec", "nogroup", "blocked",
     --- "conflict", "cond") and, where it has one, the reason text. section:
-    --- the setting's section name (excluded contexts).
-    function EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, section)
+    --- the setting's section name (excluded contexts). group: another group
+    --- than the owning one (a custom manager's, SpecOverrides_ManagerGroup).
+    function EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, section, group)
         local sid = _activeSpec or CurrentSpecID()
         if not sid then return "nospec", L("No spec known yet") end
-        local g = EllesmereUI.SpecOverrides_OwningGroupFor(sid)
+        local g = group or EllesmereUI.SpecOverrides_OwningGroupFor(sid)
         if not g then return "nogroup" end
         local folder, path = SplitFKey(fkey or "")
         local num = false
@@ -1179,12 +1180,13 @@ do
     --- slot's entry as a capture finds it (meta: slotLabel, module, page,
     --- section, cfg = the slot's capture cfg, for one that was renamed or moved
     --- since), else a new one, its default seeded as a capture seeds it.
+    --- meta.group: the group, where it is not the owning one.
     --- Writes into the existing tables (undo replays by identity); the live
     --- value is not touched. Returns true when written.
     function EllesmereUI.SpecOverrides_ImportOverride(fkey, raw, meta)
         meta = meta or {}
-        if EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, meta.section) then return false end
-        local g = EllesmereUI.SpecOverrides_OwningGroupFor(_activeSpec or CurrentSpecID())
+        if EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, meta.section, meta.group) then return false end
+        local g = meta.group or EllesmereUI.SpecOverrides_OwningGroupFor(_activeSpec or CurrentSpecID())
         local store = GetStore(true)
         if not (g and store) then return false end
         local e = EntryOwning(fkey)

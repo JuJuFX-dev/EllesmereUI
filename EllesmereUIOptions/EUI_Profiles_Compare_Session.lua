@@ -683,13 +683,36 @@ function Take.UnderTargets(list, t)
     for _, e in ipairs(list) do if not done[e] then e.under = nil; Put(e) end end
     return out
 end
+-- B's overrides for the current spec made on a manager's page (the Debuff
+-- Manager's Base Icons: no part of the manager itself, but edited with it) that
+-- A does not hold: { fkey, val, label, meta } each.
+function Take.ManagerOverrides(folder, page)
+    local Layer, out, seen = EllesmereUI.SpecOverrides_OverrideLayer, {}, {}
+    if not (Layer and S.bRoot) then return out end
+    local a, b = Layer(folder), Layer(folder, S.bRoot, S.bGid, true)
+    for _, x in ipairs(S.bRoot.specOverrides or {}) do
+        if x.module == folder and x.page == page then
+            for fk in pairs(x.values and x.values.default or {}) do
+                if b[fk] ~= nil and not seen[fk] and not EllesmereUI.CompareSameDeep(a[fk], b[fk]) then
+                    seen[fk] = true
+                    out[#out + 1] = { fkey = fk, val = b[fk], label = tostring(x.slotLabel or x.label or "?"),
+                        meta = { slotLabel = x.slotLabel, module = folder, page = page, section = x.section } }
+                end
+            end
+        end
+    end
+    table.sort(out, function(p, q) return p.fkey < q.fkey end)
+    return out
+end
+
 -- The dialog's line of the custom manager B has (Take.Manager): imported
 -- whole, into the group of the current spec.
 function Take.ManagerSlot(e, t)
     local m, slot = e.t, { title = e.name, frame = _G.EllesmereUIFrame, items = {}, note = EllesmereUI.L("Imported whole") }
     local rows, others, g, sid, gid = {}, {}, nil, nil, nil
+    local came, ovs = {}, Take.ManagerOverrides(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage())
     if not e.why then
-        g, sid = EllesmereUI.SpecOverrides_ManagerGroup(m.dm)
+        g, sid = EllesmereUI.SpecOverrides_ManagerGroup(m.dm, e.sub)
         if not g then
             rows[1] = { text = EllesmereUI.Lf("Creates the override group '%1$s' with this spec only", e.sub) }
             for _, x in ipairs(S.aRoot.specOverrideGroups or {}) do
@@ -706,6 +729,17 @@ function Take.ManagerSlot(e, t)
             end
         end
         if e.a then rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Takes the place of the one from '%1$s'", tostring(e.a.name or "?")) } end
+        local names, stay, had = {}, {}, {}
+        for _, o in ipairs(ovs) do
+            -- another group of the spec overrides it already
+            if g and EllesmereUI.SpecOverrides_ImportOverrideBlocked(o.fkey, o.meta.section, g) then
+                o.skip = true
+                if not had[o.label] then stay[#stay + 1] = L(o.label) end
+            elseif not had[o.label] then names[#names + 1] = L(o.label) end
+            had[o.label] = true
+        end
+        if #names > 0 then rows[#rows + 1] = { text = EllesmereUI.Lf("Also takes its overrides: %1$s", table.concat(names, ", ")) } end
+        if #stay > 0 then rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Not taken, another group overrides it: %1$s", table.concat(stay, ", ")) } end
         local new, other = m.filters(e.src, e.copy)
         for _, n in ipairs(new) do
             rows[#rows + 1] = { text = EllesmereUI.Lf("Also adds the filter '%1$s' to '%2$s'", n, S.aName or "?") }
@@ -722,7 +756,8 @@ function Take.ManagerSlot(e, t)
         get = Has, keep = t.keep,
         deepFn = function() return EllesmereUI.SpecOverrides_ManagerStores(m.dm) end,
         -- no undo once the group it made holds overrides or another layout of its own
-        guard = function() return g ~= nil or gid == nil or not EllesmereUI.SpecOverrides_GroupUsed(gid, m.dm) end,
+        guard = function() return g ~= nil or gid == nil or not EllesmereUI.SpecOverrides_GroupUsed(gid, m.dm, came) end,
+        stores = #ovs > 0,
         after = t.after,
         last = function()
             Take.ManagerReset()
@@ -732,6 +767,12 @@ function Take.ManagerSlot(e, t)
         set = function(v)
             if v ~= true or Has() then return end
             gid = EllesmereUI.SpecOverrides_ImportManager(m.dm, m.put(e.src, e.copy), e.b)
+            for _, o in ipairs(gid and ovs or {}) do
+                if not o.skip then
+                    came[o.fkey], o.meta.group = true, EllesmereUI.SpecOverrides_GroupById(gid)
+                    EllesmereUI.SpecOverrides_ImportOverride(o.fkey, o.val, o.meta)
+                end
+            end
             Take.ManagerReset()
         end }
     return slot
