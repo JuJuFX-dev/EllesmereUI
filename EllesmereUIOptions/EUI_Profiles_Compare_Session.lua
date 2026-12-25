@@ -83,7 +83,11 @@ local PeekKeep = { open = {} }
 -- True while Hold to Peek is held: no gold override borders (RequestGoldWalk).
 function EllesmereUI.ComparePeeking() return S.peeking and true or false end
 function PeekKeep.GoldBack()
-    if EllesmereUI.SpecOverrides_RequestGoldWalk then EllesmereUI.SpecOverrides_RequestGoldWalk() end
+    if EllesmereUI.SpecOverrides_RequestGoldWalk then EllesmereUI.SpecOverrides_RequestGoldWalk(true) end
+end
+-- The outlines a peek's build made, on whole pixels in the frame it shows.
+function PeekKeep.Seat()
+    if EllesmereUI.SeatNewLayers then EllesmereUI.SeatNewLayers() end
 end
 -- True while Hold to Peek shows an entry only A has (StartPeek).
 function EllesmereUI.ComparePeekGone()
@@ -232,6 +236,7 @@ StartPeek = function()
         end
     end
     ApplyStrikes()
+    PeekKeep.Seat()
 end
 
 StopPeek = function()
@@ -256,6 +261,7 @@ StopPeek = function()
     local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
     if repaint then pcall(repaint) end
     PeekKeep.GoldBack()   -- also when the page was not built again
+    PeekKeep.Seat()
     -- marked above already, except the Cooldown Manager's icons: drawn again since
     if not built or EllesmereUI:GetActiveModule() == CDM_FOLDER then RequestWalk() end
 end

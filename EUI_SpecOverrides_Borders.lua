@@ -693,10 +693,11 @@ local function GoldWalk(frame, forceOff, condGid, condName)
 end
 
 local _goldWalkQueued = false
-RequestGoldWalk = function()
-    if _goldWalkQueued then return end
-    _goldWalkQueued = true
-    C_Timer.After(0, function()
+-- now: walked at once, a queued walk with it (the end of a Compare peek).
+RequestGoldWalk = function(now)
+    if _goldWalkQueued and not now then return end
+    local function Walk()
+        if not _goldWalkQueued then return end
         _goldWalkQueued = false
         local root = _G.EllesmereUIFrame
         if not (root and root:IsShown()) then return end
@@ -728,7 +729,9 @@ RequestGoldWalk = function()
             EndTrace()
             if not ok and err then geterrorhandler()(err) end
         end
-    end)
+    end
+    _goldWalkQueued = true
+    if now then Walk() else C_Timer.After(0, Walk) end
 end
 SetRequestGoldWalk(RequestGoldWalk)
 EllesmereUI.SpecOverrides_RequestGoldWalk = RequestGoldWalk   -- Compare Profiles: a peek's end
