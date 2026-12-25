@@ -131,6 +131,8 @@ do
         glowOnCD = "Glow (On CD)" }
     local function ModProf(isB)
         if isB then
+            -- the copy: a stored profile lacks what equals a default, also the keys of its first bars
+            if S.copies[CDM_FOLDER] then return S.copies[CDM_FOLDER] end
             local a = S.bRoot and S.bRoot.addons
             return type(a) == "table" and a[CDM_FOLDER] or nil
         end
@@ -139,8 +141,7 @@ do
         end
     end
     local function BarData(ns, barKey, isB)
-        if not isB then return ns.barDataByKey and ns.barDataByKey[barKey] end
-        local p = ModProf(true)
+        local p = ModProf(isB)
         local bars = type(p) == "table" and type(p.cdmBars) == "table" and p.cdmBars.bars
         for _, bd in ipairs(type(bars) == "table" and bars or {}) do
             if type(bd) == "table" and bd.key == barKey then return bd end

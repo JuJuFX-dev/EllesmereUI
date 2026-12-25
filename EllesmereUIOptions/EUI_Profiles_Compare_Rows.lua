@@ -1490,6 +1490,8 @@ local function OnPassPage(token, folder, page, key, cfgs, entry)
     if token ~= S.token then return end
     local ex = Excluded(folder)
     if ex == true or (type(ex) == "table" and ex[page]) then return end
+    -- the list of hidden spells: no bar of the menu, filled per character
+    if folder == CDM_FOLDER and key == "__ghost_cd" then return end
     if entry then
         cfgs = {}
         if entry.wrapper then CollectCfgs(entry.wrapper, cfgs) end

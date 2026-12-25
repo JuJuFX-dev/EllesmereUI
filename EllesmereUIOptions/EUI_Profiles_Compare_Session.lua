@@ -990,9 +990,6 @@ local function InstallHooks()
     -- Not while Unlock Mode opens (it hides the panel): compare keeps running
     -- and shows its ghosts there (Ghosts.OnUnlock ends it if the panel stays shut).
     EllesmereUI:RegisterOnHide(function()
-        -- a hidden interface (Alt+Z, a cinematic) leaves the panel shown
-        local mf = EllesmereUI._mainFrame
-        if mf and mf:IsShown() then return end
         if not Ghosts.UnlockOpen() then End() end
     end)
     if EllesmereUI.RegisterUnlockModeListener then
@@ -1105,6 +1102,9 @@ Start = function(bName, keep)
     if not (profiles and aName and bName and profiles[bName]) or bName == aName then return end
     if SessionActive() then return end
     if S.active then End(keep) end
+    -- A profile switch leaves Default Editing Mode until the next page build:
+    -- A would show its spec's override values against B's defaults.
+    if EllesmereUI.SpecOverrides_ResumeDefaultView then EllesmereUI.SpecOverrides_ResumeDefaultView() end
     InstallHooks()
     S.token = S.token + 1
     S.copyGen = (S.copyGen or 0) + 1
