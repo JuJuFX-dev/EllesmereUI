@@ -736,12 +736,16 @@ end
 
 -- The custom Buff / Debuff Manager of the current spec (or conditional), which
 -- the page leaves out (SpecOverrides_BaseManagers): one entry of its own where
--- one profile has one or both differ. A page's EllesmereUI._compareTiles entry
+-- one profile has one, counted unless both hold the same. A page's EllesmereUI._compareTiles entry
 -- names it: manager = { dm, spec, cond (the stores), name, same(bLayer, aLayer,
 -- copy: B's module copy), put(bLayer, copy) -> the layer for A, filters(bLayer,
--- copy) -> names it adds, names it finds with other spells; list(layer) -> its
--- entries' names }. Returns { key, name,
--- sub, only (the profile's name, nil: both have one), why, src, t, a, b } or nil.
+-- copy) -> names it adds, names it finds with other spells; live(profile) -> what
+-- it holds as a layer; view(layer, profile, A's or nil): puts the layer into
+-- that copy; changes(layer, default layer, profile, A's or nil) -> { kind
+-- ("changed", "added", "removed"), name, key (the default entry's on A's page) }
+-- each; page: the entry whose settings are plain overrides }. Returns { key,
+-- name, sub, only (the profile's name, nil: both have one), same, imp (can be
+-- imported), why, src, t, la, lb, a, b (layers and groups), gid (A's) } or nil.
 do
     local memo = {}
     function Take.ManagerReset() wipe(memo) end
@@ -750,14 +754,16 @@ do
         local Own = EllesmereUI.CompareOwnLayer
         local ka, la, ga = Own(S.aRoot, m.spec, m.cond, gid)
         local kb, lb, gb, condB = Own(S.bRoot, m.spec, m.cond, S.bGid)
-        if not (ka or kb) or (ka and kb and m.same(lb, la, copy)) then return false end
+        if not (ka or kb) then return false end
+        local same = ka and kb and m.same(lb, la, copy) or nil
         local why
-        if not kb then why = EllesmereUI.Lf("Only in '%1$s'", S.aName or "?")
+        if not kb or same then why = nil
         elseif condB then why = EllesmereUI.L("Conditional: set it in the group")
         elseif EllesmereUI.IS_FOREVER then why = EllesmereUI.L("Cannot be imported: set it by hand") end
         return { key = "manager", mgr = true, name = EllesmereUI.L(m.name), sub = tostring((gb or ga).name or "?"),
             only = not kb and S.aName or not ka and S.bName or nil, onlyA = not kb,
-            why = why, src = lb or la, copy = copy, t = m, a = ga, b = gb }
+            same = same, imp = kb and not same and not why or nil,
+            why = why, src = lb or la, copy = copy, t = m, a = ga, b = gb, la = la, lb = lb, gid = ka }
     end
     function Take.Manager(folder, page)
         local t = EllesmereUI._compareTiles and EllesmereUI._compareTiles[folder]
@@ -767,17 +773,9 @@ do
         if memo[id] == nil and not S.swapped then
             local ok, e = Take.Try(Read, m, S.copies[folder])
             memo[id] = ok and e
+            if memo[id] then e.folder, e.page = folder, page end
         end
         return memo[id] or nil
-    end
-    -- The name of the group whose custom manager A's page leaves out, or nil.
-    function Take.HiddenManager(folder, page)
-        local t = EllesmereUI._compareTiles and EllesmereUI._compareTiles[folder]
-        local m = t and t[page] and t[page].manager
-        if not (m and S.active) then return nil end
-        local gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil
-        local key, _, g = EllesmereUI.CompareOwnLayer(S.aRoot, m.spec, m.cond, gid)
-        return key and tostring(g.name or "?") or nil
     end
     function Take.ManagerLabel(e)
         return e.name .. ": " .. e.sub .. (e.only and (" " .. Take.OnlyTag(not e.onlyA)) or "")
@@ -792,7 +790,7 @@ local function SetPageRows(folder, page, n, labels)
     local r = { n = n, labels = labels, bars = Take.GlowBars and Take.GlowBars(folder, page) or nil }
     pages[page] = r
     local own = Take.Manager(folder, page)
-    if own then
+    if own and not own.same then
         r.n = r.n + 1
         labels[#labels + 1] = Take.ManagerLabel(own)
     end
@@ -843,7 +841,7 @@ local function SetVariant(folder, page, key, n, labels, onlyA, spells)
         all[#all + 1] = tostring(e.text) .. " " .. Take.OnlyTag(true)
     end
     local own = Take.Manager(folder, page)
-    if own then
+    if own and not own.same then
         sum = sum + 1
         all[#all + 1] = Take.ManagerLabel(own)
     end
@@ -1020,7 +1018,7 @@ end
 local function SelectorEntries(folder, page, side)
     local r = S.rows[folder] and S.rows[folder][page]
     local own = r and Take.Manager(folder, page)
-    own = own and { text = own.name .. ": " .. own.sub, n = 1, only = own.only }
+    own = own and not own.same and { text = own.name .. ": " .. own.sub, n = 1, only = own.only } or nil
     if r and r.bars then   -- Bar Glows: its bars with differing buttons
         local t = {}
         for i, b in ipairs(r.bars.order) do t[i] = { text = b.text, n = r.bars[b.key].n } end
@@ -1133,8 +1131,11 @@ Take.ghosts = setmetatable({}, { __mode = "k" })   -- tiles dressed as ghosts (T
 -- "Only in '<profile>'" as a tile's last line. isB: B's name in its colour;
 -- isA: A's; neither: no line. right: the room kept at the tile's right.
 function Take.OnlyLine(tile, isB, right, isA)
+    Take.TileLine(tile, (isB or isA) and Take.OnlyTag(isB and true or false, true) or nil, right)
+end
+function Take.TileLine(tile, text, right)
     local o = tile._euiCmpOnly
-    if not (isB or isA) then
+    if not text then
         if o then o:Hide() end
         return
     end
@@ -1156,9 +1157,40 @@ function Take.OnlyLine(tile, isB, right, isA)
     fs:ClearAllPoints()
     if sub then fs:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -3) end
     fs:SetPoint("RIGHT", tile, "RIGHT", right, 0)
-    fs:SetText(Take.OnlyTag(isB and true or false, true))
+    fs:SetText(text)
     o:SetFrameLevel(tile:GetFrameLevel() + 1)
     o:Show()
+end
+
+-- The gold dot left of a tile's toggle pill: a custom manager has other values
+-- for this entry. lines: its tooltip, nil: no dot. No count.
+function Take.OverrideDot(tile, lines)
+    local d = tile._euiCmpDot
+    if not lines then
+        if d then d:Hide() end
+        return
+    end
+    if not d then
+        d = CreateFrame("Frame", nil, tile)
+        PP.Size(d, 14, 14)
+        PP.Point(d, "TOPRIGHT", tile, "TOPRIGHT", -43, -9)
+        local t = d:CreateTexture(nil, "OVERLAY")
+        PP.Size(t, 8, 8)
+        t:SetPoint("CENTER", d, "CENTER", 0, 0)
+        t:SetTexture("Interface\\Common\\CommonMaskCircle")
+        t:SetVertexColor(Take.GOLD[1], Take.GOLD[2], Take.GOLD[3], 1)
+        d:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(d, table.concat(d._lines, "\n"), { justify = "LEFT" }) end)
+        d:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        d:SetMouseClickEnabled(false)
+        tile._euiCmpDot = d
+        local Pool = EllesmereUI._Pool
+        if Pool and Pool.Gen and Pool.Gen(tile) then
+            Pool.Attach(tile, d, "_euiCmpDot", function(h) h:Hide() end)
+        end
+    end
+    d._lines = lines
+    d:SetFrameLevel(tile:GetFrameLevel() + 6)
+    d:Show()
 end
 
 -- A tile only A has, while Hold to Peek is held: its name struck, its icon pale.
@@ -1201,7 +1233,7 @@ function Take.MoreMark(sf)
         m._at = Take.ScrollOf(sf)
         local child, view, below = sf:GetScrollChild(), sf:GetHeight() or 0, {}
         Take.EachTile(function(tile, key, e)
-            if tile:GetParent() ~= child or not (e or tile._cmpHit) then return end
+            if tile:GetParent() ~= child or not (e and not e.same or tile._cmpHit) then return end
             local _, _, _, _, ty = tile:GetPoint(1)
             local h = tile:GetHeight() or 0
             if type(ty) == "number" and -ty + h / 2 > m._at + view then
@@ -1426,6 +1458,9 @@ do
         local onlyA = not onlyB and e and e.onlyA or false
         local n = not (onlyA or onlyB) and e and e.n or 0
         local p = tile._euiCmpTile
+        Take.OverrideDot(tile, not onlyB and Take.ManagerDot(info.folder, info.page, info.key) or nil)
+        -- a custom manager's preview: the counts are the default managers'
+        if Take.Pv and Take.Pv.mgr then n, onlyA, onlyB = 0, false, nil end
         tile._cmpHit = n > 0 or onlyA or onlyB or nil
         Take.OnlyLine(tile, onlyB, -52, onlyA)
         Take.StrikeTile(tile, onlyA and S.peeking)
@@ -1468,6 +1503,7 @@ do
                 if tile._euiCmpTile then tile._euiCmpTile:Hide() end
                 if tile._euiCmpTileTint then tile._euiCmpTileTint:Hide() end
                 if tile._euiCmpOnly then tile._euiCmpOnly:Hide() end
+                if tile._euiCmpDot then tile._euiCmpDot:Hide() end
             end
         end
         Take.MoreMarks()

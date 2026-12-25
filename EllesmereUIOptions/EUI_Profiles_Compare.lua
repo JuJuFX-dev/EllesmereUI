@@ -606,12 +606,14 @@ local function SetPath(copy, folder, path, v)
 end
 
 -- copy, dv (optional): another copy, read as Default Editing Mode shows it or not.
-local function ApplyOverrides(folder, copy, dv)
+-- root, gid: another profile's than B's (a preview of A's).
+local function ApplyOverrides(folder, copy, dv, root, gid)
     local Peek = EllesmereUI.SpecOverrides_PeekEffectiveValues
     copy = copy or S.copies[folder]
     if dv == nil then dv = S.view or S.ovOn end
-    if not (Peek and copy and S.bRoot) then return end
-    local ok, map = pcall(Peek, folder, S.bRoot, S.bGid, dv)
+    if not root then root, gid = S.bRoot, S.bGid end
+    if not (Peek and copy and root) then return end
+    local ok, map = pcall(Peek, folder, root, gid, dv)
     if not ok or type(map) ~= "table" then return end
     local NIL = EllesmereUI.SPECOV_NIL
     local prefix = folder .. FS

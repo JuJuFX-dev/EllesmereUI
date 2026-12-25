@@ -2305,13 +2305,40 @@ do
         end,
         filters = function() return {}, {} end,
         put = function(lb) return { dm = AsProfile(lb).dmDebuff } end,
-        list = function(l)
-            local out = {}
-            for _, t in ipairs(l.dm and l.dm.tiles or {}) do out[#out + 1] = TileName(t) end
-            for _, s in pairs(l.dm and l.dm.specTiles or {}) do
-                for _, t in ipairs(s.tiles or {}) do out[#out + 1] = TileName(t) end
+        page = "Base Icons",
+        live = function(p) return type(p.dmDebuff) == "table" and { dm = p.dmDebuff } or nil end,
+        view = function(l, p, a)
+            p.dmDebuff = AsProfile(l).dmDebuff
+            if a then ns.DMP_CompareAlign(p, a) end
+        end,
+        changes = function(l, base, _, a)
+            local own, def, out, num = AsProfile(l).dmDebuff, AsProfile(base).dmDebuff, {}, {}
+            local function Each(dm, fn)
+                for _, t in ipairs(dm.tiles or {}) do fn(t) end
+                for _, s in pairs(dm.specTiles or {}) do for _, t in ipairs(s.tiles or {}) do fn(t) end end
             end
-            table.sort(out)
+            -- the default's entries by the numbers A's page knows them under
+            local x = a and { dmDebuff = CopyTable(def) } or nil
+            if x then
+                Each(x.dmDebuff, function(t) t._raw = t.id end)
+                ns.DMP_CompareAlign(x, a)
+                Each(x.dmDebuff, function(t) num[t._raw] = t.id end)
+            end
+            local mine, seen = {}, {}
+            Each(own, function(t) mine[t.id] = t end)
+            Each(def, function(t)
+                local o, kind = mine[t.id], nil
+                if not (o and o.type == t.type) then kind = "removed"
+                else
+                    seen[t.id] = true
+                    if not EllesmereUI.CompareSameDeep(o, t) then kind = "changed" end
+                end
+                if kind then out[#out + 1] = { kind = kind, name = TileName(t), key = num[t.id] or t.id } end
+            end)
+            for id, t in pairs(mine) do if not seen[id] then out[#out + 1] = { kind = "added", name = TileName(t) } end end
+            -- the filters of the Base Icons
+            for _, dm in ipairs({ own, def }) do dm.tiles, dm.specTiles, dm.nextTileId, dm._fromPreset = nil, nil, nil, nil end
+            if not EllesmereUI.CompareSameDeep(own, def) then out[#out + 1] = { kind = "changed", name = L("Base Icons"), key = "base" } end
             return out
         end }
     pages["Debuff Manager"] = {

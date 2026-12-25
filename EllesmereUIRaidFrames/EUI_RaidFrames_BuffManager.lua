@@ -2133,8 +2133,13 @@ do
 end
 
 function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind, viewH)
+    -- Compare Profiles: the custom manager in effect as a tile of its own (false:
+    -- the page shows that very manager)
+    local cmp = nil
+    if EllesmereUI.CompareManager then cmp = EllesmereUI.CompareManager() end
+    if cmp == false then return y end
     local specGids, condGids = EllesmereUI.SpecOverrides_ManagerForkOwners(kind)
-    if #specGids + #condGids == 0 then return y end
+    if #specGids + #condGids == 0 and not cmp then return y end
     -- The fork live on this page (session-applied conditional first).
     local lockInfo = (kind == "dm") and EllesmereUI.SpecOverrides_DmPageLockInfo
         or EllesmereUI.SpecOverrides_BmPageLockInfo
@@ -2142,26 +2147,26 @@ function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind, viewH)
     local ovList = {}
     for i = 1, #specGids do
         local g = EllesmereUI.SpecOverrides_GroupById(specGids[i])
-        if g then
+        if g and not (cmp and cmp.gid == g.id) then
             ovList[#ovList + 1] = { kind = "spec", gid = g.id, name = g.name or "?", icon = g.icon,
                 active = liveKind == "spec" and liveGid == g.id }
         end
     end
     for i = 1, #condGids do
         local g = EllesmereUI.Conditions_GroupById(condGids[i])
-        if g then
+        if g and not (cmp and cmp.gid == "cond:" .. g.id) then
             ovList[#ovList + 1] = { kind = "cond", gid = g.id, name = g.name or "?", icon = g.icon,
                 active = liveKind == "cond" and liveGid == g.id }
         end
     end
-    if #ovList == 0 then return y end
+    if #ovList == 0 and not cmp then return y end
     local PP = EllesmereUI.PanelPP
 
     -- Pinned to the sidebar's bottom edge: start where the last row ends
     -- BOTTOM_PAD above it, unless the tiles above already reach lower.
-    local HDR_H, TILE_H, BOTTOM_PAD = 32, 58, 8
+    local HDR_H, TILE_H, BOTTOM_PAD, NOTE_H = 32, 58, 8, cmp and 16 or 0
     if viewH then
-        local top = -(viewH - (HDR_H + #ovList * TILE_H + BOTTOM_PAD))
+        local top = -(viewH - (HDR_H + NOTE_H + (#ovList + (cmp and 1 or 0)) * TILE_H + BOTTOM_PAD))
         if top < y then y = top end
     end
 
@@ -2181,6 +2186,17 @@ function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind, viewH)
     if not hdrText:find("[\128-\255]") then hdrText = string.upper(hdrText) end
     hdr:SetText(hdrText)
     y = y - HDR_H
+    if cmp then
+        local note = parent:CreateFontString(nil, "OVERLAY")
+        note:SetFont(fontPath, 11, "")
+        PP.Point(note, "TOP", parent, "TOPLEFT", floor(width / 2), y + 3)
+        note:SetWidth(width - 16)
+        note:SetWordWrap(false)
+        note:SetTextColor(0.5, 0.5, 0.5)
+        note:SetText(EllesmereUI.L("The list above is the default manager."))
+        y = y - NOTE_H
+        y = y - EllesmereUI.CompareManagerTile(parent, y, cmp, { width = width, fontPath = fontPath, height = TILE_H })
+    end
 
     -- Rows are the shared manager tiles at the Player Aura Bars metrics (58px);
     -- the live fork is the selected tile with a gold dot. Tile click =
@@ -4841,18 +4857,55 @@ do
             return new, other
         end,
         put = function(lb, copy)
-            local _, l = AsProfile(lb, copy)
+            -- with every bucket A has opened: a visit of the page would add them
+            -- to the manager, and undo takes that for a change by hand
+            local x, l = AsProfile(lb, copy, Buckets(ns.db.profile, {}))
+            l.bm2.specs, l.bm2.seeded = x.bm2.specs, x.bm2.seeded
             EachPlan(l.bm2.specs, copy, function(plan, ind)
                 plan.Put(ind, function(f) return ns.BM2_AddFilter(f.name) end)
             end)
             return l
         end,
-        list = function(l)
-            local out = {}
-            for _, s in pairs(type(l.bm2) == "table" and l.bm2.specs or {}) do
-                for _, ind in ipairs(s.inds or {}) do out[#out + 1] = Name(ind) end
+        live = function(p)
+            return type(p.bm2) == "table" and { bm2 = { specs = p.bm2.specs, seeded = p.bm2.seeded },
+                displayMode = p.bmDisplayMode, iconZoom = p.bmIconZoom } or nil
+        end,
+        view = function(l, p, a)
+            local x = AsProfile(l, p)
+            p.bm2, p.bmDisplayMode, p.bmIconZoom = x.bm2, x.bmDisplayMode, x.bmIconZoom
+            if a then Align(p, a) end
+        end,
+        changes = function(l, base, p, a)
+            local all, out, num = Buckets(base, Buckets(l, {})), {}, {}
+            local own, def = AsProfile(l, p, all).bm2.specs, AsProfile(base, p, all)
+            -- the default's entries by the numbers A's page knows them under
+            local x = a and EllesmereUI.Lite.DeepCopy(def) or nil
+            for _, s in pairs(x and x.bm2.specs or {}) do
+                for _, ind in ipairs(s.inds or {}) do ind._raw = ind.id end
             end
-            table.sort(out)
+            if x then Align(x, a) end
+            for bk, s in pairs(x and x.bm2.specs or {}) do
+                for _, ind in ipairs(s.inds or {}) do num[bk .. ":" .. tostring(ind._raw)] = ind.id end
+            end
+            for bk in pairs(all) do
+                local mine, seen = {}, {}
+                for _, ind in ipairs(own[bk] and own[bk].inds or {}) do mine[ind.id] = ind end
+                for _, ind in ipairs(def.bm2.specs[bk] and def.bm2.specs[bk].inds or {}) do
+                    local o, kind = mine[ind.id], nil
+                    if not (o and o.type == ind.type) then kind = "removed"
+                    else
+                        seen[ind.id] = true
+                        if not EllesmereUI.CompareSameDeep(o, ind) then kind = "changed" end
+                    end
+                    if kind then
+                        out[#out + 1] = { kind = kind, name = Name(ind),
+                            key = bk .. "\31" .. tostring(num[bk .. ":" .. tostring(ind.id)] or ind.id) }
+                    end
+                end
+                for id, ind in pairs(mine) do
+                    if not seen[id] then out[#out + 1] = { kind = "added", name = Name(ind) } end
+                end
+            end
             return out
         end }
     EllesmereUI._compareTiles = EllesmereUI._compareTiles or {}

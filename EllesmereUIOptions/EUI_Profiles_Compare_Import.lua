@@ -734,9 +734,13 @@ do
             end
             n:HookScript("OnHide", function() n.Thanks(true) end)
         end
+        -- a custom manager alone (Take.ManagerSlot)
+        local whole = taken > 0 and (of or 0) == 1 and not added and Take.mgrDone or nil
+        Take.mgrDone = nil
         local function Compose(name)
             local t
-            if added and #added > 1 then t = EllesmereUI.Lf("Added %1$d bars, '%2$s' is selected here", #added, name)
+            if whole then t = whole
+            elseif added and #added > 1 then t = EllesmereUI.Lf("Added %1$d bars, '%2$s' is selected here", #added, name)
             elseif added and added[1].never then
                 t = withRows and EllesmereUI.Lf("Imported values and added '%1$s' (hidden), now selected here", name) or EllesmereUI.Lf("Added '%1$s' (hidden), now selected here", name)
             elseif added then t = withRows and EllesmereUI.Lf("Imported values and added '%1$s', now selected here", name) or EllesmereUI.Lf("Added '%1$s', now selected here", name)

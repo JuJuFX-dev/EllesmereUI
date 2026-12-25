@@ -272,15 +272,31 @@ Take.PV_TINT = 0.02
 function Take.InPreview(fn)
     local pv, PV = Take.Pv, EllesmereUI.PageVariants
     local v = pv and PV and PV(pv.module, pv.page)
-    if not v and not (pv and pv.empty) then return false end   -- empty: A lists nothing, no selection to put back
+    local mgr = pv and pv.mgr
+    if not v and not (pv and (pv.empty or mgr)) then return false end   -- empty: A lists nothing, no selection to put back
     S.spellDraw = Spells.Scratch()
+    -- a custom manager (Take.PreviewManager): its copy in place of B's; A's own
+    -- beside nothing else of B
+    local copies, root = S.copies, S.root
+    if mgr then
+        S.copies = setmetatable({ [pv.module] = mgr.view }, { __index = mgr.isB and copies or nil })
+        if not mgr.isB then S.root = nil end
+    end
     local ok = UnderB(function()
         local vb = PV(pv.module, pv.page)
+        if mgr then
+            local key = vb and vb.keys[1]
+            for _, k in ipairs(vb and vb.keys or {}) do if k == pv.key then key = k end end
+            if key ~= nil then vb.setter(key) end
+            fn()
+            return
+        end
         if not vb then return end
         vb.setter(pv.key)
         if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
         fn()
     end)
+    S.copies, S.root = copies, root
     if v and v.restore then pcall(v.restore) elseif v then pcall(v.setter, v.currentKey) end
     return ok
 end
@@ -372,6 +388,17 @@ end
 -- ghost (its preview), or one of A's tiles (the preview ends, it is selected).
 function Take.PvClick()
     local pv = Take.Pv
+    if pv and pv.mgr then
+        -- another entry of the manager shown
+        local _, at = Take.TileUnder()
+        if at == nil or at == pv.key then return end
+        Take.KeepLists(function()
+            Take.PvDown()
+            S.peekBuild = nil
+            if not Take.PreviewManager(pv.mgr.e, pv.mgr.isB, at, pv.mgr.view) then EllesmereUI:RefreshPage(true) end
+        end)
+        return
+    end
     if not (pv and pv.tiles) then return end
     local hit, key, ghost
     for _, sf in ipairs(Take.Lists()) do
@@ -425,10 +452,10 @@ function Take.PreviewGuard()
     g._hov:Hide()
     g:SetScript("OnUpdate", function()
         local pv = Take.Pv
-        if not (pv and pv.tiles) then return end
+        if not (pv and (pv.tiles or pv.mgr)) then return end
         local tile, key, ghost
         if g:IsMouseOver() then tile, key, ghost = Take.TileUnder() end
-        if ghost and key == pv.key then tile = nil end
+        if (ghost or pv.mgr) and key == pv.key then tile = nil end
         if tile == g._over then return end
         g._over = tile
         g._hov:SetShown(tile ~= nil)
@@ -475,6 +502,17 @@ function Take.PreviewGuard()
         Take.EndPreview()
         if fn then fn() end
     end)
+    -- a custom manager both profiles have: the other one's
+    g._side = CreateFrame("Button", nil, bar)
+    PP.Height(g._side, 22)
+    g._side:SetFrameLevel(bar:GetFrameLevel() + 2)
+    g._sideLbl = select(3, EllesmereUI.MakeStyledButton(g._side, "", 11, EllesmereUI.WB_COLOURS, function()
+        local m, key = Take.Pv and Take.Pv.mgr, Take.Pv and Take.Pv.key
+        if not m then return end
+        Take.PvDown()
+        S.peekBuild = nil
+        if not Take.PreviewManager(m.e, not m.isB, key) then EllesmereUI:RefreshPage(true) end
+    end))
     g:Hide()
     Take._pvGuard = g
     return g
@@ -482,8 +520,9 @@ end
 
 -- key: the entry in B's selector; label: its name; onImport (optional): the
 -- import the banner offers; group: where B keeps it, when that is not the view
--- shown. False when no preview starts.
-function EllesmereUI.ComparePreviewEntry(key, label, onImport, group)
+-- shown. mgr: a custom manager instead of an entry (Take.PreviewManager). False
+-- when no preview starts.
+function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     if not (S.active and S.passDone) or S.peeking or Take.Pv or IsExcludedPage() then return false end
     Take.DropFocus()
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
@@ -491,9 +530,10 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group)
     local v = PV and module and page and PV(module, page)
     local empty = not v and module and page and EllesmereUI._compareCards and EllesmereUI._compareCards[module]
         and EllesmereUI._compareCards[module][page] or false
-    local g = (v or empty) and Take.PreviewGuard()
+    local g = (v or empty or mgr) and Take.PreviewGuard()
     if not g then return false end
-    Take.Pv = { key = key, module = module, page = page, onImport = onImport, group = group, empty = empty, tiles = Take.TilePage() ~= nil }
+    Take.Pv = { key = key, module = module, page = page, onImport = onImport, group = group, empty = empty, mgr = mgr,
+        tiles = not mgr and Take.TilePage() ~= nil }
     for region in pairs(marked) do HideMark(region) end
     Spells.ClearMarks()
     S.peekBuild = true   -- the RefreshPage hook neither walks nor marks
@@ -523,9 +563,18 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group)
     g._shade:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", x and right and math.min(0, x - right) or 0, 0)
     g._over = nil
     g._hov:Hide()
-    g._txt:SetText(group and EllesmereUI.Lf("Preview of '%1$s' (%2$s) from '%3$s' (read only)", tostring(label or key), group, ShortName(S.bName))
+    local from = ShortName(mgr and not mgr.isB and S.aName or S.bName)
+    g._txt:SetText(group and EllesmereUI.Lf("Preview of '%1$s' (%2$s) from '%3$s' (read only)", tostring(label or key), group, from)
         or EllesmereUI.Lf("Preview of '%1$s' from '%2$s' (read only)", tostring(label or key), ShortName(S.bName)))
     g._imp:SetShown(onImport ~= nil)
+    local both = mgr and mgr.e.la and mgr.e.lb and not mgr.e.same or false
+    g._side:SetShown(both)
+    if both then
+        g._sideLbl:SetText(EllesmereUI.Lf("Show '%1$s'", ShortName(mgr.isB and S.aName or S.bName)))
+        PP.Width(g._side, math.ceil(g._sideLbl:GetUnboundedStringWidth() or 60) + 20)
+        g._side:ClearAllPoints()
+        PP.Point(g._side, "RIGHT", onImport and g._imp or g._back, "LEFT", -8, 0)
+    end
     g:Show()
     if Take.TilePage() then
         -- a preview picture drawn a frame later is drawn under A (StartPeek)
@@ -597,13 +646,19 @@ function Take.TileList()
             out[#out + 1] = e
         end
     end
-    out[#out + 1] = Take.Manager(module, EllesmereUI:GetActivePage())
     return out, t, id
 end
 function Take.TileSig(list)
     local sig = {}
-    for i, e in ipairs(list or {}) do sig[i] = tostring(e.key) .. FS .. tostring(e.name) .. FS .. tostring(e.why)
-        .. (e.mgr and FS .. e.sub .. FS .. tostring(e.only) or "") end
+    for i, e in ipairs(list or {}) do sig[i] = tostring(e.key) .. FS .. tostring(e.name) .. FS .. tostring(e.why) end
+    local m = list and Take.Manager(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage())
+    if m then
+        sig[#sig + 1] = m.key .. FS .. m.sub .. FS .. tostring(m.only) .. FS .. tostring(m.same) .. FS .. tostring(m.why)
+        -- and what its tooltip and the dots say
+        for _, isB in ipairs({ false, true }) do
+            for _, c in ipairs(Take.ManagerChanges(m, isB)) do sig[#sig + 1] = c.kind .. c.name .. tostring(c.key) end
+        end
+    end
     return table.concat(sig, PS)
 end
 -- B's entries on a page whose own list is empty (EllesmereUI._compareCards
@@ -683,17 +738,19 @@ function Take.UnderTargets(list, t)
     for _, e in ipairs(list) do if not done[e] then e.under = nil; Put(e) end end
     return out
 end
--- B's overrides for the current spec made on a manager's page (the Debuff
--- Manager's Base Icons: no part of the manager itself, but edited with it) that
--- A does not hold: { fkey, val, label, meta } each.
-function Take.ManagerOverrides(folder, page)
+-- A profile's overrides for the current spec made on a manager's page (the
+-- Debuff Manager's Base Icons: no part of the manager itself, but edited with
+-- it): { fkey, val, label, meta } each. lacks: only those A does not hold.
+function Take.PageOverrides(folder, page, isB, lacks)
     local Layer, out, seen = EllesmereUI.SpecOverrides_OverrideLayer, {}, {}
-    if not (Layer and S.bRoot) then return out end
-    local a, b = Layer(folder), Layer(folder, S.bRoot, S.bGid, true)
-    for _, x in ipairs(S.bRoot.specOverrides or {}) do
+    local root = isB and S.bRoot or S.aRoot
+    if not (Layer and root) then return out end
+    local a = lacks and Layer(folder) or {}
+    local b = isB and Layer(folder, root, S.bGid, true) or Layer(folder)
+    for _, x in ipairs(root.specOverrides or {}) do
         if x.module == folder and x.page == page then
             for fk in pairs(x.values and x.values.default or {}) do
-                if b[fk] ~= nil and not seen[fk] and not EllesmereUI.CompareSameDeep(a[fk], b[fk]) then
+                if b[fk] ~= nil and not seen[fk] and not (lacks and EllesmereUI.CompareSameDeep(a[fk], b[fk])) then
                     seen[fk] = true
                     out[#out + 1] = { fkey = fk, val = b[fk], label = tostring(x.slotLabel or x.label or "?"),
                         meta = { slotLabel = x.slotLabel, module = folder, page = page, section = x.section } }
@@ -705,12 +762,182 @@ function Take.ManagerOverrides(folder, page)
     return out
 end
 
+-- What e's custom manager (Take.Manager) of A or B changes against the default
+-- one of the same profile (manager.changes), once per entry e.
+function Take.ManagerChanges(e, isB)
+    local k, m, layer = isB and "chB" or "chA", e.t, e.la
+    if isB then layer = e.lb end
+    if e[k] or not layer or S.swapped then return e[k] or {} end
+    local live = LiveProfileOf(e.folder)
+    local ok, out = Take.Try(function()
+        local st = isB and S.bRoot[m.spec]
+        local base = isB and (st and st.baselineLayout or m.live((S.bRoot.addons or {})[e.folder] or {})) or m.live(live)
+        return m.changes(layer, base or layer, isB and e.copy or live, isB and live or nil)
+    end)
+    out = ok and out or {}
+    table.sort(out, function(p, q)
+        if p.name ~= q.name then return p.name < q.name end
+        return tostring(p.key) < tostring(q.key)
+    end)
+    e[k] = out
+    return out
+end
+
+-- Names, each once, at most three: "A, B, C and 2 more".
+local function Few(list, field)
+    local out, seen = {}, {}
+    for _, x in ipairs(list) do
+        local n = x[field]
+        if not seen[n] then seen[n] = true; out[#out + 1] = n end
+    end
+    if #out <= 3 then return table.concat(out, ", ") end
+    return EllesmereUI.Lf("%1$s and %2$d more", table.concat(out, ", ", 1, 3), #out - 3)
+end
+-- "Changed: ..." and so on, a line each.
+local function ChangeLines(list)
+    local out, by = {}, { changed = {}, added = {}, removed = {} }
+    for _, c in ipairs(list) do table.insert(by[c.kind], c) end
+    if by.changed[1] then out[#out + 1] = EllesmereUI.Lf("Changed: %1$s", Few(by.changed, "name")) end
+    if by.added[1] then out[#out + 1] = EllesmereUI.Lf("Added: %1$s", Few(by.added, "name")) end
+    if by.removed[1] then out[#out + 1] = EllesmereUI.Lf("Removed: %1$s", Few(by.removed, "name")) end
+    return out
+end
+local function GoldLine(s)
+    local c = Take.GOLD
+    return string.format("|cff%02x%02x%02x%s|r", c[1] * 255 + 0.5, c[2] * 255 + 0.5, c[3] * 255 + 0.5, (tostring(s):gsub("|", "||")))
+end
+local function CmpLine(s) return string.format("|cff%02x%02x%02x%s|r", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5, s) end
+
+-- What the tile's last line and the tooltip's second say of it.
+local function StateLine(e)
+    if e.only then return Take.OnlyTag(not e.onlyA, true) end
+    if e.same then return Take.TipLine(Take.TIP_DIM, EllesmereUI.L("The same in both profiles")) end
+    return CmpLine(EllesmereUI.Lf("Differs from the one in '%1$s'", ShortName(S.bName)))
+end
+
+function Take.ManagerTip(e)
+    local t = { GoldLine(e.name), StateLine(e), Take.TipLine(Take.TIP_DIM, EllesmereUI.Lf("Override group: %1$s", e.sub)) }
+    local isB = e.lb ~= nil and not e.same
+    if e.only or e.same then
+        local lines = ChangeLines(Take.ManagerChanges(e, isB))
+        if #lines == 0 then lines[1] = EllesmereUI.L("Same entries as the default") end
+        for _, s in ipairs(lines) do t[#t + 1] = Take.TipLine(Take.TIP_NAME, s) end
+    else
+        for _, b in ipairs({ false, true }) do
+            local lines = ChangeLines(Take.ManagerChanges(e, b))
+            if #lines == 0 then lines[1] = EllesmereUI.L("Same entries as the default") end
+            t[#t + 1] = Take.TipLine(Take.TIP_NAME, EllesmereUI.Lf("'%1$s': %2$s", (b and S.bName or S.aName) or "?", table.concat(lines, "; ")))
+        end
+    end
+    local ovs = e.t.page and Take.PageOverrides(e.folder, e.page, isB) or {}
+    if #ovs > 0 then
+        for _, o in ipairs(ovs) do o.label = L(o.label) end
+        t[#t + 1] = GoldLine(EllesmereUI.Lf("%1$s overrides: %2$s", L(e.t.page), Few(ovs, "label")))
+    end
+    if e.why then t[#t + 1] = Take.TipLine(Take.TIP_WARN, e.why) end
+    t[#t + 1] = "\n" .. Take.TipLine(Take.TIP_DIM, EllesmereUI.L("Click to preview"))
+    return table.concat(t, "\n")
+end
+
+-- The tooltip of the gold dot on an entry's tile a custom manager changes or
+-- leaves out (Take.OverrideDot), nil: none does.
+function Take.ManagerDot(folder, page, key)
+    local e = Take.Manager(folder, page)
+    if not e or not S.passDone or S.peeking then return nil end
+    local pv, inside, vals, gone, groups = Take.Pv, false, {}, {}, {}
+    inside = pv and pv.mgr and true or false
+    for _, isB in ipairs({ false, true }) do
+        local kind
+        if not inside or pv.mgr.isB == isB then
+            for _, c in ipairs(Take.ManagerChanges(e, isB)) do if c.key ~= nil and c.key == key then kind = c.kind end end
+            if key == "base" and e.t.page and (isB and e.lb or not isB and e.la)
+                and #Take.PageOverrides(folder, page, isB) > 0 then kind = "changed" end
+        end
+        if kind then
+            local to = kind == "removed" and gone or vals
+            to[#to + 1] = ShortName(isB and S.bName or S.aName)
+            local g = tostring((isB and e.b or e.a).name or "?")
+            if groups[#groups] ~= g then groups[#groups + 1] = g end
+        end
+    end
+    if #groups == 0 then return nil end
+    local t = { GoldLine(EllesmereUI.L("Overridden by:")) .. " " .. (table.concat(groups, ", "):gsub("|", "||")) }
+    if #vals == 2 then t[2] = EllesmereUI.Lf("Other values in '%1$s' and '%2$s'", vals[1], vals[2])
+    elseif vals[1] then t[2] = EllesmereUI.Lf("Other values in '%1$s'", vals[1]) end
+    for _, n in ipairs(gone) do t[#t + 1] = EllesmereUI.Lf("Not in the one of '%1$s'", n) end
+    if not inside then t[#t + 1] = Take.TipLine(Take.TIP_DIM, EllesmereUI.Lf("Click '%1$s' below to see them.", e.name)) end
+    return t
+end
+
+-- The page's custom manager for its Overrides list (BM_BuildOverrideList), nil:
+-- none or not compared now, false: the page is built to show that manager.
+function EllesmereUI.CompareManager()
+    if Take.Pv and Take.Pv.mgr and not Take.Pv.ready then return false end
+    if not (S.active and S.passDone) or S.swapped or S.peeking then return nil end
+    return Take.Manager(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage())
+end
+
+-- Its tile: gold as every override, with an edge running into the compare
+-- colour while it counts; a click shows the manager. Returns the height.
+function EllesmereUI.CompareManagerTile(parent, y, e, opts)
+    local h, tile = EllesmereUI.BuildManagerTile(parent, y, {
+        width = opts.width, fontPath = opts.fontPath, height = opts.height, textRight = -12,
+        title = (e.name:gsub("|", "||")), subtitle = (e.sub:gsub("|", "||")), ghost = Take.GOLD,
+        iconApply = function(tex) EllesmereUI.SpecOverrides_ApplyGroupIcon(tex, (e.b or e.a).icon) end,
+        onSelect = function()
+            EllesmereUI.HideWidgetTooltip()
+            Take.PreviewManager(e)
+        end,
+    })
+    local pale = e.only and not e.onlyA
+    if tile._cmpIcon and not pale then tile._cmpIcon:SetAlpha(1) end
+    Take.DressGhost(tile, e, opts.width, h)
+    Take.TileLine(tile, StateLine(e), -12)
+    Take.ghosts[tile] = true
+    return h
+end
+
+-- Shows a custom manager read only: the whole page built on a copy of its
+-- profile with the manager in it and the spec's overrides. isB: B's (default:
+-- the one that could be imported, else A's); key: the entry selected; view: the
+-- copy of a preview before.
+function Take.PreviewManager(e, isB, key, view)
+    if isB == nil then isB = e.lb ~= nil and not e.same end
+    local PV = EllesmereUI.PageVariants
+    if not view then
+        local ok = Take.Try(function()
+            local live = LiveProfileOf(e.folder)
+            view = EllesmereUI.Lite.DeepCopy(isB and S.copies[e.folder] or live)
+            if not isB then
+                for _, db in ipairs(Registry()) do
+                    if db.folder == e.folder and type(db._profileDefaults) == "table" then
+                        EllesmereUI.Lite.DeepMergeDefaults(view, db._profileDefaults)
+                    end
+                end
+            end
+            e.t.view(isB and e.lb or e.la, view, isB and live or nil)
+            if isB then ApplyOverrides(e.folder, view, false)
+            else
+                ApplyOverrides(e.folder, view, false, S.aRoot,
+                    EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil)
+            end
+        end)
+        if not ok then return false end
+    end
+    if key == nil then
+        local v = PV and PV(e.folder, e.page)
+        key = v and v.currentKey
+    end
+    return EllesmereUI.ComparePreviewEntry(key, e.name, isB and e.imp and function() Take.ImportTile(e) end or nil,
+        tostring((isB and e.b or e.a).name or "?"), { e = e, isB = isB, view = view })
+end
+
 -- The dialog's line of the custom manager B has (Take.Manager): imported
 -- whole, into the group of the current spec.
 function Take.ManagerSlot(e, t)
     local m, slot = e.t, { title = e.name, frame = _G.EllesmereUIFrame, items = {}, note = EllesmereUI.L("Imported whole") }
     local rows, others, g, sid, gid = {}, {}, nil, nil, nil
-    local came, ovs = {}, Take.ManagerOverrides(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage())
+    local came, ovs = {}, Take.PageOverrides(e.folder, e.page, true, true)
     if not e.why then
         g, sid = EllesmereUI.SpecOverrides_ManagerGroup(m.dm, e.sub)
         if not g then
@@ -730,15 +957,16 @@ function Take.ManagerSlot(e, t)
         end
         if e.a then rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Takes the place of the one from '%1$s'", tostring(e.a.name or "?")) } end
         local names, stay, had = {}, {}, {}
+        local pre = m.page and L(m.page) .. " " or ""
         for _, o in ipairs(ovs) do
             -- another group of the spec overrides it already
             if g and EllesmereUI.SpecOverrides_ImportOverrideBlocked(o.fkey, o.meta.section, g) then
                 o.skip = true
-                if not had[o.label] then stay[#stay + 1] = L(o.label) end
-            elseif not had[o.label] then names[#names + 1] = L(o.label) end
+                if not had[o.label] then stay[#stay + 1] = pre .. L(o.label) end
+            elseif not had[o.label] then names[#names + 1] = pre .. L(o.label) end
             had[o.label] = true
         end
-        if #names > 0 then rows[#rows + 1] = { text = EllesmereUI.Lf("Also takes its overrides: %1$s", table.concat(names, ", ")) } end
+        if #names > 0 then rows[#rows + 1] = { text = EllesmereUI.Lf("Also takes over: %1$s", table.concat(names, ", ")) } end
         if #stay > 0 then rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Not taken, another group overrides it: %1$s", table.concat(stay, ", ")) } end
         local new, other = m.filters(e.src, e.copy)
         for _, n in ipairs(new) do
@@ -748,7 +976,10 @@ function Take.ManagerSlot(e, t)
             rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Uses your filter '%1$s', which has other spells", n) }
         end
     end
-    local function Has() return (Take.Manager(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage())) == nil end
+    local function Has()
+        local now = Take.Manager(e.folder, e.page)
+        return not now or now.same or false
+    end
     slot.items[1] = { part = e.sub, a = e.a and tostring(e.a.name or "?") or EllesmereUI.L("None"), b = EllesmereUI.L("Custom"),
         tbbKey = e.key, reason = e.why, item = true, spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
         -- one that replaces A's or reaches other specs is never ticked for the user
@@ -774,6 +1005,10 @@ function Take.ManagerSlot(e, t)
                 end
             end
             Take.ManagerReset()
+            if not (gid and Has()) then return end
+            local to = EllesmereUI.SpecOverrides_GroupById(gid)
+            Take.mgrDone = EllesmereUI.Lf("Imported the %1$s for '%2$s'", e.name, tostring(to and to.name or "?"))
+            C_Timer.After(0, function() Take.ScrollToTile(e.key) end)
         end }
     return slot
 end
@@ -782,9 +1017,8 @@ end
 function Take.TileSlots()
     local list, t = Take.TileList()
     if not t then return nil end
-    local own = list and list[#list]
-    own = own and own.mgr and table.remove(list) or nil
-    local slots = own and not own.onlyA and { Take.ManagerSlot(own, t) } or {}
+    local own = list and Take.Manager(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage())
+    local slots = own and not own.onlyA and not own.same and { Take.ManagerSlot(own, t) } or {}
     if not list or #list == 0 then return slots end
     list = Take.UnderTargets(list, t)
     -- one group for all: said once, else on each line
@@ -873,19 +1107,40 @@ function Take.DressGhost(tile, e, w, h)
     g:SetFrameLevel(tile:GetFrameLevel() + 3)
     g._imp:SetFrameLevel(g:GetFrameLevel() + 2)
     Spells.GhostFrame(g, w - 8, h - 8)
+    if e.mgr and not (e.only and not e.onlyA) then
+        for _, d in ipairs(g._dash) do d:Hide() end
+    end
+    -- a custom manager that counts: gold at the top running into the compare
+    -- colour, as the mark of a row with an override
+    if e.mgr and not g._edge then
+        g._edge = g:CreateTexture(nil, "OVERLAY")
+        PP.Width(g._edge, 2)
+        local c = Take.GOLD
+        if CreateColor and g._edge.SetGradient then
+            g._edge:SetColorTexture(1, 1, 1, 1)
+            g._edge:SetGradient("VERTICAL", CreateColor(CMP_R, CMP_G, CMP_B, 0.95), CreateColor(c[1], c[2], c[3], 0.95))
+        else
+            g._edge:SetColorTexture(c[1], c[2], c[3], 0.95)
+        end
+    end
+    if g._edge then
+        g._edge:ClearAllPoints()
+        g._edge:SetPoint("TOPLEFT", tile, "TOPLEFT", 0, 0)
+        g._edge:SetPoint("BOTTOMLEFT", tile, "BOTTOMLEFT", 0, 0)
+        g._edge:SetShown(e.mgr and not e.same or false)
+    end
     local function Why() return e.why or (InCombatLockdown() and EllesmereUI.L("Not in combat")) or nil end
     local function Hover(on)
         g._hl:SetShown(on)
-        g._imp:SetShown(on and not Why())
-        g._lock:SetShown(on and Why() ~= nil)
+        g._imp:SetShown(on and not Why() and (not e.mgr or e.imp) or false)
+        g._lock:SetShown(on and Why() ~= nil and (not e.mgr or e.why ~= nil))
         if not on then EllesmereUI.HideWidgetTooltip(); return end
-        local t = { Take.TipLine(Take.TIP_NAME, e.name), (not e.mgr or e.only) and Take.OnlyTag(not e.onlyA, true)
-            or EllesmereUI.Lf("Differs from the one in '%1$s'", ShortName(S.bName)) }
+        if e.mgr then EllesmereUI.ShowWidgetTooltip(tile, Take.ManagerTip(e), { justify = "LEFT" }); return end
+        local t = { Take.TipLine(Take.TIP_NAME, e.name), Take.OnlyTag(true, true) }
         for _, s in ipairs(e.info or {}) do t[#t + 1] = Take.TipLine(Take.TIP_DIM, s) end
         if e.group then t[#t + 1] = Take.TipLine(Take.TIP_DIM, EllesmereUI.Lf("Import adds it to %1$s", e.group)) end
         if Why() then t[#t + 1] = Take.TipLine(Take.TIP_WARN, Why()) end
-        if e.mgr then t[#t + 1] = "\n" .. Take.TipLine(Take.TIP_DIM, EllesmereUI.L("The page shows the default one while profiles are compared."))
-        else t[#t + 1] = "\n" .. Take.TipLine(Take.TIP_DIM, EllesmereUI.L("Click to preview")) end
+        t[#t + 1] = "\n" .. Take.TipLine(Take.TIP_DIM, EllesmereUI.L("Click to preview"))
         EllesmereUI.ShowWidgetTooltip(tile, table.concat(t, "\n"), { justify = "LEFT" })
     end
     local function Leave() if not tile:IsMouseOver() then Hover(false) end end
@@ -911,9 +1166,7 @@ function EllesmereUI.CompareGhostTiles(parent, y, opts)
     -- icon and tooltip lines read B's own filters
     UnderB(function()
         for _, e in ipairs(mine) do
-            local ok, icon, info
-            if e.mgr then ok, icon, info = true, 136243, { e.sub, table.concat(e.t.list(e.src), ", ") }
-            else ok, icon, info = pcall(t.face, e.src, e) end
+            local ok, icon, info = pcall(t.face, e.src, e)
             if ok then e.icon, e.info = icon, info end
         end
     end)
@@ -923,20 +1176,16 @@ function EllesmereUI.CompareGhostTiles(parent, y, opts)
             width = opts.width, fontPath = opts.fontPath, height = opts.height, icon = e.icon,
             title = (e.name:gsub("|", "||")), textRight = -72, ghost = { CMP_R, CMP_G, CMP_B },
             inherited = e.group ~= nil, selected = open,
-            subtitle = e.group or e.sub or EllesmereUI.Lf("Only in '%1$s'", ShortName(S.bName)),
+            subtitle = e.group or EllesmereUI.Lf("Only in '%1$s'", ShortName(S.bName)),
             onSelect = function()
                 EllesmereUI.HideWidgetTooltip()
-                if e.mgr then
-                    if not e.why then Take.ImportTile(e) end
-                    return
-                end
                 EllesmereUI.ComparePreviewEntry(e.key, e.name, not e.why and function()
                     Take.ImportTile(e)
                 end or nil, e.group)
             end,
         })
         Take.DressGhost(tile, e, opts.width, h)
-        Take.OnlyLine(tile, e.group ~= nil or (e.mgr and e.only and not e.onlyA), -72, e.onlyA)
+        Take.OnlyLine(tile, e.group ~= nil, -72)
         Take.ghosts[tile] = true
         y = y - h
     end
