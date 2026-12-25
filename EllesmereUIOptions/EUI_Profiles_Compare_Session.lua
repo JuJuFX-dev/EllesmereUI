@@ -462,12 +462,14 @@ function Take.PreviewGuard()
         local pv = Take.Pv
         if not (pv and (pv.tiles or pv.mgr)) then return end
         local tile, key, ghost
-        if g:IsMouseOver() then tile, key, ghost = Take.TileUnder() end
+        -- (an open menu, Editing Spec's, lies over the page)
+        local over = g:IsMouseOver() and not Take.OpenList()
+        if over then tile, key, ghost = Take.TileUnder() end
         if (ghost or pv.mgr) and key == pv.key then tile = nil end
         -- a marked row of a custom manager: its card, the cover takes the mouse
         if pv.mgr and pv.mgr.diff then
             local on
-            if g:IsMouseOver() and not tile then
+            if over and not tile then
                 for region in pairs(marked) do if region:IsVisible() and Take.InSight(region) then on = region; break end end
             end
             if on ~= g._row and not (g._row and not on and Take.CardOver()) then
@@ -723,6 +725,12 @@ function Take.MgrRows(bucket)
         end
     end
     return out
+end
+
+-- What is found for an entry's tile on the view shown, nil: the same in both.
+function Take.MgrDiff(mgr, key)
+    local by = mgr.diff.by
+    return by[key] or mgr.at and by[mgr.at .. FS .. tostring(key)] or nil
 end
 
 -- Marks the settings of the entry shown that differ between both custom
@@ -1198,7 +1206,8 @@ function Take.PreviewManager(e, isB, key, from)
             local page = PageDiffers(e)
             if not (pair.a and pair.b) or e.same and not page then return end
             local d = { by = {}, list = e.t.diff(pair.b, pair.a) }
-            for _, x in ipairs(d.list) do d.by[x.key] = x end
+            -- a switch of one spec is found under that spec's view (Take.MgrDiff)
+            for _, x in ipairs(d.list) do d.by[x.switch and x.bucket .. FS .. tostring(x.key) or x.key] = x end
             if page and not d.by.base then
                 d.by.base = { key = "base", bucket = "allspecs", kind = "changed", text = L(e.t.page) }
                 d.list[#d.list + 1] = d.by.base
@@ -1212,7 +1221,7 @@ function Take.PreviewManager(e, isB, key, from)
         if not ok then return false end
         mgr.pair = pair
     end
-    mgr.view = isB and mgr.pair.b or mgr.pair.a
+    mgr.view, mgr.at = isB and mgr.pair.b or mgr.pair.a, v and v.view
     if key == nil then key = v and v.currentKey end
     return EllesmereUI.ComparePreviewEntry(key, e.name, isB and e.imp and function() Take.ImportTile(e) end or nil,
         tostring((isB and e.b or e.a).name or "?"), mgr)

@@ -765,19 +765,24 @@ function EllesmereUI.SpecOverrides_AccessorReads(accs, rebind)
     local out = {}
     if not BeginTrace() then return out end
     local held   -- what rebind returns stays alive until the way back
-    if rebind then held = rebind() end
+    if rebind then
+        local ok, r = pcall(rebind)
+        held = ok and r or nil
+    end
     for _, acc in ipairs(accs) do
         local ok, sink = pcall(TraceSlot, { accessors = { acc } })
         _traceSink = nil
-        local set = {}
-        for fkey in pairs(ok and sink or {}) do
-            if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey) then set[fkey] = true end
-        end
-        out[acc] = set
+        out[acc] = ok and sink or {}
     end
     EndTrace()
     if rebind then rebind() end
     held = nil
+    -- only now: nothing but the getters runs while the proxies stand in
+    for _, sink in pairs(out) do
+        for fkey in pairs(sink) do
+            if BlacklistedFKey(fkey) or MatchOwnedFKey(fkey) then sink[fkey] = nil end
+        end
+    end
     return out
 end
 

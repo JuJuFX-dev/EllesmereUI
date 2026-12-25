@@ -2218,7 +2218,7 @@ function ns.DMP_CompareVariants()
     local spec, sel = dmSpecSel, dmSel
     local inh = dmInhSel and { group = dmInhSel.group, id = dmInhSel.id }
     return {
-        keys = keys, currentKey = cur,
+        keys = keys, currentKey = cur, view = spec,
         label = function(k) return names[k] end,
         -- the Editing Spec entry a tile sits in
         group = function(k) return buckets[k] end,
@@ -2227,6 +2227,14 @@ function ns.DMP_CompareVariants()
         -- No page refresh: Compare calls it inside its profile swap. keep: an
         -- entry the view inherits is selected there, the view stays.
         setter = function(k, keep)
+            if keep and k == "base" and dmSpecSel ~= "allspecs" and not (ns.BM_InheritedGroupsFor and ns.BM_InheritedGroupsFor(dmSpecSel, true)) then
+                -- a group's view holds no Base Icons: its first entry, or none
+                dmSel, dmInhSel = "base", nil
+                for _, x in ipairs(keys) do
+                    if x ~= "base" and buckets[x] == dmSpecSel then dmSel = x; break end
+                end
+                return
+            end
             for _, g in ipairs(keep and ns.BM_InheritedGroupsFor and ns.BM_InheritedGroupsFor(dmSpecSel, true) or {}) do
                 if g == buckets[k] then
                     dmSel, dmInhSel = "base", { group = g, id = k }
@@ -2345,6 +2353,28 @@ do
                     elseif not EllesmereUI.CompareSameDeep(o, t) then Add(bk, t, "changed") end
                 end
                 for _, t in pairs(mine) do Add(bk, t, "a") end
+                -- an inherited one, or the Base Icons, switched on or off for this spec
+                local sa, sb = a.specTiles and a.specTiles[bk] or {}, b.specTiles and b.specTiles[bk] or {}
+                local function Switch(key, name)
+                    out[#out + 1] = { key = key, bucket = bk, kind = "changed", switch = true,
+                        text = EllesmereUI.Lf("%1$s: %2$s", names[bk] or bk, name) .. " (" .. L("Enabled") .. ")" }
+                end
+                if (sa.baseOff and true or false) ~= (sb.baseOff and true or false) then Switch("base", L("Base Icons")) end
+                local da, db, seen = sa.inhDis or {}, sb.inhDis or {}, {}
+                for _, dis in ipairs({ da, db }) do
+                    for id in pairs(dis) do
+                        if not seen[id] and (da[id] and true or false) ~= (db[id] and true or false) then
+                            seen[id] = true
+                            local name
+                            for gk in pairs(all) do
+                                for _, dm in ipairs({ a, b }) do
+                                    for _, t in ipairs(List(dm, gk)) do if t.id == id then name = name or TileName(t) end end
+                                end
+                            end
+                            if name then Switch(id, name) end
+                        end
+                    end
+                end
             end
             -- the filters of the Base Icons
             for _, dm in ipairs({ a, b }) do dm.tiles, dm.specTiles, dm.nextTileId, dm._fromPreset = nil, nil, nil, nil end
@@ -4131,8 +4161,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     if not (W and PP) then return sy end
     -- Compare Profiles: the closures below read the indicator of the profile read
     -- (in the bucket this build shows: a pass job moves the selection meanwhile)
+    local bucket = ns._bm2InhSel and ns._bm2InhSel.group or ns._bmSelectedSpecKey
     if EllesmereUI.CompareRebind and ns.BM_RawIndicator then
-        local bucket = ns._bm2InhSel and ns._bm2InhSel.group or ns._bmSelectedSpecKey
         EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(bucket, ind.id) or ind end)
     end
     local hh
@@ -4531,7 +4561,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
         getValue = function()
             local v = ind.showIn
             if ind.anchorTo ~= nil and ns.BM2_EffectiveShowIn then
-                local key = ns._bmSelectedSpecKey
+                local key = bucket
                 v = ns.BM2_EffectiveShowIn(ind, key and ((ns.BM_RawInds and ns.BM_RawInds(key))
                     or (ns.BM2_SpecInds and ns.BM2_SpecInds(key))) or nil)
             end

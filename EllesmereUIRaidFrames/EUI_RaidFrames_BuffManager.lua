@@ -2419,28 +2419,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         ns._bmSelectedIndId = selectedIndicator and selectedIndicator.id or nil
     end
 
-    -- Editing-spec roster lead (EllesmereUI.BuildSpecBucketRoster): the
-    -- healer/Aug specs and a divider between the group buckets and every
-    -- other spec in the game. Standard spec icons throughout.
-    local function HealerRosterLead(values, order, icons)
-        local inHealerList = {}
-        for i = 1, #SPEC_DD_ORDER do
-            local key = SPEC_DD_ORDER[i]
-            values[key] = EllesmereUI.L(SPEC_DD_VALUES[key])
-            order[#order + 1] = key
-            local hs = SPEC_BY_KEY[key]
-            if hs and hs.specID then
-                inHealerList[hs.specID] = true
-                if GetSpecializationInfoByID then
-                    local _, _, _, sIcon = GetSpecializationInfoByID(hs.specID)
-                    icons[key] = sIcon
-                end
-            end
-        end
-        order[#order + 1] = "---b"
-        return inHealerList
-    end
-
     -------------------------------------------------------------------
     --  FIXED LAYOUT: fills visible area, no outer scroll.
     --  Left column (72%): creation + preview (fixed) + settings (scroll)
@@ -2744,7 +2722,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 EllesmereUI.ShowPickMenu(tileFrame, {
                     title = EllesmereUI.L("Add To"),
                     fontPath = fontPath,
-                    items = EllesmereUI.SpecBucketMenuItems(selectedSpecKey, HealerRosterLead, ns.BM2_ForeverKey),
+                    items = EllesmereUI.SpecBucketMenuItems(selectedSpecKey, ns.BM_HealerRosterLead, ns.BM2_ForeverKey),
                     onPick = BmStep("Add To", ind.name and EllesmereUI.L(ind.name) or EllesmereUI.L(typeName), function(key)
                         -- Target cap: silently blocked at the limit (house
                         -- silent-correction pattern; CountSpecIndicators
@@ -3265,7 +3243,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
 
         -- Roster shared with the right-click "Add To" menu (built once per
         -- page build here; the menu rebuilds it lazily per open).
-        local specDDValues, specDDOrder, specDDIcons, specDDClass = EllesmereUI.BuildSpecBucketRoster(HealerRosterLead, ns.BM2_ForeverKey)
+        local specDDValues, specDDOrder, specDDIcons, specDDClass = EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey)
 
         ---------------------------------------------------------------
         --  LEFT 65%: Preview frame (centered). Health color class =
@@ -4584,6 +4562,28 @@ function ns.BM_RawIndicator(key, id)
     end
 end
 
+-- Editing-spec roster lead (EllesmereUI.BuildSpecBucketRoster): the
+-- healer/Aug specs and a divider between the group buckets and every
+-- other spec in the game. Standard spec icons throughout.
+function ns.BM_HealerRosterLead(values, order, icons)
+    local inHealerList = {}
+    for i = 1, #SPEC_DD_ORDER do
+        local key = SPEC_DD_ORDER[i]
+        values[key] = EllesmereUI.L(SPEC_DD_VALUES[key])
+        order[#order + 1] = key
+        local hs = SPEC_BY_KEY[key]
+        if hs and hs.specID then
+            inHealerList[hs.specID] = true
+            if GetSpecializationInfoByID then
+                local _, _, _, sIcon = GetSpecializationInfoByID(hs.specID)
+                icons[key] = sIcon
+            end
+        end
+    end
+    order[#order + 1] = "---b"
+    return inHealerList
+end
+
 -- Compare Profiles: one variant per indicator ("<bucket>\31<id>": ids count
 -- per bucket), from the saved buckets only. The setter selects it in its own
 -- bucket; restore puts the page's selection back as it was when read.
@@ -4594,7 +4594,7 @@ function ns.BM_CompareVariants()
     local buckets = {}
     for bk in pairs(specs) do buckets[#buckets + 1] = bk end
     table.sort(buckets, function(a, b) return tostring(a) < tostring(b) end)
-    local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(nil, ns.BM2_ForeverKey) or {}
+    local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
     local keys, label, where = {}, {}, {}
     for _, bk in ipairs(buckets) do
         for _, ind in ipairs(ns.BM_RawInds(bk) or {}) do
@@ -4625,7 +4625,7 @@ function ns.BM_CompareVariants()
     Near(spec)
     for _, g in ipairs(ns.BM_InheritedGroupsFor(spec) or {}) do Near(g) end
     return {
-        keys = keys, currentKey = cur, near = near,
+        keys = keys, currentKey = cur, near = near, view = spec,
         label = function(k) return label[k] end,
         -- the Editing Spec entry an indicator sits in (also one only in B)
         group = function(k) return type(k) == "string" and k:match("^(.-)\31") or nil end,
@@ -4644,7 +4644,7 @@ function ns.BM_CompareVariants()
             if not w then return end
             for _, g in ipairs(keep and ns.BM_InheritedGroupsFor(selectedSpecKey) or {}) do
                 if g == w[1] then
-                    selectedIndicator, ns._bm2InhSel = nil, { group = g, id = w[2] }
+                    selectedIndicator, ns._bm2InhSel, ns._bmSelectedSpecKey = nil, { group = g, id = w[2] }, selectedSpecKey
                     return
                 end
             end
@@ -4922,7 +4922,7 @@ do
         -- the indicators two views (B's on A's numbers) do not share or differ in
         diff = function(b, a)
             local out, all = {}, Buckets(a, Buckets(b, {}))
-            local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(HealerRosterLead, ns.BM2_ForeverKey) or {}
+            local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
             local bl, al = b.bm2.filters and b.bm2.filters.list, a.bm2.filters and a.bm2.filters.list
             local function Add(bk, ind, kind)
                 local name = Name(ind)
@@ -4943,6 +4943,27 @@ do
                     else Add(bk, ind, "b") end
                 end
                 for _, ind in pairs(mine) do Add(bk, ind, "a") end
+                -- an inherited one switched on or off for this spec
+                local sa, sb = a.bm2.specs[bk], b.bm2.specs[bk]
+                local da, db = sa and sa.inhDis or {}, sb and sb.inhDis or {}
+                local seen = {}
+                for _, t in ipairs({ da, db }) do
+                    for k in pairs(t) do
+                        local gk, id = tostring(k):match("^(.-):(.+)$")
+                        if gk and not seen[k] and (da[k] and true or false) ~= (db[k] and true or false) then
+                            seen[k] = true
+                            for _, p in ipairs({ a, b }) do
+                                for _, ind in ipairs(seen[k] ~= 1 and Inds(p, gk) or {}) do
+                                    if tostring(ind.id) == id then
+                                        seen[k] = 1
+                                        out[#out + 1] = { key = gk .. "\31" .. id, bucket = bk, kind = "changed", switch = true,
+                                            text = EllesmereUI.Lf("%1$s: %2$s", names[bk] or bk, Name(ind)) .. " (" .. EllesmereUI.L("Enabled") .. ")" }
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
             end
             return out
         end,

@@ -1479,7 +1479,7 @@ do
         local mgr, d = Take.Pv and Take.Pv.mgr, nil
         if mgr then n, onlyA, onlyB = 0, false, nil end
         if mgr and mgr.diff then
-            d = mgr.diff.by[info.key]
+            d = Take.MgrDiff(mgr, info.key)
             Take.OverrideDot(tile, nil)
             onlyA, onlyB = d and d.kind == "a" or false, d and d.kind == "b" or nil
             d = d and d.kind == "changed" or nil
