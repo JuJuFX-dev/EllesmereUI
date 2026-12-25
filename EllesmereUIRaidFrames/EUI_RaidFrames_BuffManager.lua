@@ -4589,8 +4589,18 @@ function ns.BM_CompareVariants()
     if not where[cur] then cur = nil end
     local spec, sel, selKey = selectedSpecKey, selectedIndicator, ns._bmSelectedSpecKey
     local inhSel = inh and { group = inh.group, id = inh.id }
+    -- the first entry of the view on screen: its own bucket, then the groups it
+    -- inherits; false: none
+    local near = false
+    local function Near(bk)
+        for _, k in ipairs(keys) do
+            if where[k][1] == bk then near = near or k end
+        end
+    end
+    Near(spec)
+    for _, g in ipairs(ns.BM_InheritedGroupsFor(spec) or {}) do Near(g) end
     return {
-        keys = keys, currentKey = cur,
+        keys = keys, currentKey = cur, near = near,
         label = function(k) return label[k] end,
         -- the Editing Spec entry an indicator sits in (also one only in B)
         group = function(k) return type(k) == "string" and k:match("^(.-)\31") or nil end,

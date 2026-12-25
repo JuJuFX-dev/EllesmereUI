@@ -285,9 +285,11 @@ function Take.InPreview(fn)
     local ok = UnderB(function()
         local vb = PV(pv.module, pv.page)
         if mgr then
-            local key = vb and vb.keys[1]
+            -- an entry it lacks, or none selected: the first of the view on screen
+            local key = vb and vb.near
+            if vb and key == nil then key = vb.keys[1] end
             for _, k in ipairs(vb and vb.keys or {}) do if k == pv.key then key = k end end
-            if key ~= nil then vb.setter(key) end
+            if key then vb.setter(key) end
             fn()
             return
         end
