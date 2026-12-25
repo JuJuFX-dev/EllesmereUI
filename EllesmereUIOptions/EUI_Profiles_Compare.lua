@@ -1265,19 +1265,20 @@ do
         return col, ok
     end
 
-    -- The stored keys an accessor reads ({ [fkey] = true }). A builder's kept
-    -- table (EllesmereUI.CompareRebind) is pointed at the traced profile for it.
-    function Ov.Reads(acc)
-        local Reads, rebind = EllesmereUI.SpecOverrides_AccessorReads, EllesmereUI.RunCompareRebinds
-        if not (Reads and acc.getValue) then return nil end
-        local held   -- none is collected before the way back
-        local ok, reads = pcall(Reads, { getValue = function()
-            held = rebind and rebind()
-            return acc.getValue()
-        end })
-        if rebind then rebind() end
-        held = nil
-        return ok and type(reads) == "table" and reads or nil
+    -- The stored keys the accessors of a page's rows read, traced together into
+    -- tr.reads: a builder's kept tables (EllesmereUI.CompareRebind) follow the
+    -- trace once for all of them, the list of those grows with every page built.
+    function Ov.Trace(cfgs, tr)
+        local Reads = EllesmereUI.SpecOverrides_AccessorReads
+        if tr.reads or not Reads then return end
+        local list = {}
+        for i = 1, #cfgs do
+            for _, acc in ipairs(cfgs[i].accessors or { cfgs[i] }) do
+                if acc.getValue then list[#list + 1] = acc end
+            end
+        end
+        local ok, reads = pcall(Reads, list, EllesmereUI.RunCompareRebinds)
+        tr.reads = ok and reads or {}
     end
 
     -- The keys behind one accessor that matter here, traced once per read of
@@ -1287,7 +1288,7 @@ do
         local k = tr[acc]
         if k ~= nil then return k end
         k = false
-        local reads = Ov.Reads(acc)
+        local reads = tr.reads and tr.reads[acc]
         local cs, cd = S.ovCand[folder] or {}, S.ovCond[folder] or {}
         if reads then
             local all, cand, cname = {}, {}, nil

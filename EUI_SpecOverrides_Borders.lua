@@ -756,15 +756,28 @@ function EllesmereUI.SpecOverrides_AccessorHeldTip(acc)
     return tip, condHeld
 end
 
---- Compare Profiles: the set of keys (fkeys) one accessor's getter reads,
---- traced on its own, without the keys no override may hold (blacklisted,
---- match-owned). Under Compare's swap it reads the other profile's copy.
-function EllesmereUI.SpecOverrides_AccessorReads(acc)
-    if type(acc) ~= "table" or not acc.getValue then return {} end
+--- Compare Profiles: the set of keys (fkeys) each accessor's getter reads
+--- ({ [acc] = set }), without the keys no override may hold (blacklisted,
+--- match-owned). One trace for the whole list: rebind (points kept tables at
+--- the current profile) runs once inside it and once after. Under Compare's
+--- swap it reads the other profile's copy.
+function EllesmereUI.SpecOverrides_AccessorReads(accs, rebind)
     local out = {}
-    for fkey in pairs(SlotReads(acc)) do
-        if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey) then out[fkey] = true end
+    if not BeginTrace() then return out end
+    local held   -- what rebind returns stays alive until the way back
+    if rebind then held = rebind() end
+    for _, acc in ipairs(accs) do
+        local ok, sink = pcall(TraceSlot, { accessors = { acc } })
+        _traceSink = nil
+        local set = {}
+        for fkey in pairs(ok and sink or {}) do
+            if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey) then set[fkey] = true end
+        end
+        out[acc] = set
     end
+    EndTrace()
+    if rebind then rebind() end
+    held = nil
     return out
 end
 

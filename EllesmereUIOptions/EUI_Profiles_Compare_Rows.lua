@@ -248,6 +248,7 @@ end
 local function ReadCfgs(cfgs, folder, tr)
     local vals = {}
     local ov = folder and tr and (S.ovCand[folder] or S.ovCond[folder])
+    if ov then Ov.Trace(cfgs, tr) end
     for i = 1, #cfgs do
         local accs = Accessors(cfgs[i])
         local row = {}
