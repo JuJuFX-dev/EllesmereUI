@@ -1361,8 +1361,11 @@ end
 
 local function UpdateShows()
     if not banner then return end
-    SetProfilePill(banner._pillA, S.aName, not S.peeking)
-    SetProfilePill(banner._pillB, S.bName, S.peeking)
+    -- a preview shows B's, but for A's own custom manager
+    local pv = Take.Pv
+    local onB = S.peeking or pv and (not pv.mgr or pv.mgr.isB) or false
+    SetProfilePill(banner._pillA, S.aName, not onB)
+    SetProfilePill(banner._pillB, S.bName, onB)
     if banner.FitBox then banner.FitBox() end
     UpdatePreviewHint()
 end

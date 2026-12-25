@@ -30,7 +30,7 @@ local IsExcludedPage, menuButtons, passQueue = I.IsExcludedPage, I.menuButtons, 
 local PushCounts, RequestRestart, RequestWalk = I.PushCounts, I.RequestRestart, I.RequestWalk
 local RunPass, SessionActive, Spells = I.RunPass, I.SessionActive, I.Spells
 local StillValid, UpdateSelectorBadges = I.StillValid, I.UpdateSelectorBadges
-local WalkNow = I.WalkNow
+local WalkNow, AccentRGB, ProfilePill = I.WalkNow, I.AccentRGB, I.ProfilePill
 
 local End, Start, StartPeek, StopPeek   -- forward
 
@@ -433,6 +433,7 @@ function Take.PvDown()
     Take.Pv = nil
     if Take._pvGuard then Take._pvGuard:Hide() end
     Take.HideSelectors(false)
+    UpdateShows()
 end
 function Take.PreviewGuard()
     local g = Take._pvGuard
@@ -488,36 +489,110 @@ function Take.PreviewGuard()
     line:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
     line:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
     PP.Height(line, 1)
-    g._txt = EllesmereUI.MakeFont(bar, 12, nil, CMP_R, CMP_G, CMP_B, 1)
-    g._txt:SetPoint("LEFT", bar, "LEFT", 14, 0)
+    g._line = line
+    g._view = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.6)
+    g._view:SetPoint("LEFT", bar, "LEFT", 14, 0)
+    g._view:SetText(EllesmereUI.L("Viewing"))
+    g._txt = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.9)
+    g._txt:SetWordWrap(false)
+    g._txt:SetJustifyH("LEFT")
+    -- a text cut short: whole on hover
+    local more = CreateFrame("Frame", nil, bar)
+    more:SetAllPoints(g._txt)
+    more:EnableMouse(true)
+    more:SetScript("OnEnter", function()
+        if (g._txt:GetUnboundedStringWidth() or 0) > (g._txt:GetWidth() or 0) + 1 then
+            EllesmereUI.ShowWidgetTooltip(more, g._txt:GetText())
+        end
+    end)
+    more:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
     g._back = CreateFrame("Button", nil, bar)
     PP.Size(g._back, 64, 22)
     PP.Point(g._back, "RIGHT", bar, "RIGHT", -10, 0)
     g._back:SetFrameLevel(bar:GetFrameLevel() + 2)
-    EllesmereUI.MakeStyledButton(g._back, EllesmereUI.L("Back"), 11, EllesmereUI.WB_COLOURS, function() Take.EndPreview() end)
+    local function Fit(btn, _, _, lbl)
+        PP.Width(btn, math.max(64, math.ceil(lbl:GetUnboundedStringWidth() or 0) + 20))
+    end
+    Fit(g._back, EllesmereUI.MakeStyledButton(g._back, EllesmereUI.L("Back"), 11, EllesmereUI.WB_COLOURS, function() Take.EndPreview() end))
     g._imp = CreateFrame("Button", nil, bar)
     PP.Size(g._imp, 64, 22)
     PP.Point(g._imp, "RIGHT", g._back, "LEFT", -8, 0)
     g._imp:SetFrameLevel(bar:GetFrameLevel() + 2)
-    EllesmereUI.MakeStyledButton(g._imp, EllesmereUI.L("Import"), 11, Take.BTN_COLOURS, function()
+    Fit(g._imp, EllesmereUI.MakeStyledButton(g._imp, EllesmereUI.L("Import"), 11, Take.BTN_COLOURS, function()
         local fn = Take.Pv and Take.Pv.onImport
         Take.EndPreview()
         if fn then fn() end
-    end)
-    -- a custom manager both profiles have: the other one's
-    g._side = CreateFrame("Button", nil, bar)
-    PP.Height(g._side, 22)
-    g._side:SetFrameLevel(bar:GetFrameLevel() + 2)
-    g._sideLbl = select(3, EllesmereUI.MakeStyledButton(g._side, "", 11, EllesmereUI.WB_COLOURS, function()
-        local m, key = Take.Pv and Take.Pv.mgr, Take.Pv and Take.Pv.key
-        if not m then return end
-        Take.PvDown()
-        S.peekBuild = nil
-        if not Take.PreviewManager(m.e, not m.isB, key) then EllesmereUI:RefreshPage(true) end
     end))
+    -- whose is shown: a cell per profile, both only for a custom manager both have
+    g._sw = CreateFrame("Frame", nil, bar)
+    PP.Height(g._sw, 24)
+    PP.Point(g._sw, "LEFT", g._view, "RIGHT", 10, 0)
+    g._sw:SetFrameLevel(bar:GetFrameLevel() + 1)
+    g._swBrd = EllesmereUI.MakeRoundedBorder(g._sw, 1, 1, 1, 0.2)
+    g._cells = {}
+    for i, isB in ipairs({ false, true }) do
+        local c = CreateFrame("Button", nil, g._sw)
+        PP.Height(c, 24)
+        c:SetFrameLevel(bar:GetFrameLevel() + 2)
+        c._bg = c:CreateTexture(nil, "BACKGROUND")
+        c._bg:SetAllPoints()
+        c._brd = EllesmereUI.MakeRoundedBorder(c, 1, 1, 1, 1, c._bg)
+        c._pill = ProfilePill(c, isB)
+        c._pill:EnableMouse(false)
+        c:SetScript("OnEnter", function()
+            if c._other then c._pill:SetAlpha(1) end
+            EllesmereUI.ShowWidgetTooltip(c, c._pill._name)
+        end)
+        c:SetScript("OnLeave", function()
+            c._pill:SetAlpha(c._other and 0.55 or 1)
+            EllesmereUI.HideWidgetTooltip()
+        end)
+        c:SetScript("OnClick", function()
+            local m, key = Take.Pv and Take.Pv.mgr, Take.Pv and Take.Pv.key
+            if not (m and c._other) then return end
+            EllesmereUI.HideWidgetTooltip()
+            Take.PvDown()
+            S.peekBuild = nil
+            if not Take.PreviewManager(m.e, isB, key) then EllesmereUI:RefreshPage(true) end
+        end)
+        g._cells[i] = c
+    end
     g:Hide()
     Take._pvGuard = g
     return g
+end
+
+-- The banner for the profile shown: its cell framed and filled (the only one,
+-- plain, unless both: a switch), line and tint in its colour.
+function Take.BannerSide(g, onB, both)
+    local x, r, gr, b = 0, AccentRGB()
+    if onB then r, gr, b = CMP_R, CMP_G, CMP_B end
+    g._line:SetColorTexture(r, gr, b, 1)
+    g._tint:SetColorTexture(r, gr, b, Take.PV_TINT)
+    for i, c in ipairs(g._cells) do
+        local on = (i == 2) == onB
+        c._other = both and not on or nil
+        c:SetShown(both or on)
+        if both or on then
+            local pad = both and 10 or 0
+            Take.SetPill(c._pill, i == 2 and S.bName or S.aName, 130)
+            c._pill:ClearAllPoints()
+            PP.Point(c._pill, "LEFT", c, "LEFT", pad, 0)
+            c._pill:SetAlpha(on and 1 or 0.55)
+            local w = (c._pill:GetWidth() or 0) + 2 * pad
+            PP.Width(c, w)
+            c:ClearAllPoints()
+            PP.Point(c, "LEFT", g._sw, "LEFT", x, 0)
+            x = x + w
+        end
+        c._bg:SetColorTexture(r, gr, b, both and on and 0.22 or 0)
+        c._brd:SetColor(r, gr, b, both and on and 1 or 0)
+    end
+    PP.Width(g._sw, math.max(1, x))
+    g._swBrd:SetShown(both)
+    g._txt:ClearAllPoints()
+    PP.Point(g._txt, "LEFT", g._sw, "RIGHT", 12, 0)
+    PP.Point(g._txt, "RIGHT", g._imp:IsShown() and g._imp or g._back, "LEFT", -10, 0)
 end
 
 -- key: the entry in B's selector; label: its name; onImport (optional): the
@@ -565,18 +640,15 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     g._shade:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", x and right and math.min(0, x - right) or 0, 0)
     g._over = nil
     g._hov:Hide()
-    local from = ShortName(mgr and not mgr.isB and S.aName or S.bName)
-    g._txt:SetText(group and EllesmereUI.Lf("Preview of '%1$s' (%2$s) from '%3$s' (read only)", tostring(label or key), group, from)
-        or EllesmereUI.Lf("Preview of '%1$s' from '%2$s' (read only)", tostring(label or key), ShortName(S.bName)))
+    local name, what = tostring(label or key), nil
+    if mgr then what = EllesmereUI.Lf("%1$s (%2$s), read only", name, group)
+    elseif group then what = EllesmereUI.Lf("'%1$s' (%2$s), read only", name, group)
+    else what = EllesmereUI.Lf("'%1$s', read only", name) end
+    g._txt:SetText((what:gsub("|", "||")))
     g._imp:SetShown(onImport ~= nil)
-    local both = mgr and mgr.e.la and mgr.e.lb and not mgr.e.same or false
-    g._side:SetShown(both)
-    if both then
-        g._sideLbl:SetText(EllesmereUI.Lf("Show '%1$s'", ShortName(mgr.isB and S.aName or S.bName)))
-        PP.Width(g._side, math.ceil(g._sideLbl:GetUnboundedStringWidth() or 60) + 20)
-        g._side:ClearAllPoints()
-        PP.Point(g._side, "RIGHT", onImport and g._imp or g._back, "LEFT", -8, 0)
-    end
+    Take.BannerSide(g, not mgr or mgr.isB, mgr and mgr.e.la and mgr.e.lb and not mgr.e.same or false)
+    UpdateShows()
+    Take.HideSelectors(true)
     g:Show()
     if Take.TilePage() then
         -- a preview picture drawn a frame later is drawn under A (StartPeek)
@@ -655,7 +727,8 @@ function Take.TileSig(list)
     for i, e in ipairs(list or {}) do sig[i] = tostring(e.key) .. FS .. tostring(e.name) .. FS .. tostring(e.why) end
     local m = list and Take.Manager(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage())
     if m then
-        sig[#sig + 1] = m.key .. FS .. m.sub .. FS .. tostring(m.only) .. FS .. tostring(m.same) .. FS .. tostring(m.why)
+        sig[#sig + 1] = m.key .. FS .. m.show .. FS .. tostring(m.only) .. FS .. tostring(m.same) .. FS .. tostring(m.why)
+            .. FS .. tostring(Take.BaseIconsDiffer(m))
         -- and what its tooltip and the dots say
         for _, isB in ipairs({ false, true }) do
             for _, c in ipairs(Take.ManagerChanges(m, isB)) do sig[#sig + 1] = c.kind .. c.name .. tostring(c.key) end
@@ -795,50 +868,66 @@ local function Few(list, field)
     if #out <= 3 then return table.concat(out, ", ") end
     return EllesmereUI.Lf("%1$s and %2$d more", table.concat(out, ", ", 1, 3), #out - 3)
 end
--- "Changed: ..." and so on, a line each.
-local function ChangeLines(list)
-    local out, by = {}, { changed = {}, added = {}, removed = {} }
-    for _, c in ipairs(list) do table.insert(by[c.kind], c) end
-    if by.changed[1] then out[#out + 1] = EllesmereUI.Lf("Changed: %1$s", Few(by.changed, "name")) end
-    if by.added[1] then out[#out + 1] = EllesmereUI.Lf("Added: %1$s", Few(by.added, "name")) end
-    if by.removed[1] then out[#out + 1] = EllesmereUI.Lf("Removed: %1$s", Few(by.removed, "name")) end
-    return out
+-- Whether the overrides made on e's page differ, which e.same leaves out.
+function Take.BaseIconsDiffer(e)
+    if not (e.same and e.t.page) then return false end
+    if #Take.PageOverrides(e.folder, e.page, true, true) > 0 then return true end
+    local own = Take.PageOverrides(e.folder, e.page, false)
+    local b = own[1] and EllesmereUI.SpecOverrides_OverrideLayer(e.folder, S.bRoot, S.bGid, true) or {}
+    for _, o in ipairs(own) do
+        if not EllesmereUI.CompareSameDeep(o.val, b[o.fkey]) then return true end
+    end
+    return false
 end
+-- How far e's custom manager (one profile's alone) is from its default one.
+local function DefaultLine(e, isB)
+    local n, base = { changed = 0, added = 0, removed = 0 }, false
+    for _, c in ipairs(Take.ManagerChanges(e, isB)) do
+        if c.key == "base" then base = true else n[c.kind] = n[c.kind] + 1 end
+    end
+    if e.t.page and #Take.PageOverrides(e.folder, e.page, isB) > 0 then base = true end
+    local t = {}
+    if n.changed > 0 then t[#t + 1] = EllesmereUI.Lf("%1$d changed", n.changed) end
+    if n.added > 0 then t[#t + 1] = EllesmereUI.Lf("%1$d added", n.added) end
+    if n.removed > 0 then t[#t + 1] = EllesmereUI.Lf("%1$d removed", n.removed) end
+    if #t == 0 then
+        return base and EllesmereUI.L("Only Base Icons differ from the default") or EllesmereUI.L("An unchanged copy of the default manager")
+    end
+    if base then t[#t + 1] = EllesmereUI.L("Base Icons changed") end
+    return EllesmereUI.Lf("Against the default: %1$s", table.concat(t, ", "))
+end
+
 local function GoldLine(s)
     local c = Take.GOLD
     return string.format("|cff%02x%02x%02x%s|r", c[1] * 255 + 0.5, c[2] * 255 + 0.5, c[3] * 255 + 0.5, (tostring(s):gsub("|", "||")))
 end
 local function CmpLine(s) return string.format("|cff%02x%02x%02x%s|r", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5, s) end
 
--- What the tile's last line and the tooltip's second say of it.
+-- What the tile's last line says of it.
 local function StateLine(e)
     if e.only then return Take.OnlyTag(not e.onlyA, true) end
-    if e.same then return Take.TipLine(Take.TIP_DIM, EllesmereUI.L("The same in both profiles")) end
-    return CmpLine(EllesmereUI.Lf("Differs from the one in '%1$s'", ShortName(S.bName)))
+    if e.same then
+        return Take.TipLine(Take.TIP_DIM, Take.BaseIconsDiffer(e) and EllesmereUI.L("The same, except Base Icons")
+            or EllesmereUI.L("The same in both profiles"))
+    end
+    return CmpLine(EllesmereUI.Lf("Differs from '%1$s'", ShortName(S.bName)))
 end
 
+-- The tile's tooltip, what the tile does not say: the group in each profile,
+-- how far it is from the default, why it cannot be imported. Text and footer.
 function Take.ManagerTip(e)
-    local t = { GoldLine(e.name), StateLine(e), Take.TipLine(Take.TIP_DIM, EllesmereUI.Lf("Override group: %1$s", e.sub)) }
-    local isB = e.lb ~= nil and not e.same
-    if e.only or e.same then
-        local lines = ChangeLines(Take.ManagerChanges(e, isB))
-        if #lines == 0 then lines[1] = EllesmereUI.L("Same entries as the default") end
-        for _, s in ipairs(lines) do t[#t + 1] = Take.TipLine(Take.TIP_NAME, s) end
+    local t = { GoldLine(e.name) }
+    local function Dim(s) t[#t + 1] = Take.TipLine(Take.TIP_DIM, s) end
+    local ga, gb = e.a and tostring(e.a.name or "?"), e.b and tostring(e.b.name or "?")
+    if e.only or ga == gb then Dim(EllesmereUI.Lf("Override group: %1$s", e.show))
     else
-        for _, b in ipairs({ false, true }) do
-            local lines = ChangeLines(Take.ManagerChanges(e, b))
-            if #lines == 0 then lines[1] = EllesmereUI.L("Same entries as the default") end
-            t[#t + 1] = Take.TipLine(Take.TIP_NAME, EllesmereUI.Lf("'%1$s': %2$s", (b and S.bName or S.aName) or "?", table.concat(lines, "; ")))
-        end
+        Dim(EllesmereUI.Lf("Group in '%1$s': %2$s", ShortName(S.aName), ga))
+        Dim(EllesmereUI.Lf("Group in '%1$s': %2$s", ShortName(S.bName), gb))
     end
-    local ovs = e.t.page and Take.PageOverrides(e.folder, e.page, isB) or {}
-    if #ovs > 0 then
-        for _, o in ipairs(ovs) do o.label = L(o.label) end
-        t[#t + 1] = GoldLine(EllesmereUI.Lf("%1$s overrides: %2$s", L(e.t.page), Few(ovs, "label")))
-    end
-    if e.why then t[#t + 1] = Take.TipLine(Take.TIP_WARN, e.why) end
-    t[#t + 1] = "\n" .. Take.TipLine(Take.TIP_DIM, EllesmereUI.L("Click to preview"))
-    return table.concat(t, "\n")
+    if e.only then t[#t + 1] = Take.TipLine(Take.TIP_NAME, DefaultLine(e, not e.onlyA)) end
+    local why = e.why or e.imp and InCombatLockdown() and EllesmereUI.L("Not in combat") or nil
+    if why then t[#t + 1] = Take.TipLine(Take.TIP_WARN, why) end
+    return table.concat(t, "\n"), not e.only and not e.same and EllesmereUI.L("Click to view both") or EllesmereUI.L("Click to preview")
 end
 
 -- The tooltip of the gold dot on an entry's tile a custom manager changes or
@@ -846,8 +935,8 @@ end
 function Take.ManagerDot(folder, page, key)
     local e = Take.Manager(folder, page)
     if not e or not S.passDone or S.peeking then return nil end
-    local pv, inside, vals, gone, groups = Take.Pv, false, {}, {}, {}
-    inside = pv and pv.mgr and true or false
+    local pv, t = Take.Pv, {}
+    local inside = pv and pv.mgr and true or false
     for _, isB in ipairs({ false, true }) do
         local kind
         if not inside or pv.mgr.isB == isB then
@@ -856,18 +945,14 @@ function Take.ManagerDot(folder, page, key)
                 and #Take.PageOverrides(folder, page, isB) > 0 then kind = "changed" end
         end
         if kind then
-            local to = kind == "removed" and gone or vals
-            to[#to + 1] = ShortName(isB and S.bName or S.aName)
-            local g = tostring((isB and e.b or e.a).name or "?")
-            if groups[#groups] ~= g then groups[#groups + 1] = g end
+            t[#t + 1] = EllesmereUI.Lf("%1$s in '%2$s' by %3$s",
+                GoldLine(kind == "removed" and EllesmereUI.L("Removed") or EllesmereUI.L("Overridden")),
+                (ShortName(isB and S.bName or S.aName):gsub("|", "||")),
+                (tostring((isB and e.b or e.a).name or "?"):gsub("|", "||")))
         end
     end
-    if #groups == 0 then return nil end
-    local t = { GoldLine(EllesmereUI.L("Overridden by:")) .. " " .. (table.concat(groups, ", "):gsub("|", "||")) }
-    if #vals == 2 then t[2] = EllesmereUI.Lf("Other values in '%1$s' and '%2$s'", vals[1], vals[2])
-    elseif vals[1] then t[2] = EllesmereUI.Lf("Other values in '%1$s'", vals[1]) end
-    for _, n in ipairs(gone) do t[#t + 1] = EllesmereUI.Lf("Not in the one of '%1$s'", n) end
-    if not inside then t[#t + 1] = Take.TipLine(Take.TIP_DIM, EllesmereUI.Lf("Click '%1$s' below to see them.", e.name)) end
+    if #t == 0 then return nil end
+    if not inside then t.foot = EllesmereUI.Lf("Click '%1$s' below to preview", e.name) end
     return t
 end
 
@@ -884,8 +969,8 @@ end
 function EllesmereUI.CompareManagerTile(parent, y, e, opts)
     local h, tile = EllesmereUI.BuildManagerTile(parent, y, {
         width = opts.width, fontPath = opts.fontPath, height = opts.height, textRight = -12,
-        title = (e.name:gsub("|", "||")), subtitle = (e.sub:gsub("|", "||")), ghost = Take.GOLD,
-        iconApply = function(tex) EllesmereUI.SpecOverrides_ApplyGroupIcon(tex, (e.b or e.a).icon) end,
+        title = (e.name:gsub("|", "||")), subtitle = (e.show:gsub("|", "||")), ghost = Take.GOLD,
+        iconApply = function(tex) EllesmereUI.SpecOverrides_ApplyGroupIcon(tex, (e.a or e.b).icon) end,
         onSelect = function()
             EllesmereUI.HideWidgetTooltip()
             Take.PreviewManager(e)
@@ -940,24 +1025,34 @@ function Take.ManagerSlot(e, t)
     local m, slot = e.t, { title = e.name, frame = _G.EllesmereUIFrame, items = {}, note = EllesmereUI.L("Imported whole") }
     local rows, others, g, sid, gid = {}, {}, nil, nil, nil
     local came, ovs = {}, Take.PageOverrides(e.folder, e.page, true, true)
+    local part = e.sub   -- the line names the group it goes into
     if not e.why then
         g, sid = EllesmereUI.SpecOverrides_ManagerGroup(m.dm, e.sub)
         if not g then
-            rows[1] = { text = EllesmereUI.Lf("Creates the override group '%1$s' with this spec only", e.sub) }
+            part = EllesmereUI.Lf("Into new group '%1$s'", e.sub)
+            rows[1] = { text = EllesmereUI.L("Created for this spec only") }
             for _, x in ipairs(S.aRoot.specOverrideGroups or {}) do
                 if x.name == e.sub and not rows[2] then
                     rows[2] = { warn = true, text = EllesmereUI.Lf("'%1$s' has another group of this name", S.aName or "?") }
                 end
             end
         else
+            local to = tostring(g.name or "?")
+            part = EllesmereUI.Lf("Into group '%1$s'", to)
+            if to ~= e.sub then rows[1] = { text = EllesmereUI.Lf("From group '%1$s' in '%2$s'", e.sub, S.bName or "?") } end
             for _, id in ipairs(g.specs or {}) do
                 if id ~= sid then others[#others + 1] = EllesmereUI.SpecOverrides_SpecName(id) end
             end
             if #others > 0 then
-                rows[1] = { warn = true, text = EllesmereUI.Lf("Also applies to %1$s", table.concat(others, ", ")) }
+                rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Also applies to %1$s", table.concat(others, ", ")) }
             end
         end
-        if e.a then rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Takes the place of the one from '%1$s'", tostring(e.a.name or "?")) } end
+        if e.a then
+            -- A's may be another group's: a conditional's
+            local here = g and e.a.id == g.id and e.a.name == g.name
+            rows[#rows + 1] = { warn = true, text = here and EllesmereUI.L("Replaces this group's custom manager")
+                or EllesmereUI.Lf("Takes the place of the one from '%1$s'", tostring(e.a.name or "?")) }
+        end
         local names, stay, had = {}, {}, {}
         local pre = m.page and L(m.page) .. " " or ""
         for _, o in ipairs(ovs) do
@@ -974,15 +1069,18 @@ function Take.ManagerSlot(e, t)
         for _, n in ipairs(new) do
             rows[#rows + 1] = { text = EllesmereUI.Lf("Also adds the filter '%1$s' to '%2$s'", n, S.aName or "?") }
         end
-        for _, n in ipairs(other) do
-            rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Uses your filter '%1$s', which has other spells", n) }
+        if #other > 1 then
+            for i, n in ipairs(other) do other[i] = { n = n } end
+            rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Uses your filters, which have other spells: %1$s", Few(other, "n")) }
+        elseif other[1] then
+            rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Uses your filter '%1$s', which has other spells", other[1]) }
         end
     end
     local function Has()
         local now = Take.Manager(e.folder, e.page)
         return not now or now.same or false
     end
-    slot.items[1] = { part = e.sub, a = e.a and tostring(e.a.name or "?") or EllesmereUI.L("None"), b = EllesmereUI.L("Custom"),
+    slot.items[1] = { part = part, a = e.a and EllesmereUI.L("Custom") or EllesmereUI.L("None"), b = EllesmereUI.L("Custom"),
         tbbKey = e.key, reason = e.why, item = true, spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
         -- one that replaces A's or reaches other specs is never ticked for the user
         offByDefault = (e.a or #others > 0) and true or nil, rows = #rows > 0 and rows or nil,
@@ -1137,7 +1235,11 @@ function Take.DressGhost(tile, e, w, h)
         g._imp:SetShown(on and not Why() and (not e.mgr or e.imp) or false)
         g._lock:SetShown(on and Why() ~= nil and (not e.mgr or e.why ~= nil))
         if not on then EllesmereUI.HideWidgetTooltip(); return end
-        if e.mgr then EllesmereUI.ShowWidgetTooltip(tile, Take.ManagerTip(e), { justify = "LEFT" }); return end
+        if e.mgr then
+            local text, foot = Take.ManagerTip(e)
+            EllesmereUI.ShowWidgetTooltip(tile, text, { justify = "LEFT", footer = foot })
+            return
+        end
         local t = { Take.TipLine(Take.TIP_NAME, e.name), Take.OnlyTag(true, true) }
         for _, s in ipairs(e.info or {}) do t[#t + 1] = Take.TipLine(Take.TIP_DIM, s) end
         if e.group then t[#t + 1] = Take.TipLine(Take.TIP_DIM, EllesmereUI.Lf("Import adds it to %1$s", e.group)) end

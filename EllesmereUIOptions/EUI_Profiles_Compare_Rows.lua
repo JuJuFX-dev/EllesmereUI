@@ -744,7 +744,8 @@ end
 -- that copy; changes(layer, default layer, profile, A's or nil) -> { kind
 -- ("changed", "added", "removed"), name, key (the default entry's on A's page) }
 -- each; page: the entry whose settings are plain overrides }. Returns { key,
--- name, sub, only (the profile's name, nil: both have one), same, imp (can be
+-- name, sub (B's group, else A's), show (A's, else B's: the user knows that
+-- one), only (the profile's name, nil: both have one), same, imp (can be
 -- imported), why, src, t, la, lb, a, b (layers and groups), gid (A's) } or nil.
 do
     local memo = {}
@@ -761,6 +762,7 @@ do
         elseif condB then why = EllesmereUI.L("Conditional: set it in the group")
         elseif EllesmereUI.IS_FOREVER then why = EllesmereUI.L("Cannot be imported: set it by hand") end
         return { key = "manager", mgr = true, name = EllesmereUI.L(m.name), sub = tostring((gb or ga).name or "?"),
+            show = tostring((ga or gb).name or "?"),
             only = not kb and S.aName or not ka and S.bName or nil, onlyA = not kb,
             same = same, imp = kb and not same and not why or nil,
             why = why, src = lb or la, copy = copy, t = m, a = ga, b = gb, la = la, lb = lb, gid = ka }
@@ -778,7 +780,7 @@ do
         return memo[id] or nil
     end
     function Take.ManagerLabel(e)
-        return e.name .. ": " .. e.sub .. (e.only and (" " .. Take.OnlyTag(not e.onlyA)) or "")
+        return e.name .. ": " .. e.show .. (e.only and (" " .. Take.OnlyTag(not e.onlyA)) or "")
     end
 end
 
@@ -1018,7 +1020,7 @@ end
 local function SelectorEntries(folder, page, side)
     local r = S.rows[folder] and S.rows[folder][page]
     local own = r and Take.Manager(folder, page)
-    own = own and not own.same and { text = own.name .. ": " .. own.sub, n = 1, only = own.only } or nil
+    own = own and not own.same and { text = own.name .. ": " .. own.show, n = 1, only = own.only } or nil
     if r and r.bars then   -- Bar Glows: its bars with differing buttons
         local t = {}
         for i, b in ipairs(r.bars.order) do t[i] = { text = b.text, n = r.bars[b.key].n } end
@@ -1179,7 +1181,7 @@ function Take.OverrideDot(tile, lines)
         t:SetPoint("CENTER", d, "CENTER", 0, 0)
         t:SetTexture("Interface\\Common\\CommonMaskCircle")
         t:SetVertexColor(Take.GOLD[1], Take.GOLD[2], Take.GOLD[3], 1)
-        d:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(d, table.concat(d._lines, "\n"), { justify = "LEFT" }) end)
+        d:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(d, table.concat(d._lines, "\n"), { justify = "LEFT", footer = d._lines.foot }) end)
         d:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         d:SetMouseClickEnabled(false)
         tile._euiCmpDot = d
