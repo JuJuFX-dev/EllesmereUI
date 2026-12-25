@@ -1058,7 +1058,11 @@ local function InstallHooks()
     -- Not while Unlock Mode opens (it hides the panel): compare keeps running
     -- and shows its ghosts there (Ghosts.OnUnlock ends it if the panel stays shut).
     EllesmereUI:RegisterOnHide(function()
-        if not Ghosts.UnlockOpen() then End() end
+        if not Ghosts.UnlockOpen() then End(); return end
+        -- The custom Buff and Debuff Manager are live meanwhile: a pull suspends
+        -- Unlock Mode without telling, the frames would fight with the base ones.
+        -- Only now: the page still on screen would open their editing session.
+        if EllesmereUI.SpecOverrides_BaseManagers then EllesmereUI.SpecOverrides_BaseManagers(false) end
     end)
     if EllesmereUI.RegisterUnlockModeListener then
         EllesmereUI:RegisterUnlockModeListener("EUI_ProfileCompare", Ghosts.OnUnlock)
@@ -1171,7 +1175,7 @@ Start = function(bName, keep)
     if not (profiles and aName and bName and profiles[bName]) or bName == aName then return end
     if SessionActive() then return end
     if S.active then End(keep) end
-    -- (not while Unlock Mode is open: Ghosts.OnUnlock)
+    -- (not while Unlock Mode is open: OnHide in InstallHooks)
     if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockOpen() then EllesmereUI.SpecOverrides_BaseManagers(true) end
     -- A profile switch leaves Default Editing Mode until the next page build:
     -- A would show its spec's override values against B's defaults.

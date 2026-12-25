@@ -2341,15 +2341,11 @@ function Ghosts.Init()
     -- Unlock Mode listener (registered on the first start). Compare keeps
     -- running while the session is open; on close the ghosts go, positions
     -- and links count again, and compare ends if the panel did not return.
-    -- The custom Buff and Debuff Manager are live meanwhile: a pull suspends
-    -- Unlock Mode without telling, the frames would fight with the base ones.
+    -- The custom Buff and Debuff Manager, live since the panel hid (OnHide in
+    -- EUI_Profiles_Compare_Session.lua), give way to the base ones again.
     function Ghosts.OnUnlock(active)
         local Base = EllesmereUI.SpecOverrides_BaseManagers
-        if active then
-            if Base then Base(false) end
-            Ghosts.Refresh()
-            return
-        end
+        if active then Ghosts.Refresh(); return end
         Ghosts.Hide()
         if not S.active then return end
         if Base then
