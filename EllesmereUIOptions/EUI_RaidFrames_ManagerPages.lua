@@ -2279,8 +2279,43 @@ do
     EllesmereUI._compareTiles = EllesmereUI._compareTiles or {}
     local pages = EllesmereUI._compareTiles.EllesmereUIRaidFrames or {}
     EllesmereUI._compareTiles.EllesmereUIRaidFrames = pages
+    -- A custom Debuff Manager (Take.Manager), brought to today's filters as its
+    -- first use does.
+    local function AsProfile(layer)
+        local p, keep = { dmDebuff = CopyTable(layer.dm or {}) }, ns.db.profile
+        ns.db.profile = p
+        local ok, err = pcall(ns.DM_Active)
+        ns.db.profile = keep
+        if not ok then geterrorhandler()(err) end
+        return p
+    end
+    local Manager = { dm = true, spec = "specDmOverrides", cond = "condDmOverrides", name = "Custom Debuff Manager",
+        same = function(lb, la)
+            local b, a = AsProfile(lb), AsProfile(la)
+            ns.DMP_CompareAlign(b, a)
+            for _, x in ipairs({ a.dmDebuff, b.dmDebuff }) do
+                x.nextTileId, x._fromPreset, x.tiles = nil, nil, x.tiles or {}
+                x.specTiles = x.specTiles or {}
+                for bk, s in pairs(x.specTiles) do
+                    s.tiles, s.inhDis = s.tiles or {}, s.inhDis or {}
+                    if #s.tiles == 0 and next(s.inhDis) == nil and not s.baseOff then x.specTiles[bk] = nil end
+                end
+            end
+            return EllesmereUI.CompareSameDeep(a.dmDebuff, b.dmDebuff)
+        end,
+        filters = function() return {}, {} end,
+        put = function(lb) return { dm = AsProfile(lb).dmDebuff } end,
+        list = function(l)
+            local out = {}
+            for _, t in ipairs(l.dm and l.dm.tiles or {}) do out[#out + 1] = TileName(t) end
+            for _, s in pairs(l.dm and l.dm.specTiles or {}) do
+                for _, t in ipairs(s.tiles or {}) do out[#out + 1] = TileName(t) end
+            end
+            table.sort(out)
+            return out
+        end }
     pages["Debuff Manager"] = {
-        title = "New indicators", new = "New indicator", keep = { nextTileId = true }, after = DmApply,
+        title = "New indicators", new = "New indicator", keep = { nextTileId = true }, after = DmApply, manager = Manager,
         entries = function(p)
             local out = {}
             local function Add(bk, group)

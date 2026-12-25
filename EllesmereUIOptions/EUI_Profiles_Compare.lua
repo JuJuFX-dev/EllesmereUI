@@ -315,28 +315,43 @@ function EllesmereUI.CompareRenumber(groups, nextId, dead)
     return map
 end
 
+-- The custom Buff / Debuff Manager a profile (its root) has for the current
+-- spec, else for its conditional gid, by the core's own order
+-- (SpecOverrides_ApplyBm): its key in the store's pointer, the layer, its
+-- group, true for a conditional's.
+function EllesmereUI.CompareOwnLayer(root, specKey, condKey, gid)
+    local s, c = root and root[specKey], root and root[condKey]
+    local layouts = type(s) == "table" and type(s.layouts) == "table" and s.layouts or {}
+    -- the current spec as its groups hold it (WoW Forever: a class has several)
+    local Layer, sid = EllesmereUI.SpecOverrides_OverrideLayer, nil
+    if Layer and root then sid = select(4, Layer("EllesmereUIRaidFrames", root)) end
+    for _, g in ipairs(sid and root.specOverrideGroups or {}) do
+        for _, id in ipairs(layouts[g.id] and g.specs or {}) do
+            if id == sid then return g.id, layouts[g.id], g, false end
+        end
+    end
+    local cl = type(c) == "table" and type(c.layouts) == "table" and gid and c.layouts[gid]
+    if not cl then return nil end
+    for _, g in ipairs(root.condOverrideGroups or {}) do
+        if g.id == gid then return "cond:" .. gid, cl, g, true end
+    end
+    return "cond:" .. gid, cl, {}, true
+end
+
 -- The override layer (Buff / Debuff Manager) B would show for the current spec
--- and conditional, by the core's own order (SpecOverrides_ApplyBm), or its base
--- one while A shows its own (SpecOverrides_BaseManagers): the layer
+-- and conditional, or its base one while A shows its own
+-- (SpecOverrides_BaseManagers): the layer
 -- and its name, or nil when B's stored data is that layer already, or while
 -- B's conditional is not resolved yet (Start aligns every copy again then).
 function EllesmereUI.CompareLayer(specKey, condKey)
     if S.bGidOpen then return nil end
     local root = S.bRoot
-    local s, c = root and root[specKey], root and root[condKey]
+    local s = root and root[specKey]
     if type(s) ~= "table" then return nil end
-    local layouts, want, layer = type(s.layouts) == "table" and s.layouts or {}, nil, nil
-    -- the current spec as B's groups hold it (WoW Forever: a class has several)
-    local Layer, sid = EllesmereUI.SpecOverrides_OverrideLayer, nil
-    if Layer then sid = select(4, Layer("EllesmereUIRaidFrames", root)) end
-    for _, g in ipairs(sid and root.specOverrideGroups or {}) do
-        for _, id in ipairs(not want and layouts[g.id] and g.specs or {}) do
-            if id == sid then want, layer = g.id, layouts[g.id] end
-        end
+    local want, layer
+    if not EllesmereUI._soBaseManagers then
+        want, layer = EllesmereUI.CompareOwnLayer(root, specKey, condKey, S.bGid)
     end
-    local cl = type(c) == "table" and type(c.layouts) == "table" and S.bGid and c.layouts[S.bGid]
-    if not want and cl then want, layer = "cond:" .. S.bGid, cl end
-    if EllesmereUI._soBaseManagers then want, layer = nil, nil end
     if want == s.active then return nil end
     layer = layer or s.baselineLayout
     if type(layer) ~= "table" then return nil end

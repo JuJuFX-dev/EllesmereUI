@@ -652,6 +652,17 @@ do
                 u.import, u.strictTx, u.quiet = true, true, keep and true or nil
                 u.labelTag = tag
                 if label then u.label, u.section = label, nil end
+                -- it.last: once undo and redo have put everything back (what
+                -- after() writes into the profile, they still write over)
+                for _, it in ipairs(live) do
+                    if it.last then
+                        local own = u.after
+                        u.after = function()
+                            if type(own) == "function" then pcall(own) end
+                            it.last()
+                        end
+                    end
+                end
             end
             for _, it in ipairs(live) do Run(it) end
             for _, it in ipairs(live) do

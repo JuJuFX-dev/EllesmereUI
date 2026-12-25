@@ -4697,12 +4697,7 @@ do
             if not ok then geterrorhandler()(err) end
         end
     end
-    EllesmereUI._compareAlign.EllesmereUIRaidFrames = function(copy, live, root)
-        Prepare(copy, live, root)
-        -- the preview keeps its mode under B (as ns._RFPvMode): B's would
-        -- show the overlay's box beside a real preview
-        copy.previewMode = live and live.previewMode
-        if ns.DMP_CompareAlign then ns.DMP_CompareAlign(copy, live) end
+    local function Align(copy, live)
         local specs = type(copy.bm2) == "table" and copy.bm2.specs
         local aSpecs = live and type(live.bm2) == "table" and live.bm2.specs or {}
         if type(specs) ~= "table" then return end
@@ -4741,6 +4736,14 @@ do
             end
         end
     end
+    EllesmereUI._compareAlign.EllesmereUIRaidFrames = function(copy, live, root)
+        Prepare(copy, live, root)
+        -- the preview keeps its mode under B (as ns._RFPvMode): B's would
+        -- show the overlay's box beside a real preview
+        copy.previewMode = live and live.previewMode
+        if ns.DMP_CompareAlign then ns.DMP_CompareAlign(copy, live) end
+        Align(copy, live)
+    end
 
     -- The indicators only B has, as tiles and import lines (CompareGhostTiles).
     local function Name(ind)
@@ -4758,8 +4761,8 @@ do
         if EllesmereUI.CompareOtherProfile then return EllesmereUI.CompareOtherProfile("EllesmereUIRaidFrames") end
     end
     local FIELDS = { "filters", "negFilters", "filterColors" }
-    local function Plan(e)
-        local b, a = BCopy(), ns.db.profile.bm2
+    local function Plan(e, copy)
+        local b, a = copy or BCopy(), ns.db.profile.bm2
         return EllesmereUI.CompareFilters(e.src, FIELDS, b and b.bm2 and b.bm2.filters and b.bm2.filters.list, a and a.filters and a.filters.list)
     end
     -- The indicator ind is anchored to, where A lacks it.
@@ -4769,10 +4772,86 @@ do
         local b = BCopy()
         for _, x in ipairs(Inds(b, bk)) do if x.id == to then return x end end
     end
+    -- A custom Buff Manager (Take.Manager): layer as a Raid Frames profile, on
+    -- the filters of p. buckets: these opened too, as a visit fills them with
+    -- the starters.
+    local function AsProfile(layer, p, buckets)
+        local out = { bm2 = {} }
+        local l = EllesmereUI.Lite.DeepCopy(layer)
+        -- a layer from before this manager, converted as its first use does
+        if type(l.bm2) ~= "table" then l.bm2 = ns.BM2_ConvertLegacySet(l.indicators or {}, l.displayMode) end
+        for k, v in pairs(p and p.bm2 or {}) do out.bm2[k] = v end
+        out.bm2.specs, out.bm2.seeded = l.bm2.specs or {}, l.bm2.seeded or {}
+        out.bmDisplayMode, out.bmIconZoom = l.displayMode or "custom", l.iconZoom or 0.08
+        if buckets then
+            local keep = ns.db.profile
+            ns.db.profile = out
+            local ok, err = pcall(function() for bk in pairs(buckets) do ns.BM2_SpecInds(bk) end end)
+            ns.db.profile = keep
+            ns.BM2_Invalidate()
+            if not ok then geterrorhandler()(err) end
+        end
+        return out, l
+    end
+    local function Buckets(l, out)
+        for bk in pairs(type(l.bm2) == "table" and l.bm2.specs or {}) do out[bk] = true end
+        return out
+    end
+    -- fn(plan, indicator) for each indicator of specs: B's filters against A's
+    local function EachPlan(specs, copy, fn)
+        for _, s in pairs(specs) do
+            for _, ind in ipairs(type(s) == "table" and s.inds or {}) do fn(Plan({ src = ind }, copy), ind) end
+        end
+    end
+    local Manager = { spec = "specBmOverrides", cond = "condBmOverrides", name = "Custom Buff Manager",
+        same = function(lb, la, copy)
+            local all = Buckets(la, Buckets(lb, {}))
+            local b, a = AsProfile(lb, copy, all), AsProfile(la, ns.db.profile, all)
+            if b.bmDisplayMode ~= a.bmDisplayMode or b.bmIconZoom ~= a.bmIconZoom then return false end
+            Align(b, a)
+            local lacks = false
+            EachPlan(b.bm2.specs, copy, function(plan, ind)
+                if #plan.new > 0 then lacks = true else plan.Put(ind) end
+            end)
+            if lacks then return false end
+            for _, x in ipairs({ a, b }) do
+                for bk, s in pairs(x.bm2.specs) do
+                    x.bm2.specs[bk] = (#(s.inds or {}) > 0 or next(s.inhDis or {})) and { s.inds or {}, s.inhDis or {} } or nil
+                end
+            end
+            return EllesmereUI.CompareSameDeep(a.bm2.specs, b.bm2.specs)
+        end,
+        filters = function(lb, copy)
+            local new, other, seen = {}, {}, {}
+            EachPlan(AsProfile(lb, copy).bm2.specs, copy, function(plan)
+                for _, f in ipairs(plan.new) do
+                    if not seen[f] then seen[f] = true; new[#new + 1] = tostring(f.name) end
+                end
+                for _, n in ipairs(plan.other) do
+                    if not seen[n] then seen[n] = true; other[#other + 1] = tostring(n) end
+                end
+            end)
+            return new, other
+        end,
+        put = function(lb, copy)
+            local _, l = AsProfile(lb, copy)
+            EachPlan(l.bm2.specs, copy, function(plan, ind)
+                plan.Put(ind, function(f) return ns.BM2_AddFilter(f.name) end)
+            end)
+            return l
+        end,
+        list = function(l)
+            local out = {}
+            for _, s in pairs(type(l.bm2) == "table" and l.bm2.specs or {}) do
+                for _, ind in ipairs(s.inds or {}) do out[#out + 1] = Name(ind) end
+            end
+            table.sort(out)
+            return out
+        end }
     EllesmereUI._compareTiles = EllesmereUI._compareTiles or {}
     EllesmereUI._compareTiles.EllesmereUIRaidFrames = EllesmereUI._compareTiles.EllesmereUIRaidFrames or {}
     EllesmereUI._compareTiles.EllesmereUIRaidFrames["Buff Manager"] = {
-        title = "New indicators", new = "New indicator", keep = { nextId = true },
+        title = "New indicators", new = "New indicator", keep = { nextId = true }, manager = Manager,
         entries = function(p)
             local out = {}
             local function Add(bk, group)

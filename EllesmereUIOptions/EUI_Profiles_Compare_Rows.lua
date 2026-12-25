@@ -734,6 +734,47 @@ function Take.WarnIcon()
     return "|T" .. (EllesmereUI.MEDIA_PATH or "") .. "icons\\eui-warning.png:12:12:0:0:30:30:0:30:0:30:224:161:64|t"
 end
 
+-- The custom Buff / Debuff Manager of the current spec (or conditional), which
+-- the page leaves out (SpecOverrides_BaseManagers): one entry of its own where
+-- one profile has one or both differ. A page's EllesmereUI._compareTiles entry
+-- names it: manager = { dm, spec, cond (the stores), name, same(bLayer, aLayer,
+-- copy: B's module copy), put(bLayer, copy) -> the layer for A, filters(bLayer,
+-- copy) -> names it adds, names it finds with other spells; list(layer) -> its
+-- entries' names }. Returns { key, name,
+-- sub, only (the profile's name, nil: both have one), why, src, t, a, b } or nil.
+do
+    local memo = {}
+    function Take.ManagerReset() wipe(memo) end
+    local function Read(m, copy)
+        local gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil
+        local Own = EllesmereUI.CompareOwnLayer
+        local ka, la, ga = Own(S.aRoot, m.spec, m.cond, gid)
+        local kb, lb, gb, condB = Own(S.bRoot, m.spec, m.cond, not S.bGidOpen and S.bGid or nil)
+        if not (ka or kb) or (ka and kb and m.same(lb, la, copy)) then return false end
+        local why
+        if not kb then why = EllesmereUI.Lf("Only in '%1$s'", S.aName or "?")
+        elseif condB then why = EllesmereUI.L("Conditional: set it in the group")
+        elseif EllesmereUI.IS_FOREVER then why = EllesmereUI.L("Cannot be imported: set it by hand") end
+        return { key = "manager", mgr = true, name = EllesmereUI.L(m.name), sub = tostring((gb or ga).name or "?"),
+            only = not kb and S.aName or not ka and S.bName or nil, onlyA = not kb,
+            why = why, src = lb or la, copy = copy, t = m, a = ga, b = gb }
+    end
+    function Take.Manager(folder, page)
+        local t = EllesmereUI._compareTiles and EllesmereUI._compareTiles[folder]
+        local m = t and t[page] and t[page].manager
+        if not (m and S.active and S.copies[folder]) then return nil end
+        local id = folder .. FS .. page
+        if memo[id] == nil and not S.swapped then
+            local ok, e = Take.Try(Read, m, S.copies[folder])
+            memo[id] = ok and e
+        end
+        return memo[id] or nil
+    end
+    function Take.ManagerLabel(e)
+        return e.name .. ": " .. e.sub .. (e.only and (" " .. Take.OnlyTag(not e.onlyA)) or "")
+    end
+end
+
 -- A page without a selector entry in A: its rows, plus one per entry only
 -- in B where its module has a selector (r.emptyA: the strip says so).
 local function SetPageRows(folder, page, n, labels)
@@ -741,6 +782,11 @@ local function SetPageRows(folder, page, n, labels)
     if not pages then pages = {}; S.rows[folder] = pages end
     local r = { n = n, labels = labels, bars = Take.GlowBars and Take.GlowBars(folder, page) or nil }
     pages[page] = r
+    local own = Take.Manager(folder, page)
+    if own then
+        r.n = r.n + 1
+        labels[#labels + 1] = Take.ManagerLabel(own)
+    end
     local ob = OnlyInBEntries(folder, page)
     if not (ob and #ob > 0) then return end
     r.onlyB, r.emptyA = ob, true
@@ -786,6 +832,11 @@ local function SetVariant(folder, page, key, n, labels, onlyA, spells)
     for _, e in ipairs(r.onlyB) do
         sum = sum + 1
         all[#all + 1] = tostring(e.text) .. " " .. Take.OnlyTag(true)
+    end
+    local own = Take.Manager(folder, page)
+    if own then
+        sum = sum + 1
+        all[#all + 1] = Take.ManagerLabel(own)
     end
     r.n, r.labels = sum, all
 end
@@ -959,6 +1010,8 @@ end
 -- { text, n (rows; nil: no count yet), only = profile name }.
 local function SelectorEntries(folder, page, side)
     local r = S.rows[folder] and S.rows[folder][page]
+    local own = r and Take.Manager(folder, page)
+    own = own and { text = own.name .. ": " .. own.sub, n = 1, only = own.only }
     if r and r.bars then   -- Bar Glows: its bars with differing buttons
         local t = {}
         for i, b in ipairs(r.bars.order) do t[i] = { text = b.text, n = r.bars[b.key].n } end
@@ -969,6 +1022,7 @@ local function SelectorEntries(folder, page, side)
     if r and r.emptyA then   -- A lists nothing here: B's entries
         local t = {}
         for i, e in ipairs(r.onlyB) do t[i] = { text = e.text, n = 1, only = S.bName } end
+        t[#t + 1] = own
         return t
     end
     if not (r and r.variants) then return nil end
@@ -991,6 +1045,7 @@ local function SelectorEntries(folder, page, side)
         end
     end
     for _, e in ipairs(r.onlyB or {}) do out[#out + 1] = { text = e.text, n = 1, only = S.bName } end
+    out[#out + 1] = own
     return out
 end
 
@@ -1626,6 +1681,7 @@ end
 
 local passQueue = {}
 local function RunPass(only)
+    Take.ManagerReset()
     local Walker = EllesmereUI.WalkPageRows
     if not Walker then S.passDone = true; return end
     if S.cancelPass then

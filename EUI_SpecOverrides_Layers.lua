@@ -1611,6 +1611,74 @@ function EllesmereUI.SpecOverrides_BaseManagers(on)
     EllesmereUI.SpecOverrides_ApplyDm()
 end
 
+--- Compare Profiles: the group another profile's custom manager (dm: the
+--- Debuff Manager) goes into: the one whose manager the current spec uses, else
+--- its owning group, as SpecOverrides_ImportOverride; nil: none holds the spec.
+--- Returns the group and the spec.
+function EllesmereUI.SpecOverrides_ManagerGroup(dm)
+    local sid, owner = _activeSpec or CurrentSpecID(), nil
+    if dm then owner = DmOwnerGid(sid) else owner = BmOwnerGid(sid) end
+    return owner and GroupById(owner) or EllesmereUI.SpecOverrides_OwningGroupFor(sid), sid
+end
+
+--- The tables SpecOverrides_ImportManager writes, for its undo step (made here
+--- when missing, so undo finds the same ones).
+function EllesmereUI.SpecOverrides_ManagerStores(dm)
+    local s
+    if dm then s = GetDmStore(true) else s = GetBmStore(true) end
+    return { GetGroups(true), s and s.layouts }
+end
+
+--- Makes layer the group's custom manager. No group holds the spec: a new one
+--- with from's (the other profile's group) name and icon and this spec alone.
+--- Stores only: the base managers are live meanwhile (SpecOverrides_BaseManagers),
+--- their release paints it. Returns the group's id.
+function EllesmereUI.SpecOverrides_ImportManager(dm, layer, from)
+    local g, sid = EllesmereUI.SpecOverrides_ManagerGroup(dm)
+    local stores = EllesmereUI.SpecOverrides_ManagerStores(dm)
+    if not (sid and stores[1] and stores[2]) then return nil end
+    if not g then
+        local id = I.NextGroupId()
+        g = { id = id, name = from.name or (L("Group") .. " " .. id),
+            icon = from.icon and DeepCopy(from.icon) or { kind = "role", key = "DAMAGER" }, specs = { sid } }
+        stores[1][#stores[1] + 1] = g
+    end
+    stores[2][g.id] = layer
+    EllesmereUI:InvalidateModulePageCache(I.PROFILES_MODULE)
+    return g.id
+end
+
+--- True when group gid holds more than that manager: overrides, a custom Unlock
+--- Mode or the other manager (undo would leave them without their group).
+function EllesmereUI.SpecOverrides_GroupUsed(gid, dm)
+    for _, e in ipairs(I.GetStore() or {}) do
+        if e.group == gid then return true end
+    end
+    local s
+    if dm then s = GetBmStore() else s = GetDmStore() end
+    local u = GetUnlockStore()
+    return (s and s.layouts[gid] or u and u.layouts and u.layouts[gid]) ~= nil
+end
+EllesmereUI.SpecOverrides_SpecName = I.SpecName
+
+--- After undo or redo changed group gid's custom manager in the store: live
+--- follows. Live holding that very manager is never banked, it would go over
+--- what was put back (or, its group gone, into the base manager).
+function EllesmereUI.SpecOverrides_ManagerChanged(dm, gid)
+    local s
+    if dm then s = GetDmStore() else s = GetBmStore() end
+    if not s then return end
+    local held = s.active == gid
+    if dm then
+        if not held then EllesmereUI.SpecOverrides_HarvestDmLayout() end
+        EllesmereUI.SpecOverrides_ApplyDm(nil, held)
+    else
+        if not held then EllesmereUI.SpecOverrides_HarvestBmLayout() end
+        EllesmereUI.SpecOverrides_ApplyBm(nil, held)
+    end
+    EllesmereUI:InvalidateModulePageCache(I.PROFILES_MODULE)
+end
+
 --- Applies the conditional's fork as the session-live DM layer (mirror of
 --- BmSessionEngage; runtime-only flag, never persisted).
 local function DmSessionEngage(gid)
