@@ -316,7 +316,8 @@ function EllesmereUI.CompareRenumber(groups, nextId, dead)
 end
 
 -- The override layer (Buff / Debuff Manager) B would show for the current spec
--- and conditional, by the core's own order (SpecOverrides_ApplyBm): the layer
+-- and conditional, by the core's own order (SpecOverrides_ApplyBm), or its base
+-- one while A shows its own (SpecOverrides_BaseManagers): the layer
 -- and its name, or nil when B's stored data is that layer already, or while
 -- B's conditional is not resolved yet (Start aligns every copy again then).
 function EllesmereUI.CompareLayer(specKey, condKey)
@@ -335,6 +336,7 @@ function EllesmereUI.CompareLayer(specKey, condKey)
     end
     local cl = type(c) == "table" and type(c.layouts) == "table" and S.bGid and c.layouts[S.bGid]
     if not want and cl then want, layer = "cond:" .. S.bGid, cl end
+    if EllesmereUI._soBaseManagers then want, layer = nil, nil end
     if want == s.active then return nil end
     layer = layer or s.baselineLayout
     if type(layer) ~= "table" then return nil end

@@ -1177,7 +1177,9 @@ function EllesmereUI.SpecOverrides_ApplyBm(specID, force, noPageRefresh)
     if not specID then return end
     local want = BmOwnerGid(specID)
     local target
-    if want then
+    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
+        want = nil
+    elseif want then
         target = s.layouts[want]
     else
         local cond = EllesmereUI._CondOv and EllesmereUI._CondOv.ResolveGid
@@ -1549,7 +1551,9 @@ function EllesmereUI.SpecOverrides_ApplyDm(specID, force, noPageRefresh)
     if not specID then return end
     local want = DmOwnerGid(specID)
     local target
-    if want then
+    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
+        want = nil
+    elseif want then
         target = s.layouts[want]
     else
         local cond = EllesmereUI._CondOv and EllesmereUI._CondOv.ResolveGid
@@ -1591,6 +1595,20 @@ function EllesmereUI.SpecOverrides_ApplyDm(specID, force, noPageRefresh)
     if EllesmereUI.IS_FOREVER and s.active ~= want then
         EllesmereUI.SpecOverrides_DmForkSpecID = type(s.active) == "number" and fvPrev or nil
     end
+end
+
+--- Compare Profiles: on, the base Buff and Debuff Manager are live whatever
+--- the spec or condition owns, as Default Editing Mode shows the base values;
+--- off, the owned ones again. Runtime only. Live is banked under its own
+--- pointer first, each way.
+function EllesmereUI.SpecOverrides_BaseManagers(on)
+    on = on and true or nil
+    if EllesmereUI._soBaseManagers == on then return end
+    EllesmereUI.SpecOverrides_HarvestBmLayout()
+    EllesmereUI.SpecOverrides_HarvestDmLayout()
+    EllesmereUI._soBaseManagers = on
+    EllesmereUI.SpecOverrides_ApplyBm()
+    EllesmereUI.SpecOverrides_ApplyDm()
 end
 
 --- Applies the conditional's fork as the session-live DM layer (mirror of

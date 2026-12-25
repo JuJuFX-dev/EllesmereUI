@@ -168,16 +168,6 @@ do
         if labA and labA ~= labB and not (v.byContent and v.byContent(key)) then
             root = EllesmereUI.Lf("'%1$s' has another entry in this place: set it by hand", S.bName or "?")
         end
-        -- The Debuff Manager shows the custom one in effect, but its Base Icons
-        -- hold settings of their own outside it, shared by every spec: imported
-        -- they would change specs the page does not speak of.
-        local own = EllesmereUI.SpecOverrides_DmPageLockInfo and EllesmereUI.SpecOverrides_DmPageLockInfo()
-        local function Shared(acc)
-            -- (the manager's own data is no override key and never listed)
-            if own and acc and next(Ov.Reads(acc) or {}) then
-                return EllesmereUI.L("Base Icons are shared by every spec. Your current spec has its own custom Debuff Manager.")
-            end
-        end
         for i = 1, #regions do
             local aRow, bRow = aVals[i], bVals[i]
             local diffs = RowDiffs(cfgs[i], aRow, bRow)
@@ -205,7 +195,7 @@ do
                         if bs then it.baseA, it.baseR, it.baseG, it.baseB = bs.a, bs.aR, bs.aG, bs.aB end
                         it.reason = root or OvReason(d, module, regions[i])
                     else
-                        it.reason = root or Reason(d, acc, aRow, bRow, held, src) or Shared(not d.item and acc)
+                        it.reason = root or Reason(d, acc, aRow, bRow, held, src)
                     end
                     if d.ovr then
                         -- the override store only: B's stored value for the

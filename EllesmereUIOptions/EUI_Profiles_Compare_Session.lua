@@ -1050,6 +1050,7 @@ End = function(keep)
     if EllesmereUI.SetStrike then ClearStrikes() end
     S.active = false
     if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
+    if not keep and EllesmereUI.SpecOverrides_BaseManagers then EllesmereUI.SpecOverrides_BaseManagers(false) end
     if not keep and EllesmereUI._SO_QueueManagerSession then EllesmereUI._SO_QueueManagerSession() end
     S.token = S.token + 1
     if S.cancelPass then S.cancelPass(); S.cancelPass = nil end
@@ -1102,6 +1103,7 @@ Start = function(bName, keep)
     if not (profiles and aName and bName and profiles[bName]) or bName == aName then return end
     if SessionActive() then return end
     if S.active then End(keep) end
+    if EllesmereUI.SpecOverrides_BaseManagers then EllesmereUI.SpecOverrides_BaseManagers(true) end
     -- A profile switch leaves Default Editing Mode until the next page build:
     -- A would show its spec's override values against B's defaults.
     if EllesmereUI.SpecOverrides_ResumeDefaultView then EllesmereUI.SpecOverrides_ResumeDefaultView() end
