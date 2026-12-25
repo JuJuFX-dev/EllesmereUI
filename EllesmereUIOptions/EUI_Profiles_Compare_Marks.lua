@@ -73,6 +73,7 @@ do
     -- Opaque, so it covers the end of a long label; outline and text in the
     -- compare colour.
     Take.TINT = { 0.04, 0.08 }   -- a marked slot's tint: at rest, hovered
+    Take.PV_ROW = { 0.10, 0.16 } -- the same in a custom manager's preview
     Take.GREY_EDGE = { 0x6f / 255, 0x80 / 255, 0x7a / 255 }
     Take.CMP_RGB = { CMP_R, CMP_G, CMP_B }
     -- also EllesmereUI.COMPARE_BTN (a page's own Import buttons)
@@ -112,7 +113,7 @@ local function EnsureMark(region)
     function m._shade(hovered)
         if hovered ~= nil then m._hovered = hovered or nil end
         local c = m._dashed and Take.GREY_EDGE or m._gold and (EllesmereUI._SPECOV_GOLD or Take.GOLD) or Take.CMP_RGB
-        local a = Take.TINT[m._hovered and 2 or 1]
+        local a = (Take.Pv and Take.Pv.mgr and Take.PV_ROW or Take.TINT)[m._hovered and 2 or 1]
         -- grey or gold runs into the compare colour (left to right): still reads as a difference
         if CreateColor and hov.SetGradient then
             local t = (m._dashed or m._gold) and Take.CMP_RGB or c

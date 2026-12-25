@@ -398,6 +398,7 @@ function Take.PvClick()
     if pv and pv.mgr then
         -- another entry of the manager shown
         local _, at = Take.TileUnder()
+        if at == nil then Take.LockHint() end
         if at == nil or at == pv.key then return end
         Take.KeepLists(function()
             Take.PvDown()
@@ -434,6 +435,7 @@ function Take.PvDown()
         for region in pairs(marked) do HideMark(region) end
         Take._pvGuard._row = nil
         Take.LiftSpec(nil)
+        Take.UnlockRows()
     end
     Take.Pv = nil
     if Take._pvGuard then Take._pvGuard:Hide() end
@@ -501,6 +503,7 @@ function Take.PreviewGuard()
     PP.Height(bar, 34)
     bar:SetFrameLevel(g:GetFrameLevel() + 2)
     bar:EnableMouse(true)
+    g._bar = bar
     local bg = bar:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.05, 0.05, 0.05, 0.94)
@@ -545,26 +548,38 @@ function Take.PreviewGuard()
     end))
     -- whose is shown: a cell per profile, both only for a custom manager both have
     g._sw = CreateFrame("Frame", nil, bar)
-    PP.Height(g._sw, 24)
-    PP.Point(g._sw, "LEFT", g._view, "RIGHT", 10, 0)
+    PP.Height(g._sw, 28)
     g._sw:SetFrameLevel(bar:GetFrameLevel() + 1)
-    g._swBrd = EllesmereUI.MakeRoundedBorder(g._sw, 1, 1, 1, 0.2)
+    g._sw:SetClipsChildren(true)   -- a tab's round bottom lies below it: open to the page
     g._cells = {}
     for i, isB in ipairs({ false, true }) do
         local c = CreateFrame("Button", nil, g._sw)
-        PP.Height(c, 24)
+        PP.Height(c, 34)
         c:SetFrameLevel(bar:GetFrameLevel() + 2)
         c._bg = c:CreateTexture(nil, "BACKGROUND")
         c._bg:SetAllPoints()
         c._brd = EllesmereUI.MakeRoundedBorder(c, 1, 1, 1, 1, c._bg)
+        c._top = c:CreateTexture(nil, "OVERLAY")
+        PP.Point(c._top, "TOPLEFT", c, "TOPLEFT", 3, 0)
+        PP.Point(c._top, "TOPRIGHT", c, "TOPRIGHT", -3, 0)
+        PP.Height(c._top, 2)
         c._pill = ProfilePill(c, isB)
         c._pill:EnableMouse(false)
+        c._role = EllesmereUI.MakeFont(c, 11, nil, 1, 1, 1, 0.6)
+        PP.Point(c._role, "LEFT", c._pill, "RIGHT", 6, 0)
+        c._role:SetText(isB and EllesmereUI.L("other") or EllesmereUI.L("yours"))
         c:SetScript("OnEnter", function()
-            if c._other then c._pill:SetAlpha(1) end
+            if c._other then
+                c._pill:SetAlpha(1)
+                c._bg:SetColorTexture(1, 1, 1, 0.08)
+            end
             EllesmereUI.ShowWidgetTooltip(c, c._pill._name)
         end)
         c:SetScript("OnLeave", function()
-            c._pill:SetAlpha(c._other and 0.55 or 1)
+            if c._other then
+                c._pill:SetAlpha(0.75)
+                c._bg:SetColorTexture(1, 1, 1, 0)
+            end
             EllesmereUI.HideWidgetTooltip()
         end)
         c:SetScript("OnClick", function()
@@ -579,6 +594,40 @@ function Take.PreviewGuard()
         end)
         g._cells[i] = c
     end
+    -- a custom manager's page takes no changes: said here, flashed by a click on it
+    local chip = CreateFrame("Frame", nil, bar)
+    PP.Height(chip, 22)
+    chip:SetFrameLevel(bar:GetFrameLevel() + 1)
+    local cbg = chip:CreateTexture(nil, "BACKGROUND")
+    cbg:SetAllPoints()
+    cbg:SetColorTexture(1, 1, 1, 0.08)
+    EllesmereUI.MakeRoundedBorder(chip, 1, 1, 1, 0.35, cbg)
+    Take.LockIcon(chip, 1):SetPoint("LEFT", chip, "LEFT", 9, 0)
+    local cfs = EllesmereUI.MakeFont(chip, 12, nil, 1, 1, 1, 1)
+    PP.Point(cfs, "LEFT", chip, "LEFT", 24, 0)
+    cfs:SetText(EllesmereUI.L("Read only"))
+    PP.Width(chip, 24 + math.ceil(cfs:GetUnboundedStringWidth() or 0) + 9)
+    -- two pulses, as an empty choice's (EllesmereUI_Widgets_CheckboxDropdowns.lua)
+    local flash = chip:CreateTexture(nil, "ARTWORK")
+    flash:SetAllPoints()
+    flash:SetColorTexture(0.9, 0.15, 0.15, 0.45)
+    EllesmereUI.RoundBody(chip, flash)
+    flash:SetAlpha(0)
+    local ag, loops = flash:CreateAnimationGroup(), 0
+    for i, t in ipairs({ 0.10, 0.45 }) do
+        local an = ag:CreateAnimation("Alpha")
+        an:SetFromAlpha(i - 1)
+        an:SetToAlpha(2 - i)
+        an:SetDuration(t)
+        an:SetOrder(i)
+    end
+    ag:SetLooping("REPEAT")
+    ag:SetScript("OnPlay", function() loops = 0 end)
+    ag:SetScript("OnLoop", function(self)
+        loops = loops + 1
+        if loops >= 2 then self:Stop() end
+    end)
+    g._chip, chip._flash = chip, ag
     -- how many entries of the two custom managers differ, their names on hover
     g._cnt = CreateFrame("Frame", nil, bar)
     PP.Height(g._cnt, 22)
@@ -608,40 +657,55 @@ function Take.PreviewGuard()
     return g
 end
 
--- The banner for the profile shown: its cell framed and filled (the only one,
--- plain, unless both: a switch), line and tint in its colour.
+-- The banner for the profile shown: its name, line and tint in its colour.
+-- both (a custom manager both profiles have): a tab each, the one shown open to
+-- the page below. A custom manager's page is not veiled, green there says only
+-- "differs"; its locks say that nothing can be changed (Take.LockRows).
 function Take.BannerSide(g, onB, both)
     local x, r, gr, b = 0, AccentRGB()
+    local m = Take.Pv and Take.Pv.mgr
     if onB then r, gr, b = CMP_R, CMP_G, CMP_B end
     g._line:SetColorTexture(r, gr, b, 1)
-    g._tint:SetColorTexture(r, gr, b, Take.PV_TINT)
+    g._tint:SetColorTexture(r, gr, b, m and 0 or Take.PV_TINT)
+    g._shade:SetColorTexture(0, 0, 0, m and 0 or 0.15)
+    g._view:SetShown(not m)
+    g._sw:ClearAllPoints()
+    if m then PP.Point(g._sw, "BOTTOMLEFT", g._bar, "BOTTOMLEFT", both and 10 or 14, 0)
+    else PP.Point(g._sw, "LEFT", g._view, "RIGHT", 10, 0) end
     for i, c in ipairs(g._cells) do
         local on = (i == 2) == onB
         c._other = both and not on or nil
         c:SetShown(both or on)
         if both or on then
-            local pad = both and 10 or 0
             Take.SetPill(c._pill, i == 2 and S.bName or S.aName, 130)
+            if m then c._pill._text:SetTextColor(1, 1, 1, 1) end
+            c._pill._stroke:SetShown(not both)
+            c._role:SetShown(m ~= nil)
+            -- (the name starts 8 in, right of its stroke)
+            local at = both and 4 or 0
             c._pill:ClearAllPoints()
-            PP.Point(c._pill, "LEFT", c, "LEFT", pad, 0)
-            c._pill:SetAlpha(on and 1 or 0.55)
-            local w = (c._pill:GetWidth() or 0) + 2 * pad
+            PP.Point(c._pill, "LEFT", c, "TOPLEFT", at, both and -15 or m and -11 or -14)
+            c._pill:SetAlpha(on and 1 or 0.75)
+            local w = at + (c._pill:GetWidth() or 0) + (m and 6 + math.ceil(c._role:GetUnboundedStringWidth() or 0) or 0) + (both and 12 or 0)
             PP.Width(c, w)
             c:ClearAllPoints()
-            PP.Point(c, "LEFT", g._sw, "LEFT", x, 0)
-            x = x + w
+            PP.Point(c, "TOPLEFT", g._sw, "TOPLEFT", x, 0)
+            x = x + w + (both and 4 or 0)
         end
-        c._bg:SetColorTexture(r, gr, b, both and on and 0.22 or 0)
-        c._brd:SetColor(r, gr, b, both and on and 1 or 0)
+        c._bg:SetColorTexture(0.102, 0.102, 0.102, both and on and 1 or 0)
+        c._brd:SetColor(r, gr, b, both and on and 0.6 or 0)
+        c._top:SetColorTexture(r, gr, b, both and on and 1 or 0)
     end
+    if both then x = x - 4 end
     PP.Width(g._sw, math.max(1, x))
-    g._swBrd:SetShown(both)
+    g._chip:SetShown(m ~= nil)
+    g._chip:ClearAllPoints()
+    PP.Point(g._chip, "LEFT", g._bar, "LEFT", (both and 10 or 14) + x + 12, 0)
     g._txt:ClearAllPoints()
-    PP.Point(g._txt, "LEFT", g._sw, "RIGHT", 12, 0)
+    PP.Point(g._txt, "LEFT", m and g._chip or g._sw, "RIGHT", 12, 0)
     local at = g._imp:IsShown() and g._imp or g._back
     -- the count of a custom manager's preview left of the buttons: its number
     -- alone where the text needs the room
-    local m = Take.Pv and Take.Pv.mgr
     local n = m and m.diff and #m.diff.list
     local s = n and (n > 0 and Take.Differ(n) or EllesmereUI.L("Only general settings differ"))
         or m and m.e.same and EllesmereUI.L("The same in both profiles") or nil
@@ -649,7 +713,7 @@ function Take.BannerSide(g, onB, both)
     if s then
         g._cntFS:SetTextColor(n and CMP_R or 0.63, n and CMP_G or 0.64, n and CMP_B or 0.66, 1)
         g._cntFS:SetText(s)
-        local fixed = 14 + (g._view:GetStringWidth() or 0) + 10 + x + 12 + 34 + g._back:GetWidth() + (g._imp:IsShown() and g._imp:GetWidth() + 8 or 0)
+        local fixed = 14 + x + 12 + (g._chip:GetWidth() or 0) + 12 + 34 + g._back:GetWidth() + (g._imp:IsShown() and g._imp:GetWidth() + 8 or 0)
         if n and n > 0 and fixed + (g._txt:GetUnboundedStringWidth() or 0) + (g._cntFS:GetUnboundedStringWidth() or 0) > (g:GetWidth() or 0) then
             g._cntFS:SetText(tostring(n))
         end
@@ -735,6 +799,118 @@ function Take.MgrRows(bucket)
     return out
 end
 
+function Take.LockIcon(parent, a)
+    local t = parent:CreateTexture(nil, "OVERLAY")
+    t:SetTexture(EllesmereUI.MEDIA_PATH .. "icons\\eui-lock-locked.png")
+    t:SetVertexColor(1, 1, 1, a)
+    PP.Size(t, 9, 12)
+    return t
+end
+-- The controls of a custom manager's preview look locked: a lock for a list's
+-- arrow and in a grey switch, sliders and cogs pale; names and values stay as
+-- they are. Take.UnlockRows gives every object its look back, unless the pool
+-- has dressed it anew since.
+function Take.LockRows(slots)
+    local held = Take.lockHeld or {}
+    Take.lockHeld = held
+    local Pool = EllesmereUI._Pool
+    local function Gen(o) return Pool and Pool.Gen and Pool.Gen(o) or nil end
+    local function Hold(o, what, ...)
+        local h = held[o]
+        if not h or h.gen ~= Gen(o) then held[o] = { gen = Gen(o), what = what, o["Get" .. what](o) } end
+        o["Set" .. what](o, ...)
+    end
+    for _, region in ipairs(slots) do
+        local c, cfg = region._control, region._cfg or EllesmereUI.CompareSlotCfg(region)
+        local arrow, track, knob
+        for _, t in ipairs(c and { c:GetRegions() } or {}) do
+            if t:GetObjectType() == "Texture" then
+                local pt, rel, rp = t:GetPoint(1)
+                if pt == "TOPRIGHT" and rel == c and rp == "RIGHT" then arrow = t; break end   -- MakeDropdownArrow
+            end
+        end
+        if c and not arrow and cfg.type == "toggle" then
+            -- BuildToggleControl: track and knob on the button's pixel layer
+            for _, k in ipairs({ c:GetChildren() }) do
+                for _, t in ipairs({ k:GetRegions() }) do
+                    if t:GetObjectType() == "Texture" then
+                        if t:GetDrawLayer() == "BACKGROUND" then track = track or t else knob = knob or t end
+                    end
+                end
+            end
+        elseif c and not arrow and cfg.type == "slider" then
+            Hold(c, "Alpha", math.min(0.3, c:GetAlpha()))
+        end
+        if region._euiCog then Hold(region._euiCog, "Alpha", 0.3) end
+        local on = arrow or track and knob
+        local lk = region._euiCmpLock
+        if on and not lk then
+            lk = CreateFrame("Frame", nil, region)
+            lk:SetAllPoints()
+            lk._icon = Take.LockIcon(lk, 0.65)
+            region._euiCmpLock = lk
+            if Gen(region) then Pool.Attach(region, lk, "_euiCmpLock", function(h) h:Hide() end) end
+        end
+        if lk then lk:SetShown(on and true or false) end
+        if on then
+            lk:SetFrameLevel(region:GetFrameLevel() + 20)
+            lk._icon:ClearAllPoints()
+            if arrow then
+                Hold(arrow, "Alpha", 0)
+                PP.Point(lk._icon, "CENTER", c, "RIGHT", -17, 0)
+            else
+                Hold(track, "VertexColor", 0.243, 0.251, 0.259, 1)
+                Hold(knob, "VertexColor", 0.686, 0.694, 0.702, 1)
+                -- on the side the knob is not
+                local kx, tx = knob:GetCenter(), track:GetCenter()
+                local left = kx and tx and kx > tx
+                PP.Point(lk._icon, "CENTER", c, left and "LEFT" or "RIGHT", left and 12 or -12, 0)
+            end
+        end
+    end
+    -- a tile's grey second line, readable
+    Take.EachTile(function(tile)
+        local fs = tile._cmpSub
+        if not fs or fs == tile._cmpTitle or held[fs] then return end
+        local r, gr, b = fs:GetTextColor()
+        if r and math.abs(r - 0.4) < 0.01 and math.abs(gr - 0.4) < 0.01 and math.abs(b - 0.4) < 0.01 then Hold(fs, "TextColor", 0.6, 0.6, 0.6, 1) end
+    end)
+    Take.lockShown = slots
+end
+function Take.UnlockRows()
+    local Pool = EllesmereUI._Pool
+    for o, h in pairs(Take.lockHeld or {}) do
+        if h.gen == (Pool and Pool.Gen and Pool.Gen(o) or nil) then o["Set" .. h.what](o, unpack(h)) end
+    end
+    for _, region in ipairs(Take.lockShown or {}) do
+        if region._euiCmpLock then region._euiCmpLock:Hide() end
+    end
+    Take.lockHeld, Take.lockShown = nil, nil
+    if Take.hintAt and EllesmereUI._WidgetTooltipOwner() == Take.hintAt then EllesmereUI.HideWidgetTooltip() end
+    Take.hintAt = nil
+end
+-- A click on the locked page: the banner's "Read only" flashes, the setting
+-- under the cursor says it too for two seconds.
+function Take.LockHint()
+    local ag = Take._pvGuard._chip._flash
+    ag:Stop()
+    ag:Play()
+    for _, region in ipairs(Take.lockShown or {}) do
+        if region:IsVisible() and Take.InSight(region) then
+            local at = region._control or region
+            EllesmereUI.ShowWidgetTooltip(at, EllesmereUI.L("Read only: nothing can be changed here."))
+            local token = {}
+            Take.hintAt, Take.hintToken = at, token
+            C_Timer.After(2, function()
+                if Take.hintToken ~= token or not Take.hintAt then return end
+                if EllesmereUI._WidgetTooltipOwner() == at then EllesmereUI.HideWidgetTooltip() end
+                Take.hintAt = nil
+            end)
+            return
+        end
+    end
+end
+
 -- What is found for an entry's tile on the view shown, nil: the same in both.
 function Take.MgrDiff(mgr, key)
     local by = mgr.diff.by
@@ -746,9 +922,11 @@ end
 function Take.MarkPreview()
     local pv = Take.Pv
     local m = pv and pv.mgr
-    if not (m and m.diff and pv.ready) then return end
+    if not (m and pv.ready) then return end
     local slots, cur = {}, nil
     CollectSlots(_G.EllesmereUIFrame, slots)
+    Take.LockRows(slots)
+    if not m.diff then return end
     Take.InPreview(function()
         local v = EllesmereUI.PageVariants(pv.module, pv.page)
         cur = v and v.currentKey
@@ -827,7 +1005,7 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     g._over = nil
     g._hov:Hide()
     local name, what = tostring(label or key), nil
-    if mgr then what = EllesmereUI.Lf("%1$s (%2$s), read only", name, group)
+    if mgr then what = name .. " (" .. group .. ")"
     elseif group then what = EllesmereUI.Lf("'%1$s' (%2$s), read only", name, group)
     else what = EllesmereUI.Lf("'%1$s', read only", name) end
     g._txt:SetText((what:gsub("|", "||")))
