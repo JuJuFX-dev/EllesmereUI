@@ -31,6 +31,7 @@ local PushCounts, RequestRestart, RequestWalk = I.PushCounts, I.RequestRestart, 
 local RunPass, SessionActive, Spells = I.RunPass, I.SessionActive, I.Spells
 local StillValid, UpdateSelectorBadges = I.StillValid, I.UpdateSelectorBadges
 local WalkNow, AccentRGB, ProfilePill = I.WalkNow, I.AccentRGB, I.ProfilePill
+local CollectSlots, ReadCfgs, RowDiffs, RowTitle, ShowMark = I.CollectSlots, I.ReadCfgs, I.RowDiffs, I.RowTitle, I.ShowMark
 
 local End, Start, StartPeek, StopPeek   -- forward
 
@@ -390,6 +391,10 @@ end
 -- ghost (its preview), or one of A's tiles (the preview ends, it is selected).
 function Take.PvClick()
     local pv = Take.Pv
+    for _, sf in ipairs(pv and (pv.mgr or pv.tiles) and Take.Lists() or {}) do
+        local m = sf._euiCmpMore
+        if m and m._btn:IsShown() and m._btn:IsMouseOver() then m.Go(); return end
+    end
     if pv and pv.mgr then
         -- another entry of the manager shown
         local _, at = Take.TileUnder()
@@ -397,17 +402,12 @@ function Take.PvClick()
         Take.KeepLists(function()
             Take.PvDown()
             S.peekBuild = nil
-            if not Take.PreviewManager(pv.mgr.e, pv.mgr.isB, at, pv.mgr.view) then EllesmereUI:RefreshPage(true) end
+            if not Take.PreviewManager(pv.mgr.e, pv.mgr.isB, at, pv.mgr) then EllesmereUI:RefreshPage(true) end
         end)
         return
     end
     if not (pv and pv.tiles) then return end
-    local hit, key, ghost
-    for _, sf in ipairs(Take.Lists()) do
-        local m = sf._euiCmpMore
-        if m and m._btn:IsShown() and m._btn:IsMouseOver() then m.Go(); return end
-    end
-    hit, key, ghost = Take.TileUnder()
+    local hit, key, ghost = Take.TileUnder()
     if not hit or (ghost and key == pv.key) then return end
     local click = hit:GetScript("OnClick")
     if not click then return end
@@ -430,6 +430,11 @@ function Take.TileUnder()
 end
 -- The preview is over: guard and banner go, the selector is seen again.
 function Take.PvDown()
+    if Take.Pv and Take.Pv.mgr then
+        for region in pairs(marked) do HideMark(region) end
+        Take._pvGuard._row = nil
+        Take.LiftSpec(nil)
+    end
     Take.Pv = nil
     if Take._pvGuard then Take._pvGuard:Hide() end
     Take.HideSelectors(false)
@@ -459,6 +464,19 @@ function Take.PreviewGuard()
         local tile, key, ghost
         if g:IsMouseOver() then tile, key, ghost = Take.TileUnder() end
         if (ghost or pv.mgr) and key == pv.key then tile = nil end
+        -- a marked row of a custom manager: its card, the cover takes the mouse
+        if pv.mgr and pv.mgr.diff then
+            local on
+            if g:IsMouseOver() and not tile then
+                for region in pairs(marked) do if region:IsVisible() and Take.InSight(region) then on = region; break end end
+            end
+            if on ~= g._row and not (g._row and not on and Take.CardOver()) then
+                local was = g._row and g._row._euiCmpMark
+                g._row = on
+                if was then was._openCard(false) end
+                if on then on._euiCmpMark._openCard(true) end
+            end
+        end
         if tile == g._over then return end
         g._over = tile
         g._hov:SetShown(tile ~= nil)
@@ -551,12 +569,30 @@ function Take.PreviewGuard()
             local m, key = Take.Pv and Take.Pv.mgr, Take.Pv and Take.Pv.key
             if not (m and c._other) then return end
             EllesmereUI.HideWidgetTooltip()
+            local keep = PeekKeep.Snap()
             Take.PvDown()
             S.peekBuild = nil
-            if not Take.PreviewManager(m.e, isB, key) then EllesmereUI:RefreshPage(true) end
+            if not Take.PreviewManager(m.e, isB, key, m) then EllesmereUI:RefreshPage(true) end
+            PeekKeep.PutScroll(keep)
         end)
         g._cells[i] = c
     end
+    -- how many entries of the two custom managers differ, their names on hover
+    g._cnt = CreateFrame("Frame", nil, bar)
+    PP.Height(g._cnt, 22)
+    g._cnt:SetFrameLevel(bar:GetFrameLevel() + 2)
+    g._cnt:EnableMouse(true)
+    g._cntFS = EllesmereUI.MakeFont(g._cnt, 12, nil, CMP_R, CMP_G, CMP_B, 1)
+    g._cntFS:SetPoint("RIGHT", g._cnt, "RIGHT", 0, 0)
+    g._cnt:SetScript("OnEnter", function()
+        local rows = Take.MgrRows()
+        if #rows > 0 then EllesmereUI.ShowCompareList(g._cnt, Take.Differ(#rows), rows, { head = EllesmereUI.L("Entry") }) end
+    end)
+    g._cnt:SetScript("OnLeave", function() EllesmereUI.HideCompareList() end)
+    g._specBrd = CreateFrame("Frame", nil, g)
+    g._specBrd:EnableMouse(false)
+    g._specLine = EllesmereUI.MakeRoundedBorder(g._specBrd, 1, 1, 1, 1)
+    g._specBrd:Hide()
     g:Hide()
     Take._pvGuard = g
     return g
@@ -592,7 +628,141 @@ function Take.BannerSide(g, onB, both)
     g._swBrd:SetShown(both)
     g._txt:ClearAllPoints()
     PP.Point(g._txt, "LEFT", g._sw, "RIGHT", 12, 0)
-    PP.Point(g._txt, "RIGHT", g._imp:IsShown() and g._imp or g._back, "LEFT", -10, 0)
+    local at = g._imp:IsShown() and g._imp or g._back
+    -- the count of a custom manager's preview left of the buttons: its number
+    -- alone where the text needs the room
+    local m = Take.Pv and Take.Pv.mgr
+    local n = m and m.diff and #m.diff.list
+    local s = n and (n > 0 and Take.Differ(n) or EllesmereUI.L("Only general settings differ"))
+        or m and m.e.same and EllesmereUI.L("The same in both profiles") or nil
+    g._cnt:SetShown(s ~= nil)
+    if s then
+        g._cntFS:SetTextColor(n and CMP_R or 0.63, n and CMP_G or 0.64, n and CMP_B or 0.66, 1)
+        g._cntFS:SetText(s)
+        local fixed = 14 + (g._view:GetStringWidth() or 0) + 10 + x + 12 + 34 + g._back:GetWidth() + (g._imp:IsShown() and g._imp:GetWidth() + 8 or 0)
+        if n and n > 0 and fixed + (g._txt:GetUnboundedStringWidth() or 0) + (g._cntFS:GetUnboundedStringWidth() or 0) > (g:GetWidth() or 0) then
+            g._cntFS:SetText(tostring(n))
+        end
+        PP.Width(g._cnt, math.ceil(g._cntFS:GetUnboundedStringWidth() or 0) + 2)
+        g._cnt:ClearAllPoints()
+        PP.Point(g._cnt, "RIGHT", at, "LEFT", -12, 0)
+        at = g._cnt
+    end
+    PP.Point(g._txt, "RIGHT", at, "LEFT", -10, 0)
+end
+
+-- Whether the cursor is on region where its scroll frames show it.
+function Take.InSight(region)
+    if not region:IsMouseOver() then return false end
+    local f = region:GetParent()
+    while f do
+        if f:GetObjectType() == "ScrollFrame" and not f:IsMouseOver() then return false end
+        f = f:GetParent()
+    end
+    return true
+end
+
+-- Editing Spec stays usable over the cover of a custom manager's preview, framed
+-- in the colour of the profile shown. g nil: back in its place.
+function Take.LiftSpec(g, onB)
+    local was = Take.specUp
+    if was then
+        Take.specUp = nil
+        was.btn:SetFrameLevel(was.level)
+        Take._pvGuard._specBrd:Hide()
+    end
+    if not g then return end
+    for btn, info in pairs(menuButtons) do
+        if btn._cmpSel == info and info.group and info.folder == Take.Pv.module and info.page == Take.Pv.page and btn:IsVisible() then
+            Take.specUp = { btn = btn, level = btn:GetFrameLevel() }
+            btn:SetFrameLevel(g:GetFrameLevel() + 3)
+            local b, r, gr, bl = g._specBrd, AccentRGB()
+            if onB then r, gr, bl = CMP_R, CMP_G, CMP_B end
+            b:ClearAllPoints()
+            b:SetAllPoints(btn)
+            b:SetFrameLevel(g:GetFrameLevel() + 12)
+            g._specLine:SetColor(r, gr, bl, 1)
+            b:Show()
+            return
+        end
+    end
+end
+
+-- A spec picked there (the page has set it): the same manager for that spec.
+-- False: no such preview, the page refreshes itself.
+function EllesmereUI.ComparePreviewSpec()
+    local pv = Take.Pv
+    if not (pv and pv.mgr and pv.ready) then return false end
+    Take.PvDown()
+    S.peekBuild = nil
+    if not Take.PreviewManager(pv.mgr.e, pv.mgr.isB, nil, pv.mgr) then EllesmereUI:RefreshPage(true) end
+    return true
+end
+-- True while the page is built for a custom manager's preview.
+function EllesmereUI.ComparePreviewManager() return EllesmereUI.ComparePreviewing() and Take.Pv.mgr ~= nil end
+-- The note under Editing Spec (dd) for a spec the manager's group leaves out.
+function EllesmereUI.ComparePreviewUnused(parent, dd, key)
+    if not EllesmereUI.ComparePreviewManager() or EllesmereUI.IS_FOREVER then return end
+    local m = Take.Pv.mgr
+    local grp = m.isB and m.e.b or m.e.a
+    if not grp.specs or m.e.t.uses(grp.specs, key) then return end
+    local fs = EllesmereUI.MakeFont(parent, 11, nil, 0.63, 0.64, 0.66, 1)
+    fs:SetPoint("TOP", dd, "BOTTOM", 0, -6)
+    PP.Width(fs, (dd:GetWidth() or 180) + 30)
+    fs:SetWordWrap(true)
+    fs:SetText((EllesmereUI.Lf("Not used: '%1$s' does not include this spec", tostring(grp.name or "?")):gsub("|", "||")))
+end
+
+-- The entries that differ between both custom managers (of one Editing Spec
+-- key), as the lists show them.
+function Take.MgrRows(bucket)
+    local d, out = Take.Pv and Take.Pv.mgr and Take.Pv.mgr.diff, {}
+    for _, x in ipairs(d and d.list or {}) do
+        if bucket == nil or x.bucket == bucket then
+            out[#out + 1] = { text = x.text, only = x.kind == "a" and S.aName or x.kind == "b" and S.bName or nil }
+        end
+    end
+    return out
+end
+
+-- Marks the settings of the entry shown that differ between both custom
+-- managers: read from both views, no counts, no import on the card.
+function Take.MarkPreview()
+    local pv = Take.Pv
+    local m = pv and pv.mgr
+    if not (m and m.diff and pv.ready) then return end
+    local slots, cur = {}, nil
+    CollectSlots(_G.EllesmereUIFrame, slots)
+    Take.InPreview(function()
+        local v = EllesmereUI.PageVariants(pv.module, pv.page)
+        cur = v and v.currentKey
+    end)
+    local d = cur ~= nil and m.diff.by[cur]
+    if not (d and d.kind == "changed") then
+        for _, region in ipairs(slots) do HideMark(region) end
+        return
+    end
+    local cfgs, vals = {}, {}
+    for i = 1, #slots do cfgs[i] = EllesmereUI.CompareSlotCfg(slots[i]) end
+    local isB, view, key = m.isB, m.view, pv.key
+    pv.key = cur
+    for _, b in ipairs({ false, true }) do
+        m.isB, m.view = b, b and m.pair.b or m.pair.a
+        Take.InPreview(function()
+            local held = EllesmereUI.RunCompareRebinds and EllesmereUI.RunCompareRebinds()
+            vals[b] = ReadCfgs(cfgs, pv.module)
+            held = nil
+        end)
+    end
+    m.isB, m.view, pv.key = isB, view, key
+    local note = isB and m.e.imp and EllesmereUI.L("Imported only as a whole, with the button above") or nil
+    for i, region in ipairs(slots) do
+        local diffs = vals[false] and vals[true] and RowDiffs(cfgs[i], vals[false][i], vals[true][i])
+        if diffs then
+            ShowMark(region, RowTitle(cfgs[i]), diffs, { acts = function(hit) return { dock = region, hit = hit, note = note } end })
+            region._euiCmpMark._setDashed(false)
+        else HideMark(region) end
+    end
 end
 
 -- key: the entry in B's selector; label: its name; onImport (optional): the
@@ -646,9 +816,13 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     else what = EllesmereUI.Lf("'%1$s', read only", name) end
     g._txt:SetText((what:gsub("|", "||")))
     g._imp:SetShown(onImport ~= nil)
-    Take.BannerSide(g, not mgr or mgr.isB, mgr and mgr.e.la and mgr.e.lb and not mgr.e.same or false)
+    Take.BannerSide(g, not mgr or mgr.isB, mgr and mgr.diff ~= nil or false)
     UpdateShows()
     Take.HideSelectors(true)
+    if mgr then
+        Take.LiftSpec(g, mgr.isB)
+        Take.MarkPreview()
+    end
     g:Show()
     if Take.TilePage() then
         -- a preview picture drawn a frame later is drawn under A (StartPeek)
@@ -673,6 +847,8 @@ function Take.EndPreview(quiet)
     local pv = Take.Pv
     if not pv then return end
     Take.PvDown()
+    -- the spec and entry the page showed before
+    if pv.mgr and pv.mgr.home then pcall(pv.mgr.home) end
     if quiet then
         -- a switched-away page is not kept as B built it
         pcall(EllesmereUI.InvalidateModulePageCache, EllesmereUI, pv.module)
@@ -868,9 +1044,10 @@ local function Few(list, field)
     if #out <= 3 then return table.concat(out, ", ") end
     return EllesmereUI.Lf("%1$s and %2$d more", table.concat(out, ", ", 1, 3), #out - 3)
 end
--- Whether the overrides made on e's page differ, which e.same leaves out.
-function Take.BaseIconsDiffer(e)
-    if not (e.same and e.t.page) then return false end
+-- Whether the overrides made on e's page differ (both have one), which e.same
+-- leaves out.
+local function PageDiffers(e)
+    if not (e.la and e.lb and e.t.page) then return false end
     if #Take.PageOverrides(e.folder, e.page, true, true) > 0 then return true end
     local own = Take.PageOverrides(e.folder, e.page, false)
     local b = own[1] and EllesmereUI.SpecOverrides_OverrideLayer(e.folder, S.bRoot, S.bGid, true) or {}
@@ -879,6 +1056,7 @@ function Take.BaseIconsDiffer(e)
     end
     return false
 end
+function Take.BaseIconsDiffer(e) return e.same and PageDiffers(e) or false end
 -- How far e's custom manager (one profile's alone) is from its default one.
 local function DefaultLine(e, isB)
     local n, base = { changed = 0, added = 0, removed = 0 }, false
@@ -986,37 +1164,58 @@ end
 
 -- Shows a custom manager read only: the whole page built on a copy of its
 -- profile with the manager in it and the spec's overrides. isB: B's (default:
--- the one that could be imported, else A's); key: the entry selected; view: the
--- copy of a preview before.
-function Take.PreviewManager(e, isB, key, view)
+-- the one that could be imported, else A's); key: the entry selected; from: the
+-- preview it follows (Take.Pv.mgr), whose copies and way back it keeps. Where
+-- both profiles have one, B's copy takes the numbers of A's and what differs
+-- between them is found (diff: list, by key).
+function Take.PreviewManager(e, isB, key, from)
     if isB == nil then isB = e.lb ~= nil and not e.same end
     local PV = EllesmereUI.PageVariants
-    if not view then
-        local ok = Take.Try(function()
-            local live = LiveProfileOf(e.folder)
-            view = EllesmereUI.Lite.DeepCopy(isB and S.copies[e.folder] or live)
-            if not isB then
+    local v = PV and PV(e.folder, e.page)
+    local mgr = { e = e, isB = isB, pair = from and from.pair, diff = from and from.diff, home = from and from.home or v and v.restore }
+    if not mgr.pair then
+        local live, pair = LiveProfileOf(e.folder), {}
+        local function View(b)
+            local view = EllesmereUI.Lite.DeepCopy(b and S.copies[e.folder] or live)
+            if not b then
                 for _, db in ipairs(Registry()) do
                     if db.folder == e.folder and type(db._profileDefaults) == "table" then
                         EllesmereUI.Lite.DeepMergeDefaults(view, db._profileDefaults)
                     end
                 end
             end
-            e.t.view(isB and e.lb or e.la, view, isB and live or nil)
-            if isB then ApplyOverrides(e.folder, view, false)
+            e.t.view(b and e.lb or e.la, view, b and (pair.a or live) or nil, e.la and e.lb and (b and e.la or e.lb) or nil)
+            if b then ApplyOverrides(e.folder, view, false)
             else
                 ApplyOverrides(e.folder, view, false, S.aRoot,
                     EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil)
             end
+            return view
+        end
+        local ok = Take.Try(function()
+            if e.la then pair.a = View(false) end
+            if e.lb then pair.b = View(true) end
+            local page = PageDiffers(e)
+            if not (pair.a and pair.b) or e.same and not page then return end
+            local d = { by = {}, list = e.t.diff(pair.b, pair.a) }
+            for _, x in ipairs(d.list) do d.by[x.key] = x end
+            if page and not d.by.base then
+                d.by.base = { key = "base", bucket = "allspecs", kind = "changed", text = L(e.t.page) }
+                d.list[#d.list + 1] = d.by.base
+            end
+            table.sort(d.list, function(x, y)
+                if x.text ~= y.text then return x.text < y.text end
+                return tostring(x.key) < tostring(y.key)
+            end)
+            mgr.diff = d
         end)
         if not ok then return false end
+        mgr.pair = pair
     end
-    if key == nil then
-        local v = PV and PV(e.folder, e.page)
-        key = v and v.currentKey
-    end
+    mgr.view = isB and mgr.pair.b or mgr.pair.a
+    if key == nil then key = v and v.currentKey end
     return EllesmereUI.ComparePreviewEntry(key, e.name, isB and e.imp and function() Take.ImportTile(e) end or nil,
-        tostring((isB and e.b or e.a).name or "?"), { e = e, isB = isB, view = view })
+        tostring((isB and e.b or e.a).name or "?"), mgr)
 end
 
 -- The dialog's line of the custom manager B has (Take.Manager): imported
@@ -1352,6 +1551,7 @@ local function InstallHooks()
                 elseif not S.swapped then
                     Take.RereadPv()
                     Take.HideSelectors(true)
+                    Take.MarkPreview()
                 end
             end
             -- The peek's own builds (StartPeek, StopPeek) walk by themselves.

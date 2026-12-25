@@ -1242,7 +1242,7 @@ local function BuildTileDetail(frame, fontPath, t)
     if not W then return 0 end
     -- Compare Profiles: the same tile (by id) in the profile that shows
     -- (in the bucket this build shows: a pass job moves the selection meanwhile)
-    local tileId, bucket = t.id, dmSpecSel
+    local tileId, bucket = t.id, dmInhSel and dmInhSel.group or dmSpecSel
     local function TileNow()
         local list = ns.DM_BucketTiles and ns.DM_BucketTiles(bucket)
         for i = 1, #(list or {}) do
@@ -2318,6 +2318,41 @@ do
             p.dmDebuff = AsProfile(l).dmDebuff
             if a then ns.DMP_CompareAlign(p, a) end
         end,
+        uses = function(specs, key) return ns.BM_BucketReaches(specs, key, true) end,
+        -- the entries two views (B's on A's numbers) do not share or differ in
+        diff = function(pb, pa)
+            local out, b, a = {}, CopyTable(pb.dmDebuff), CopyTable(pa.dmDebuff)
+            local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(nil, ns.BM2_ForeverKey) or {}
+            local function Add(bk, t, kind)
+                local name = TileName(t)
+                out[#out + 1] = { key = t.id, bucket = bk, kind = kind,
+                    text = names[bk] and EllesmereUI.Lf("%1$s: %2$s", names[bk], name) or name }
+            end
+            local all = { allspecs = true }
+            for _, dm in ipairs({ a, b }) do for bk in pairs(dm.specTiles or {}) do all[bk] = true end end
+            local function List(dm, bk)
+                if bk == "allspecs" then return dm.tiles or {} end
+                local s = dm.specTiles and dm.specTiles[bk]
+                return s and s.tiles or {}
+            end
+            for bk in pairs(all) do
+                local mine = {}
+                for _, t in ipairs(List(a, bk)) do mine[t.id] = t end
+                for _, t in ipairs(List(b, bk)) do
+                    local o = mine[t.id]
+                    mine[t.id] = nil
+                    if not o then Add(bk, t, "b")
+                    elseif not EllesmereUI.CompareSameDeep(o, t) then Add(bk, t, "changed") end
+                end
+                for _, t in pairs(mine) do Add(bk, t, "a") end
+            end
+            -- the filters of the Base Icons
+            for _, dm in ipairs({ a, b }) do dm.tiles, dm.specTiles, dm.nextTileId, dm._fromPreset = nil, nil, nil, nil end
+            if not EllesmereUI.CompareSameDeep(a, b) then
+                out[#out + 1] = { key = "base", bucket = "allspecs", kind = "changed", text = L("Base Icons") }
+            end
+            return out
+        end,
         changes = function(l, base, _, a)
             local own, def, out, num = AsProfile(l).dmDebuff, AsProfile(base).dmDebuff, {}, {}
             local function Each(dm, fn)
@@ -2995,6 +3030,12 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     if other then
         tiles, inhSelTile, inhSelBase = ns.DM_BucketTiles and ns.DM_BucketTiles(dmSpecSel) or {}, nil, false
     end
+    -- a custom manager's preview, read only as a whole: an inherited entry
+    -- shows its settings too
+    local selTile
+    if EllesmereUI.ComparePreviewManager and EllesmereUI.ComparePreviewManager() then
+        selTile, inhSelTile, inhSelBase = inhSelTile, nil, false
+    end
     local PAD = 20
     local leftFixed = CreateFrame("Frame", nil, root)
     leftFixed:SetSize(leftW, 10) -- height set after content
@@ -3087,6 +3128,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                 dmSpecSel = v
                 dmSel = "base"
                 dmInhSel = nil
+                if EllesmereUI.ComparePreviewSpec and EllesmereUI.ComparePreviewSpec() then return end
                 EllesmereUI:RefreshPage(true)
             end)
         -- Switches the view only: no undo step (a step keeps its own view).
@@ -3104,6 +3146,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
             fromFS:SetPoint("TOP", specDD, "BOTTOM", 0, -6)
             fromFS:SetText(EllesmereUI.Lf("Preview from %1$s", fromGroup))
         end
+        if EllesmereUI.ComparePreviewUnused then EllesmereUI.ComparePreviewUnused(leftFixed, specDD, dmSpecSel) end
     end
 
     -- No text under the DM preview (user call 2026-07-24): the "Edit
@@ -3141,7 +3184,6 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     subTitle:SetWordWrap(false)
     subTitle:SetTextColor(0.75, 0.75, 0.75, 0.65)
 
-    local selTile
     if not dmInhSel and dmSel ~= "base" then
         for i = 1, #tiles do
             if tiles[i].id == dmSel then selTile = tiles[i] break end
@@ -4090,7 +4132,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     -- Compare Profiles: the closures below read the indicator of the profile read
     -- (in the bucket this build shows: a pass job moves the selection meanwhile)
     if EllesmereUI.CompareRebind and ns.BM_RawIndicator then
-        local bucket = ns._bmSelectedSpecKey
+        local bucket = ns._bm2InhSel and ns._bm2InhSel.group or ns._bmSelectedSpecKey
         EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(bucket, ind.id) or ind end)
     end
     local hh

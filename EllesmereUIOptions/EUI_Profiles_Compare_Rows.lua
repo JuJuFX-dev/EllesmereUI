@@ -726,6 +726,12 @@ function Take.OnlyTag(isB, cap)
         .. (cap and EllesmereUI.Lf("Only in '%1$s'", nm) or EllesmereUI.Lf("only in '%1$s'", nm)) .. "|r"
 end
 
+-- "Differs from '<the other profile>'" in the compare colour.
+function Take.DiffersTag(isB)
+    return string.format("|cff%02x%02x%02x%s|r", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5,
+        (EllesmereUI.Lf("Differs from '%1$s'", ShortName(isB and S.aName or S.bName)):gsub("|", "||")))
+end
+
 -- Tooltip lines: a name in white, what stands before a value in grey, a
 -- warning in orange (the house tooltip has no title of its own).
 function Take.TipLine(hex, s) return "|cff" .. hex .. (tostring(s or ""):gsub("|", "||")) .. "|r" end
@@ -1347,6 +1353,7 @@ local function UpdateSelectorBadges()
                     rows[#rows + 1] = { text = e.text, n = not e.only and e.n or nil, only = e.only }
                 end
             end
+            if info.group and Take.Pv and Take.Pv.mgr then rows = Take.MgrRows(); n = #rows end
             if n > 0 then
                 local b = SelectorBadge(btn)
                 b:SetCount(n)
@@ -1398,6 +1405,11 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
     -- the variants once per menu open, not per row (they build a roster)
     local vCache, vAt
     local function Group(key)
+        -- a custom manager's preview counts between the two custom ones
+        if Take.Pv and Take.Pv.mgr then
+            local rows = Take.MgrRows(key)
+            return #rows, rows
+        end
         local r = S.active and S.passDone and S.rows[folder] and S.rows[folder][page]
         if not (r and r.variants) then return 0 end
         local now = GetTime()
@@ -1462,13 +1474,21 @@ do
         local n = not (onlyA or onlyB) and e and e.n or 0
         local p = tile._euiCmpTile
         Take.OverrideDot(tile, not onlyB and Take.ManagerDot(info.folder, info.page, info.key) or nil)
-        -- a custom manager's preview: the counts are the default managers'
-        if Take.Pv and Take.Pv.mgr then n, onlyA, onlyB = 0, false, nil end
-        tile._cmpHit = n > 0 or onlyA or onlyB or nil
-        Take.OnlyLine(tile, onlyB, -52, onlyA)
+        -- a custom manager's preview: the counts are the default managers'; where
+        -- both profiles have one, what differs between those two, no gold dot
+        local mgr, d = Take.Pv and Take.Pv.mgr, nil
+        if mgr then n, onlyA, onlyB = 0, false, nil end
+        if mgr and mgr.diff then
+            d = mgr.diff.by[info.key]
+            Take.OverrideDot(tile, nil)
+            onlyA, onlyB = d and d.kind == "a" or false, d and d.kind == "b" or nil
+            d = d and d.kind == "changed" or nil
+        end
+        tile._cmpHit = n > 0 or onlyA or onlyB or d or nil
+        if d then Take.TileLine(tile, Take.DiffersTag(mgr.isB), -52) else Take.OnlyLine(tile, onlyB, -52, onlyA) end
         Take.StrikeTile(tile, onlyA and S.peeking)
         -- while peeking, a tile only B has is tinted like a marked row
-        MarkTint(tile, "_euiCmpTileTint", onlyB and S.peeking)
+        MarkTint(tile, "_euiCmpTileTint", d or onlyB and S.peeking or mgr and (onlyA or onlyB))
         if n <= 0 then
             if p then p:Hide() end
             return
