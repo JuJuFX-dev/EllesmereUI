@@ -4651,6 +4651,15 @@ do
             end
         end
     end
+    -- A copy of an override layer; one from before this manager is converted, as
+    -- its first use does (_ERF_BM2ApplyLayer; WoW Forever starts it blank).
+    local function LayerCopy(layer)
+        local l, fv = EllesmereUI.Lite.DeepCopy(layer), EllesmereUI.FvBW
+        if type(l.bm2) ~= "table" and not (fv and fv.BlankLayer(l)) then
+            l.bm2 = ns.BM2_ConvertLegacySet(l.indicators or {}, l.displayMode)
+        end
+        return l
+    end
     local function Prepare(copy, live, root)
         if ns.db then
             local keep = ns.db.profile
@@ -4674,14 +4683,14 @@ do
         end
         local done = layered[copy] or {}
         layered[copy] = done
-        local layer, name = EllesmereUI.CompareLayer("specBmOverrides", "condBmOverrides")
-        if layer and type(layer.bm2) == "table" and copy.bm2 and done.bm ~= name then
+        local layer, name = EllesmereUI.CompareLayer("specBmOverrides")
+        if layer and copy.bm2 and done.bm ~= name then
             done.bm = name
-            local l = EllesmereUI.Lite.DeepCopy(layer)
+            local l = LayerCopy(layer)
             copy.bm2.specs, copy.bm2.seeded = l.bm2.specs or {}, l.bm2.seeded or {}
             copy.bmDisplayMode, copy.bmIconZoom = l.displayMode or "custom", l.iconZoom or 0.08
         end
-        layer, name = EllesmereUI.CompareLayer("specDmOverrides", "condDmOverrides")
+        layer, name = EllesmereUI.CompareLayer("specDmOverrides")
         if layer and type(layer.dm) == "table" and done.dm ~= name then
             done.dm = name
             copy.dmDebuff = EllesmereUI.Lite.DeepCopy(layer.dm)
@@ -4777,9 +4786,7 @@ do
     -- the starters.
     local function AsProfile(layer, p, buckets)
         local out = { bm2 = {} }
-        local l = EllesmereUI.Lite.DeepCopy(layer)
-        -- a layer from before this manager, converted as its first use does
-        if type(l.bm2) ~= "table" then l.bm2 = ns.BM2_ConvertLegacySet(l.indicators or {}, l.displayMode) end
+        local l = LayerCopy(layer)
         for k, v in pairs(p and p.bm2 or {}) do out.bm2[k] = v end
         out.bm2.specs, out.bm2.seeded = l.bm2.specs or {}, l.bm2.seeded or {}
         out.bmDisplayMode, out.bmIconZoom = l.displayMode or "custom", l.iconZoom or 0.08

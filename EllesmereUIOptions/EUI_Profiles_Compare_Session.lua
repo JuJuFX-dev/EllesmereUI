@@ -692,6 +692,11 @@ function Take.ManagerSlot(e, t)
         g, sid = EllesmereUI.SpecOverrides_ManagerGroup(m.dm)
         if not g then
             rows[1] = { text = EllesmereUI.Lf("Creates the override group '%1$s' with this spec only", e.sub) }
+            for _, x in ipairs(S.aRoot.specOverrideGroups or {}) do
+                if x.name == e.sub and not rows[2] then
+                    rows[2] = { warn = true, text = EllesmereUI.Lf("'%1$s' has another group of this name", S.aName or "?") }
+                end
+            end
         else
             for _, id in ipairs(g.specs or {}) do
                 if id ~= sid then others[#others + 1] = EllesmereUI.SpecOverrides_SpecName(id) end
@@ -1166,7 +1171,8 @@ Start = function(bName, keep)
     if not (profiles and aName and bName and profiles[bName]) or bName == aName then return end
     if SessionActive() then return end
     if S.active then End(keep) end
-    if EllesmereUI.SpecOverrides_BaseManagers then EllesmereUI.SpecOverrides_BaseManagers(true) end
+    -- (not while Unlock Mode is open: Ghosts.OnUnlock)
+    if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockOpen() then EllesmereUI.SpecOverrides_BaseManagers(true) end
     -- A profile switch leaves Default Editing Mode until the next page build:
     -- A would show its spec's override values against B's defaults.
     if EllesmereUI.SpecOverrides_ResumeDefaultView then EllesmereUI.SpecOverrides_ResumeDefaultView() end
@@ -1176,7 +1182,6 @@ Start = function(bName, keep)
     local token = S.token
     S.aName, S.bName = aName, bName
     S.aRoot, S.bRoot = profiles[aName], profiles[bName]
-    S.bGidOpen = true
 
     local folders, seen = {}, {}
     for _, db in ipairs(Registry() or {}) do
@@ -1199,7 +1204,7 @@ Start = function(bName, keep)
             if token ~= S.token then return end
             ApplyOverrides(folder)
             Ov.PeekCopy(folder)
-            -- B's conditional is known now (CompareLayer)
+            -- once more, over B's override values
             AlignCopy(folder, S.copies[folder])
             AlignCopy(folder, S.peekCopies[folder])
             ComputeRaw(folder)
@@ -1210,7 +1215,6 @@ Start = function(bName, keep)
     end
     EllesmereUI.RunBudgeted(build, 8, Step(function()
         S.bGid = ResolveBGid()
-        S.bGidOpen = nil
         S.view = EllesmereUI.SpecOverrides_ViewActive
             and EllesmereUI.SpecOverrides_ViewActive() or false
         S.ovOn = Ov.OnNow()
@@ -1223,6 +1227,8 @@ Start = function(bName, keep)
             ComputeRootRaw()
             Ov.Refresh()
             S.active = true
+            -- Unlock Mode opened and closed while this was building
+            if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockOpen() then EllesmereUI.SpecOverrides_BaseManagers(true) end
             if EllesmereUI.RefreshCompareLocks then EllesmereUI.RefreshCompareLocks() end
             -- the Settings Overrides button is locked while this runs
             if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end

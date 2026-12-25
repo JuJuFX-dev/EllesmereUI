@@ -134,7 +134,6 @@ local S = {
     rawN = {},           -- folder -> count
     dirty = {},          -- folder -> true: raw diff to recompute
     bGid = nil,          -- B's conditional group that would apply now
-    bGidOpen = nil,      -- Start has not resolved bGid yet
     view = false,        -- A was in Default Editing Mode at the start: B is read the same way
     ovOn = false,        -- A has an override group with the current spec (at the start)
     ovShow = false,      -- view or ovOn: B's column is its base, override lines show
@@ -338,24 +337,12 @@ function EllesmereUI.CompareOwnLayer(root, specKey, condKey, gid)
     return "cond:" .. gid, cl, {}, true
 end
 
--- The override layer (Buff / Debuff Manager) B would show for the current spec
--- and conditional, or its base one while A shows its own
--- (SpecOverrides_BaseManagers): the layer
--- and its name, or nil when B's stored data is that layer already, or while
--- B's conditional is not resolved yet (Start aligns every copy again then).
-function EllesmereUI.CompareLayer(specKey, condKey)
-    if S.bGidOpen then return nil end
-    local root = S.bRoot
-    local s = root and root[specKey]
-    if type(s) ~= "table" then return nil end
-    local want, layer
-    if not EllesmereUI._soBaseManagers then
-        want, layer = EllesmereUI.CompareOwnLayer(root, specKey, condKey, S.bGid)
-    end
-    if want == s.active then return nil end
-    layer = layer or s.baselineLayout
-    if type(layer) ~= "table" then return nil end
-    return layer, tostring(want or "baseline")
+-- B's base Buff / Debuff Manager (what both sides show, SpecOverrides_BaseManagers)
+-- and its name, or nil when B's stored data is that layer already.
+function EllesmereUI.CompareLayer(specKey)
+    local s = S.bRoot and S.bRoot[specKey]
+    if type(s) ~= "table" or s.active == nil or type(s.baselineLayout) ~= "table" then return nil end
+    return s.baselineLayout, "baseline"
 end
 
 -- What an entry only in B needs of B's filters (numbered per profile too), by

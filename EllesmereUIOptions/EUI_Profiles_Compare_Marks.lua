@@ -1649,7 +1649,9 @@ local function UpdateBanner(excluded)
     elseif h then
         -- Beside a page that is not compared (the start is on one): what to do
         -- next. Two equal profiles say so on every page.
-        local text = S.passDone and S.same and EllesmereUI.L("No differences found")
+        local own = not excluded and Take.HiddenManager(module, page)
+        local text = own and EllesmereUI.Lf("Shows the default manager, not the one of '%1$s'", own)
+            or S.passDone and S.same and EllesmereUI.L("No differences found")
             or excluded and (S.passDone and EllesmereUI.L("Open a module on the left: the numbers show where the profiles differ.")
                 or EllesmereUI.L("Counting differences...")) or nil
         h._tip, h._tipFoot = EllesmereUI.L("Closing this window ends the comparison."), nil

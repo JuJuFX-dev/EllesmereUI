@@ -749,7 +749,7 @@ do
         local gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil
         local Own = EllesmereUI.CompareOwnLayer
         local ka, la, ga = Own(S.aRoot, m.spec, m.cond, gid)
-        local kb, lb, gb, condB = Own(S.bRoot, m.spec, m.cond, not S.bGidOpen and S.bGid or nil)
+        local kb, lb, gb, condB = Own(S.bRoot, m.spec, m.cond, S.bGid)
         if not (ka or kb) or (ka and kb and m.same(lb, la, copy)) then return false end
         local why
         if not kb then why = EllesmereUI.Lf("Only in '%1$s'", S.aName or "?")
@@ -769,6 +769,15 @@ do
             memo[id] = ok and e
         end
         return memo[id] or nil
+    end
+    -- The name of the group whose custom manager A's page leaves out, or nil.
+    function Take.HiddenManager(folder, page)
+        local t = EllesmereUI._compareTiles and EllesmereUI._compareTiles[folder]
+        local m = t and t[page] and t[page].manager
+        if not (m and S.active) then return nil end
+        local gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil
+        local key, _, g = EllesmereUI.CompareOwnLayer(S.aRoot, m.spec, m.cond, gid)
+        return key and tostring(g.name or "?") or nil
     end
     function Take.ManagerLabel(e)
         return e.name .. ": " .. e.sub .. (e.only and (" " .. Take.OnlyTag(not e.onlyA)) or "")
