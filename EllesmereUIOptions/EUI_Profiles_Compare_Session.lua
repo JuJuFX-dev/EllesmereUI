@@ -289,7 +289,7 @@ function Take.InPreview(fn)
             local key = vb and vb.near
             if vb and key == nil then key = vb.keys[1] end
             for _, k in ipairs(vb and vb.keys or {}) do if k == pv.key then key = k end end
-            if key then vb.setter(key) end
+            if key then vb.setter(key, true) end
             fn()
             return
         end
@@ -1053,18 +1053,23 @@ function Take.ManagerSlot(e, t)
             rows[#rows + 1] = { warn = true, text = here and EllesmereUI.L("Replaces this group's custom manager")
                 or EllesmereUI.Lf("Takes the place of the one from '%1$s'", tostring(e.a.name or "?")) }
         end
-        local names, stay, had = {}, {}, {}
+        local names, stay, cond, had = {}, {}, {}, {}
         local pre = m.page and L(m.page) .. " " or ""
         for _, o in ipairs(ovs) do
-            -- another group of the spec overrides it already
-            if g and EllesmereUI.SpecOverrides_ImportOverrideBlocked(o.fkey, o.meta.section, g) then
+            -- another group of the spec, or the applied conditional, holds it already
+            local code = EllesmereUI.SpecOverrides_ImportOverrideBlocked(o.fkey, o.meta.section, g or { specs = { sid } })
+            if code then
                 o.skip = true
-                if not had[o.label] then stay[#stay + 1] = pre .. L(o.label) end
+                if not had[o.label] then
+                    local to = code == "conflict" and stay or cond
+                    to[#to + 1] = pre .. L(o.label)
+                end
             elseif not had[o.label] then names[#names + 1] = pre .. L(o.label) end
             had[o.label] = true
         end
         if #names > 0 then rows[#rows + 1] = { text = EllesmereUI.Lf("Also takes over: %1$s", table.concat(names, ", ")) } end
         if #stay > 0 then rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Not taken, another group overrides it: %1$s", table.concat(stay, ", ")) } end
+        if #cond > 0 then rows[#rows + 1] = { warn = true, text = EllesmereUI.Lf("Not taken: %1$s", table.concat(cond, ", ")) } end
         local new, other = m.filters(e.src, e.copy)
         for _, n in ipairs(new) do
             rows[#rows + 1] = { text = EllesmereUI.Lf("Also adds the filter '%1$s' to '%2$s'", n, S.aName or "?") }

@@ -812,6 +812,8 @@ do
     -- items: what was asked for; taken counts the rows of it that hold B's now.
     local function After(before, taken, items, rebuild, quiet, added, withRows)
         local of, seen = 0, {}
+        -- a custom manager among other lines: the general note
+        if #items > 1 then Take.mgrDone = nil end
         for _, it in ipairs(items) do
             if not seen[it.frame] then seen[it.frame], of = true, of + 1 end
         end

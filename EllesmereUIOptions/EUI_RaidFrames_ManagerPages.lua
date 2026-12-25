@@ -2224,8 +2224,15 @@ function ns.DMP_CompareVariants()
         group = function(k) return buckets[k] end,
         -- entries are paired by number: B's copy has A's (DMP_CompareAlign)
         byContent = function() return true end,
-        -- No page refresh: Compare calls it inside its profile swap.
-        setter = function(k)
+        -- No page refresh: Compare calls it inside its profile swap. keep: an
+        -- entry the view inherits is selected there, the view stays.
+        setter = function(k, keep)
+            for _, g in ipairs(keep and ns.BM_InheritedGroupsFor and ns.BM_InheritedGroupsFor(dmSpecSel, true) or {}) do
+                if g == buckets[k] then
+                    dmSel, dmInhSel = "base", { group = g, id = k }
+                    return
+                end
+            end
             dmSel, dmInhSel, dmSpecSel = k, nil, buckets[k] or "allspecs"
         end,
         restore = function()

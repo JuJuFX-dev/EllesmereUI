@@ -4612,10 +4612,17 @@ function ns.BM_CompareVariants()
             local ind = w and ns.BM_RawIndicator(w[1], w[2])
             return ind and ind.type or nil
         end,
-        -- No page refresh: Compare calls it inside its profile swap.
-        setter = function(k)
+        -- No page refresh: Compare calls it inside its profile swap. keep: an
+        -- entry the view inherits is selected there, the view stays.
+        setter = function(k, keep)
             local w = where[k]
             if not w then return end
+            for _, g in ipairs(keep and ns.BM_InheritedGroupsFor(selectedSpecKey) or {}) do
+                if g == w[1] then
+                    selectedIndicator, ns._bm2InhSel = nil, { group = g, id = w[2] }
+                    return
+                end
+            end
             selectedSpecKey, ns._bmSelectedSpecKey, ns._bm2InhSel = w[1], w[1], nil
             selectedIndicator = ns.BM_RawIndicator(w[1], w[2])
         end,
