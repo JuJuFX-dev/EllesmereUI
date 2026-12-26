@@ -2241,6 +2241,12 @@ local function BuildCDMLivePreview(parent, yOff)
                 text = "Drag to Reorder. Click to remove spells. Per-spell settings are not part of the override system."
             end
             local rh = self._reorderHintText
+            -- Compare Profiles' preview of the other profile's bar is read only
+            if EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() then
+                rh:Hide()
+                self:SetHeight(totalH + 20)
+                return
+            end
             rh:SetText(EllesmereUI.L(text))
             rh:ClearAllPoints()
             rh:SetPoint("TOP", self, "TOPLEFT", self:GetWidth() / 2, -(totalH + 14))

@@ -3072,7 +3072,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     leftFixed:SetPoint("TOPLEFT", root, "TOPLEFT", 0, 0)
     local ly = 0
 
-    local pvSplitW, pvDivider = floor(leftW * 0.65), nil
+    local pvSplitW = floor(leftW * 0.65)
     local specSplitW = leftW - pvSplitW
 
     -- Preview: the shared health-bar replica in replica-only mode; the DM
@@ -3130,7 +3130,6 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         splitDiv:SetPoint("TOP", leftFixed, "TOPLEFT", pvSplitW, ly - 10)
         splitDiv:SetPoint("BOTTOM", leftFixed, "TOPLEFT", pvSplitW, ly - sectionH + 10)
         splitDiv:SetColorTexture(1, 1, 1, 0.08)
-        pvDivider = splitDiv
 
         local specCenterX = pvSplitW + specSplitW / 2
         -- Roster shared with the right-click "Add To" menu (the menu
@@ -3194,7 +3193,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     div1:SetPoint("TOPLEFT", leftFixed, "TOPLEFT", PAD, ly)
     div1:SetPoint("TOPRIGHT", leftFixed, "TOPRIGHT", -PAD, ly)
     div1:SetColorTexture(1, 1, 1, 0.08)
-    if EllesmereUI.ComparePreviewBand then EllesmereUI.ComparePreviewBand(div1, pvDivider) end
+    if EllesmereUI.ComparePreviewBand then EllesmereUI.ComparePreviewBand(div1) end
 
     ly = ly - 25
 

@@ -468,60 +468,48 @@ function Take.PvDown()
     Take.HideSelectors(false)
     UpdateShows()
 end
--- The page's preview picture stays clear of the veil: it ends above below (the
--- first thing under it) and left of beside (nil: as wide as the page). Called
--- by a page as it is built for a preview, again when below moved. A picture in
--- the content header needs no call.
-function EllesmereUI.ComparePreviewBand(below, beside)
+-- The page's preview picture, and what stands beside it, stay clear of the
+-- veil: down to below, the first thing under it. Called by a page as it is
+-- built for a preview, again when below moved. A picture in the content header
+-- needs no call.
+function EllesmereUI.ComparePreviewBand(below)
     local pv = Take.Pv
     if not pv then return end
-    if pv.ready then Take._pvGuard._veil:Fit() else pv.band = { below, beside } end
+    if pv.ready then Take._pvGuard._veil:Fit() else pv.below = below end
 end
--- The veil over the previewed page: dark, but for the list on its right (its
--- tiles take clicks), the preview picture and the Editing Spec field. Pieces
--- round those holes on one pixel layer, so they meet without a seam.
+-- Buttons of the page that only change the picture (Raid / Party): they take
+-- clicks under the cover (Take.LiftSpec).
+function EllesmereUI.ComparePreviewClicks(btns)
+    if not EllesmereUI.ComparePreviewing() then return end
+    Take.Pv.clicks = {}
+    for _, b in pairs(btns) do table.insert(Take.Pv.clicks, b) end
+end
+-- True while a page is built or redrawn for a preview.
+function EllesmereUI.ComparePreviewShows() return Take.Pv ~= nil and S.swapped and true or false end
+-- The veil over the previewed settings: from under the picture to the page's
+-- end, but for the list on its right (its tiles take clicks).
 Take.VEIL = 0.3
 function Take.MakeVeil(g)
-    local t = {}
+    local t
     local L = EllesmereUI.MakePixelLayer(g, function(L, k)
-        if not t[1] then return end
+        if not t then return end
         local function Px(v) return v and math.floor(v * k + 0.5) end
         local left, top, right, bottom = Px(g:GetLeft()), Px(g:GetTop()), Px(g:GetRight()), Px(g:GetBottom())
-        local on = left and top and right and bottom
-        for i = 1, 5 do t[i]:SetShown(on and true or false) end
-        if not on then return end
+        t:SetShown(left and top and right and bottom and true or false)
+        if not t:IsShown() then return end
         local list = Take.Lists()[1]
         local x = list and Px(list:GetLeft())
         if x and x > left then right = math.min(right, x) end
-        local b = Take.specUp and Take.specUp.btn
-        local hl, ht, hr, hb = b and Px(b:GetLeft()), b and Px(b:GetTop()), b and Px(b:GetRight()), b and Px(b:GetBottom())
-        -- px, py: the picture's right and bottom edge
-        local pv, hdr = Take.Pv, EllesmereUI._contentHeader
-        local band = pv and pv.band
-        local px, py = left, bottom
-        local y = band and Px(band[1]:GetTop()) or not band and hdr and hdr:IsShown() and Px(hdr:GetBottom())
-        if y and y < top and y > bottom then
-            local bx = band and band[2] and Px(band[2]:GetLeft()) or right
-            px, py = math.max(left, math.min(bx, right)), y
-        end
-        if not (hl and ht and hr and hb and hl >= px and hr <= right and hb >= py) then hl, ht, hr, hb = right, py, right, py end
-        local function Put(i, x0, y0, x1, y1)
-            t[i]:SetShown(x1 > x0 and y0 > y1)
-            t[i]:ClearAllPoints()
-            t[i]:SetPoint("TOPLEFT", L._frame, "TOPLEFT", x0 - left, y0 - top)
-            t[i]:SetSize(math.max(1, x1 - x0), math.max(1, y0 - y1))
-        end
-        Put(1, px, top, right, ht)
-        Put(2, px, ht, hl, hb)
-        Put(3, hr, ht, right, hb)
-        Put(4, px, hb, right, py)
-        Put(5, left, py, right, bottom)
+        local below, hdr = Take.Pv and Take.Pv.below, EllesmereUI._contentHeader
+        local y = below and Px(below:GetTop()) or not below and hdr and hdr:IsShown() and Px(hdr:GetBottom())
+        if not (y and y < top and y > bottom) then y = top end
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", L._frame, "TOPLEFT", 0, y - top)
+        t:SetSize(right - left, y - bottom)
     end)
-    for i = 1, 5 do
-        t[i] = L._frame:CreateTexture(nil, "BACKGROUND")
-        t[i]:SetColorTexture(0, 0, 0, Take.VEIL)
-    end
-    L.parts, g._veil = t, L
+    t = L._frame:CreateTexture(nil, "BACKGROUND")
+    t:SetColorTexture(0, 0, 0, Take.VEIL)
+    L.tex, g._veil = t, L
 end
 -- The banner's bottom line and the open tab above it (L.cell), in one piece: on
 -- one pixel layer, every edge on a whole pixel and 1 pixel wide at every Window
@@ -632,6 +620,8 @@ function Take.PreviewGuard()
     if EllesmereUI._contentHeader then
         EllesmereUI._contentHeader:HookScript("OnSizeChanged", function() if Take.Pv and Take.Pv.ready then g._veil:Fit() end end)
     end
+    g._pre = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.6)
+    g._pre:SetText(EllesmereUI.L("Preview:"))
     g._txt = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.9)
     g._txt:SetWordWrap(false)
     g._txt:SetJustifyH("LEFT")
@@ -751,18 +741,24 @@ function Take.PreviewGuard()
         if #rows > 0 then EllesmereUI.ShowCompareList(g._cnt, Take.Differ(#rows), rows, { head = EllesmereUI.L("Entry") }) end
     end)
     g._cnt:SetScript("OnLeave", function() EllesmereUI.HideCompareList() end)
-    -- Editing Spec's frame (Take.LiftSpec) takes the mouse for the field, which
-    -- stays in the clipped scroll area below the cover
-    g._specBrd = CreateFrame("Button", nil, g)
-    for _, ev in ipairs({ "OnEnter", "OnLeave", "OnClick" }) do
-        g._specBrd:SetScript(ev, function(_, ...)
-            local btn = Take.specUp and Take.specUp.btn
-            local fn = btn and btn:GetScript(ev)
-            if fn then fn(btn, ...) end
-        end)
+    -- a frame that takes the mouse for a control of the page (_btn), which
+    -- stays in the clipped scroll area below the cover: Editing Spec's
+    -- (Take.LiftSpec), and one per button of ComparePreviewClicks
+    function g._Lift()
+        local f = CreateFrame("Button", nil, g)
+        for _, ev in ipairs({ "OnEnter", "OnLeave", "OnClick" }) do
+            f:SetScript(ev, function(_, ...)
+                local btn = f._btn
+                local fn = btn and btn:GetScript(ev)
+                if fn then fn(btn, ...) end
+            end)
+        end
+        f:Hide()
+        return f
     end
+    g._lifts = {}
+    g._specBrd = g._Lift()
     g._specLine = EllesmereUI.MakeRoundedBorder(g._specBrd, 1, 1, 1, 1)
-    g._specBrd:Hide()
     g:Hide()
     Take._pvGuard = g
     return g
@@ -778,7 +774,11 @@ function Take.BannerSide(g, onB, both)
     if onB then r, gr, b = CMP_R, CMP_G, CMP_B end
     g._tab.color, g._tab.cell = { r, gr, b }, nil
     g._sw:ClearAllPoints()
-    PP.Point(g._sw, "BOTTOMLEFT", g._bar, "BOTTOMLEFT", both and 10 or 14, 0)
+    -- (in line with the names, which sit lower on tabs)
+    g._pre:ClearAllPoints()
+    PP.Point(g._pre, "LEFT", g._bar, "LEFT", 14, both and -4 or 0)
+    local x0 = 14 + math.ceil(g._pre:GetUnboundedStringWidth() or 0) + 8
+    PP.Point(g._sw, "BOTTOMLEFT", g._bar, "BOTTOMLEFT", x0, 0)
     for i, c in ipairs(g._cells) do
         local on = (i == 2) == onB
         c._other = both and not on or nil
@@ -805,7 +805,7 @@ function Take.BannerSide(g, onB, both)
     PP.Width(g._sw, math.max(1, x))
     g._tab:Fit()
     g._chip:ClearAllPoints()
-    PP.Point(g._chip, "LEFT", g._bar, "LEFT", (both and 10 or 14) + x + 12, 0)
+    PP.Point(g._chip, "LEFT", g._bar, "LEFT", x0 + x + 12, 0)
     g._txt:ClearAllPoints()
     PP.Point(g._txt, "LEFT", g._chip, "RIGHT", 12, 0)
     local at = g._imp:IsShown() and g._imp or g._back
@@ -818,7 +818,7 @@ function Take.BannerSide(g, onB, both)
     if s then
         g._cntFS:SetTextColor(n and CMP_R or 0.63, n and CMP_G or 0.64, n and CMP_B or 0.66, 1)
         g._cntFS:SetText(s)
-        local fixed = 14 + x + 12 + (g._chip:GetWidth() or 0) + 12 + 34 + g._back:GetWidth() + (g._imp:IsShown() and g._imp:GetWidth() + 8 or 0)
+        local fixed = x0 + x + 12 + (g._chip:GetWidth() or 0) + 12 + 34 + g._back:GetWidth() + (g._imp:IsShown() and g._imp:GetWidth() + 8 or 0)
         if n and n > 0 and fixed + (g._txt:GetUnboundedStringWidth() or 0) + (g._cntFS:GetUnboundedStringWidth() or 0) > (g:GetWidth() or 0) then
             g._cntFS:SetText(tostring(n))
         end
@@ -841,17 +841,30 @@ function Take.InSight(region)
     return true
 end
 
--- Editing Spec stays usable under the cover: a frame in the colour of the profile shown takes its clicks. g nil: gone.
+-- Editing Spec stays usable under the cover: a frame in the colour of the
+-- profile shown takes its clicks. So do the page's ComparePreviewClicks. g nil:
+-- gone.
 function Take.LiftSpec(g, onB)
     if Take.specUp then
         Take.specUp = nil
+        Take._pvGuard._specBrd._btn = nil
         Take._pvGuard._specBrd:Hide()
     end
+    for _, f in ipairs(Take._pvGuard and Take._pvGuard._lifts or {}) do f._btn = nil; f:Hide() end
     if not g then return end
+    for i, btn in ipairs(Take.Pv.clicks or {}) do
+        local f = g._lifts[i] or g._Lift()
+        g._lifts[i], f._btn = f, btn
+        f:ClearAllPoints()
+        f:SetAllPoints(btn)
+        f:SetFrameLevel(g:GetFrameLevel() + 12)
+        f:Show()
+    end
     for btn, info in pairs(menuButtons) do
         if btn._cmpSel == info and info.group and info.folder == Take.Pv.module and info.page == Take.Pv.page and btn:IsVisible() then
             Take.specUp = { btn = btn }
             local b, r, gr, bl = g._specBrd, AccentRGB()
+            b._btn = btn
             if onB then r, gr, bl = CMP_R, CMP_G, CMP_B end
             b:ClearAllPoints()
             b:SetAllPoints(btn)
@@ -865,20 +878,23 @@ end
 
 -- A spec picked there (the page has set it): the same manager for that spec, or
 -- the same entry where that spec's list has it too, else that list alone.
--- False: no preview, the page refreshes itself.
-function EllesmereUI.ComparePreviewSpec()
+-- False: no preview, the page refreshes itself. again: the spec stays (the
+-- picture's Raid / Party changed), the same entry at the same place.
+function EllesmereUI.ComparePreviewSpec(again)
     local pv = Take.Pv
     if not (pv and pv.ready) then return false end
+    local keep = again and PeekKeep.Snap()
     Take.PvDown()
     S.peekBuild = nil
     local ok
-    if pv.mgr then ok = Take.PreviewManager(pv.mgr.e, pv.mgr.isB, nil, pv.mgr)
+    if pv.mgr then ok = Take.PreviewManager(pv.mgr.e, pv.mgr.isB, again and pv.key or nil, pv.mgr)
     else
         for _, e in ipairs(Take.TileList() or {}) do
             if e.key == pv.key then ok = Take.PreviewTile(e); break end
         end
     end
     if not ok then EllesmereUI:RefreshPage(true) end
+    if keep then PeekKeep.PutScroll(keep) end
     return true
 end
 -- True while the page is built for a custom manager's preview.

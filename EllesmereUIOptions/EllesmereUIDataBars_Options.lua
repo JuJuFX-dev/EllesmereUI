@@ -491,6 +491,14 @@ initFrame:SetScript("OnEvent", function(self)
         hint:SetJustifyH("CENTER")
         hint:SetText(L("Drag to Reorder. Click to Scroll. Right Click to Remove."))
         oc._hint = hint
+        -- takes the mouse while Compare Profiles shows the other profile's bar
+        local cover = CreateFrame("Frame", nil, oc)
+        cover:SetAllPoints()
+        cover:SetFrameLevel(oc:GetFrameLevel() + 60)
+        cover:EnableMouse(true)
+        cover:EnableMouseWheel(true)
+        cover:SetScript("OnMouseWheel", function() end)
+        oc._cover = cover
         -- Self-heal (runs ONLY while shown = zero cost hidden): hide when
         -- the panel closes or another page fronts, like the TBB popout.
         local acc = 0
@@ -956,8 +964,11 @@ initFrame:SetScript("OnEvent", function(self)
             stripThick = STRIP_H_THICK
         end
 
+        local readOnly = EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() or false
         local strip
         if vertical then
+            stripParent._cover:SetShown(readOnly)
+            stripParent._hint:SetShown(not readOnly)
             strip = Pool.Kept(_edbKeep, "popStrip", "Frame", stripParent)
         else
             strip = CreateFrame("Frame", nil, stripParent)
@@ -1815,6 +1826,7 @@ initFrame:SetScript("OnEvent", function(self)
             fy = fy - 24
         else
             fy = fy - stripThick - 8
+            if readOnly then return math.abs(fy) + 6 end
             -- Interaction hint directly below the preview (CDM preview pattern).
             local ph = EllesmereUI.MakeFont(hdr, 11, nil, 0.62, 0.62, 0.62, 0.9)
             ph:SetPoint("TOP", strip, "BOTTOM", 0, -8)
