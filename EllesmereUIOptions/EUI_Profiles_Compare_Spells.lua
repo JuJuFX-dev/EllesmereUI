@@ -1117,11 +1117,12 @@ do
                 local nm = nameB(j)
                 if nm then adds[#adds + 1] = EllesmereUI.Lf("'%1$s' is added", nm) end
             end
-            for _, i in ipairs(d.rem) do
+            -- (the default bar's order only sorts: a buff B's order lacks stays)
+            for _, i in ipairs(idsA and d.rem or {}) do
                 local nm = nameA(i)
                 rems[#rems + 1] = EllesmereUI.Lf("'%1$s' is removed from this bar", nm)
                 gone.names[#gone.names + 1] = nm
-                gone.texts[#gone.texts + 1] = Spells.IconText(ns, barKey, idsA and idsA[i], nm)
+                gone.texts[#gone.texts + 1] = Spells.IconText(ns, barKey, idsA[i], nm)
             end
             for _, mv in ipairs(d.moved) do
                 movs[#movs + 1] = EllesmereUI.Lf("'%1$s' moves from slot %2$d to slot %3$d", nameB(mv.b, true), mv.a, mv.b)

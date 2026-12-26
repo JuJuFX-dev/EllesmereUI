@@ -4601,7 +4601,7 @@ function ns.BM_CompareVariants()
     for bk in pairs(specs) do buckets[#buckets + 1] = bk end
     table.sort(buckets, function(a, b) return tostring(a) < tostring(b) end)
     local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
-    local keys, label, where = {}, {}, {}
+    local keys, label, short, where = {}, {}, {}, {}
     for _, bk in ipairs(buckets) do
         for _, ind in ipairs(ns.BM_RawInds(bk) or {}) do
             local k = ind.id ~= nil and (bk .. "\31" .. tostring(ind.id))
@@ -4610,6 +4610,7 @@ function ns.BM_CompareVariants()
                 local name = ind.name and EllesmereUI.L(ind.name)
                     or EllesmereUI.L((ti and ti.name or tostring(ind.type)) .. " Indicator")
                 keys[#keys + 1], where[k] = k, { bk, ind.id }
+                short[k] = name
                 label[k] = names[bk] and EllesmereUI.Lf("%1$s: %2$s", names[bk], name) or name
             end
         end
@@ -4633,6 +4634,7 @@ function ns.BM_CompareVariants()
     return {
         keys = keys, currentKey = cur, near = near, view = spec,
         label = function(k) return label[k] end,
+        short = function(k) return short[k] end,
         -- the Editing Spec entry an indicator sits in (also one only in B)
         group = function(k) return type(k) == "string" and k:match("^(.-)\31") or nil end,
         -- entries are paired by number: B's copy has A's (_compareAlign)

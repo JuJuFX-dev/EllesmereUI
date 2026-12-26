@@ -1069,14 +1069,21 @@ local function SelectorEntries(folder, page, side)
     return out
 end
 
--- The import dialog names entries without the group they share with the one
--- on the page ("Arcane Mage: ..."). v: the page's variants.
+-- An entry's name in the import dialog: on a page of specs with the spec
+-- another than the one shown keeps it in. v: the page's variants; short: the
+-- name without the spec, where label has it.
+local function WithSpec(v, g, text)
+    local home = v.group and (v.currentKey ~= nil and v.group(v.currentKey) or v.view)
+    if not g or g == home or v.short then return text end
+    local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster() or {}
+    return names[g] and EllesmereUI.Lf("%1$s: %2$s", names[g], text) or text
+end
 local function ShortEntry(v, k)
     local text = v.label and v.label(k)
     if not text then return nil end
     local g = v.group and v.group(k)
-    if g and (v.currentKey == nil or g == v.group(v.currentKey)) then text = text:gsub("^[^:]+: ", "", 1) end
-    return text
+    if v.short and g == (v.currentKey ~= nil and v.group(v.currentKey) or v.view) then return v.short(k) end
+    return WithSpec(v, g, text)
 end
 -- The page's selected entry, nil without a selector.
 function Take.EntryName()
@@ -1097,7 +1104,7 @@ function Take.OtherEntries(listed)
         if k ~= v.currentKey and e and not e.onlyA and (e.n or 0) > 0 then out[#out + 1] = ShortEntry(v, k) end
     end
     for _, e in ipairs(v and r.onlyB or {}) do
-        if e.bucket and not listed[e.key] then out[#out + 1] = e.text end
+        if e.bucket and not listed[e.key] then out[#out + 1] = WithSpec(v, e.bucket, e.text) end
     end
     return out
 end

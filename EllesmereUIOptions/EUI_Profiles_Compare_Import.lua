@@ -1790,7 +1790,8 @@ do
             Dress(ln, y, h, "")
             ln._head:Hide()
             ln._sep:Hide()
-            ln._dim = key or barKey
+            -- what leaves a bar reads as well before its line is ticked
+            ln._dim = not (g and g.lead) and (key or barKey) or nil
             local first = gi == 1 and r.spec
             if first then head = ln elseif r.spec and not r.lock then ln._clickAs = head end
             if first then

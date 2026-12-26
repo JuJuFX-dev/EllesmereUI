@@ -1177,6 +1177,7 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     Take.Pv = { key = key, module = module, page = page, onImport = onImport, group = group, empty = empty, mgr = mgr,
         tiles = not mgr and Take.TilePage() ~= nil }
     for region in pairs(marked) do HideMark(region) end
+    Take.FilterNote(false)
     Spells.ClearMarks()
     S.peekBuild = true   -- the RefreshPage hook neither walks nor marks
     local ok
@@ -1928,6 +1929,19 @@ local function InstallHooks()
             end
         end
         onPage()
+    end
+    -- A typed page search wins over Only differences: its results take the
+    -- place of the note, which comes back with the filter.
+    local typed = false
+    if EllesmereUI.ApplyInlineSearch then
+        hooksecurefunc(EllesmereUI, "ApplyInlineSearch", function(_, query)
+            local now = query ~= nil and query ~= ""
+            if now == typed then return end
+            typed = now
+            if not S.active then return end
+            if now then Take.FilterNote(false)
+            elseif S.onlyDiff then S.filterPending = true; RequestWalk() end
+        end)
     end
     if EllesmereUI.SelectModule then hooksecurefunc(EllesmereUI, "SelectModule", onNewPage) end
     if EllesmereUI.SelectPage then hooksecurefunc(EllesmereUI, "SelectPage", onNewPage) end
