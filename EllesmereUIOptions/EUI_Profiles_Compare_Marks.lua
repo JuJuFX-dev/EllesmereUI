@@ -415,7 +415,7 @@ Take.BTN_FILLED = {
     CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
     4/255, 20/255, 15/255, 1,  4/255, 20/255, 15/255, 1,
 }
-Take.BACK_A = 0.6   -- the docked card's backing under the tooltip look
+Take.BACK_A = 0.9   -- the docked card's backing under the tooltip look
 function Take.CardButton(text, colours)
     local b = CreateFrame("Button", nil, Take.dock)
     PP.Size(b, Take.BTN_W, Take.BTN_H)

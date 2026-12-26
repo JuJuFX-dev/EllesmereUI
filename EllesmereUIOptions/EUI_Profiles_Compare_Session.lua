@@ -293,7 +293,6 @@ end
 --  done, so a guard over the content takes every click (the wheel still
 --  scrolls); the banner at its top imports or goes back. Marks stay off.
 -------------------------------------------------------------------------------
-Take.PV_TINT = 0.02
 -- fn under B with the previewed entry selected; A's selection comes back.
 function Take.InPreview(fn)
     local pv, PV = Take.Pv, EllesmereUI.PageVariants
@@ -432,9 +431,11 @@ function Take.PvClick()
         end)
         return
     end
-    if not (pv and pv.tiles) then return end
-    local hit, key, ghost = Take.TileUnder()
-    if not hit or (ghost and key == pv.key) then return end
+    if not pv then return end
+    local hit, key, ghost
+    if pv.tiles then hit, key, ghost = Take.TileUnder() end
+    if not hit then Take.LockHint(); return end
+    if ghost and key == pv.key then return end
     local click = hit:GetScript("OnClick")
     if not click then return end
     Take.KeepLists(function()
@@ -460,24 +461,24 @@ function Take.PvDown()
         for region in pairs(marked) do HideMark(region) end
         Take._pvGuard._row = nil
         Take.LiftSpec(nil)
-        Take.UnlockRows()
     end
+    Take.UnlockRows()
     Take.Pv = nil
     if Take._pvGuard then Take._pvGuard:Hide() end
     Take.HideSelectors(false)
     UpdateShows()
 end
--- The veil over a custom manager's page: dark, but for the list on its right (its
--- tiles take clicks) and the Editing Spec field. Four pieces round that hole on
--- one pixel layer, so they meet without a seam.
-Take.VEIL = 0.4
+-- The veil over the previewed page: dark, but for the list on its right (its
+-- tiles take clicks) and a custom manager's Editing Spec field. Four pieces
+-- round that hole on one pixel layer, so they meet without a seam.
+Take.VEIL = 0.3
 function Take.MakeVeil(g)
     local t = {}
     local L = EllesmereUI.MakePixelLayer(g, function(L, k)
         if not t[1] then return end
         local function Px(v) return v and math.floor(v * k + 0.5) end
         local left, top, right, bottom = Px(g:GetLeft()), Px(g:GetTop()), Px(g:GetRight()), Px(g:GetBottom())
-        local on = L.on and left and top and right and bottom
+        local on = left and top and right and bottom
         for i = 1, 4 do t[i]:SetShown(on and true or false) end
         if not on then return end
         local list = Take.Lists()[1]
@@ -596,14 +597,6 @@ function Take.PreviewGuard()
             g._hov:SetAllPoints(tile)
         end
     end)
-    local shade = g:CreateTexture(nil, "BACKGROUND")
-    shade:SetPoint("TOPLEFT", g, "TOPLEFT", 0, 0)
-    g._shade = shade
-    shade:SetColorTexture(0, 0, 0, 0.15)
-    -- page and preview strip lightly tinted in the compare colour
-    g._tint = g:CreateTexture(nil, "BACKGROUND", nil, 1)
-    g._tint:SetAllPoints(shade)
-    g._tint:SetColorTexture(CMP_R, CMP_G, CMP_B, Take.PV_TINT)
     local bar = CreateFrame("Frame", nil, g)
     bar:SetPoint("TOPLEFT", g, "TOPLEFT", 0, 0)
     bar:SetPoint("TOPRIGHT", g, "TOPRIGHT", 0, 0)
@@ -616,9 +609,6 @@ function Take.PreviewGuard()
     bg:SetColorTexture(0.05, 0.05, 0.05, 0.94)
     Take.TabLine(g, bar)
     Take.MakeVeil(g)
-    g._view = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.6)
-    g._view:SetPoint("LEFT", bar, "LEFT", 14, 0)
-    g._view:SetText(EllesmereUI.L("Viewing"))
     g._txt = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.9)
     g._txt:SetWordWrap(false)
     g._txt:SetJustifyH("LEFT")
@@ -692,7 +682,7 @@ function Take.PreviewGuard()
         end)
         g._cells[i] = c
     end
-    -- a custom manager's page takes no changes: said here, flashed by a click on it
+    -- the page takes no changes: said here, flashed by a click on it
     local chip = CreateFrame("Frame", nil, bar)
     PP.Height(chip, 22)
     chip:SetFrameLevel(bar:GetFrameLevel() + 1)
@@ -755,36 +745,31 @@ function Take.PreviewGuard()
     return g
 end
 
--- The banner for the profile shown: its name, line and tint in its colour.
+-- The banner for the profile shown: its name, and the line in its colour.
 -- both (a custom manager both profiles have): a tab each, the one shown open to
--- the page below. A custom manager's page has a veil of its own (Take.MakeVeil)
--- without the side's colour: green there says only "differs".
+-- the page below. The veil (Take.MakeVeil) has no colour of the side's: green
+-- there says only "differs".
 function Take.BannerSide(g, onB, both)
     local x, r, gr, b = 0, AccentRGB()
     local m = Take.Pv and Take.Pv.mgr
     if onB then r, gr, b = CMP_R, CMP_G, CMP_B end
     g._tab.color, g._tab.cell = { r, gr, b }, nil
-    g._tint:SetColorTexture(r, gr, b, m and 0 or Take.PV_TINT)
-    g._shade:SetColorTexture(0, 0, 0, m and 0 or 0.15)
-    g._view:SetShown(not m)
     g._sw:ClearAllPoints()
-    if m then PP.Point(g._sw, "BOTTOMLEFT", g._bar, "BOTTOMLEFT", both and 10 or 14, 0)
-    else PP.Point(g._sw, "LEFT", g._view, "RIGHT", 10, 0) end
+    PP.Point(g._sw, "BOTTOMLEFT", g._bar, "BOTTOMLEFT", both and 10 or 14, 0)
     for i, c in ipairs(g._cells) do
         local on = (i == 2) == onB
         c._other = both and not on or nil
         c:SetShown(both or on)
         if both or on then
             Take.SetPill(c._pill, i == 2 and S.bName or S.aName, 130)
-            if m then c._pill._text:SetTextColor(1, 1, 1, 1) end
+            c._pill._text:SetTextColor(1, 1, 1, 1)
             c._pill._stroke:SetShown(not both)
-            c._role:SetShown(m ~= nil)
             -- (the name starts 8 in, right of its stroke)
             local at = both and 4 or 0
             c._pill:ClearAllPoints()
-            PP.Point(c._pill, "LEFT", c, "TOPLEFT", at, both and -15 or m and -11 or -14)
+            PP.Point(c._pill, "LEFT", c, "TOPLEFT", at, both and -15 or -11)
             c._pill:SetAlpha(on and 1 or 0.75)
-            local w = at + (c._pill:GetWidth() or 0) + (m and 6 + math.ceil(c._role:GetUnboundedStringWidth() or 0) or 0) + (both and 12 or 0)
+            local w = at + (c._pill:GetWidth() or 0) + 6 + math.ceil(c._role:GetUnboundedStringWidth() or 0) + (both and 12 or 0)
             PP.Width(c, w)
             c:ClearAllPoints()
             PP.Point(c, "TOPLEFT", g._sw, "TOPLEFT", x, 0)
@@ -796,11 +781,10 @@ function Take.BannerSide(g, onB, both)
     if both then x = x - 4 end
     PP.Width(g._sw, math.max(1, x))
     g._tab:Fit()
-    g._chip:SetShown(m ~= nil)
     g._chip:ClearAllPoints()
     PP.Point(g._chip, "LEFT", g._bar, "LEFT", (both and 10 or 14) + x + 12, 0)
     g._txt:ClearAllPoints()
-    PP.Point(g._txt, "LEFT", m and g._chip or g._sw, "RIGHT", 12, 0)
+    PP.Point(g._txt, "LEFT", g._chip, "RIGHT", 12, 0)
     local at = g._imp:IsShown() and g._imp or g._back
     -- the count of a custom manager's preview left of the buttons: its number
     -- alone where the text needs the room
@@ -929,9 +913,8 @@ function Take.GreySwitch(lk, c, on)
     L:Fit()
     L.apply()
 end
--- The controls of a custom manager's preview look locked: a lock for a list's
--- arrow and in a grey switch, sliders and cogs pale; names and values stay as
--- they are. Take.UnlockRows gives every object its look back, unless the pool
+-- The controls of a preview look locked: a lock for a list's arrow and in a grey
+-- switch, sliders and cogs pale; names and values stay as they are. Take.UnlockRows gives every object its look back, unless the pool
 -- has dressed it anew since.
 function Take.LockRows(slots)
     local held = Take.lockHeld or {}
@@ -970,7 +953,7 @@ function Take.LockRows(slots)
             local fs = I.FrameText(c)
             if fs then Hold(fs, "TextColor", 1, 1, 1, 0.8) end
         end
-        if region._euiCog then Hold(region._euiCog, "Alpha", 0.3) end
+        if region._euiCog then Hold(region._euiCog, "Alpha", math.min(0.3, region._euiCog:GetAlpha())) end
         local on = arrow or knob
         local lk = region._euiCmpLock
         if on and not lk then
@@ -983,6 +966,7 @@ function Take.LockRows(slots)
         if lk then lk:SetShown(on and true or false) end
         if on then
             lk:SetFrameLevel(region:GetFrameLevel() + 20)
+            lk:SetAlpha(c:GetAlpha())   -- pale on a disabled setting
             lk._icon:ClearAllPoints()
             if arrow then
                 Hold(arrow, "Alpha", 0)
@@ -999,13 +983,23 @@ function Take.LockRows(slots)
             if lk._sw then lk._sw:SetShown(not arrow) end
         end
     end
-    -- a tile's grey second line, readable
-    Take.EachTile(function(tile)
+    -- the headings, too dark under the veil
+    local function Heads(f)
+        for _, k in ipairs({ f:GetChildren() }) do
+            if k:IsShown() then
+                if k._isSectionHeader and k._label then Hold(k._label, "TextColor", 1, 1, 1, 0.6) end
+                Heads(k)
+            end
+        end
+    end
+    Heads(Take._pvGuard:GetParent())
+    -- a tile's grey second line, readable (an entry's preview leaves A's list as it is)
+    if Take.Pv.mgr then Take.EachTile(function(tile)
         local fs = tile._cmpSub
         if not fs or fs == tile._cmpTitle or held[fs] then return end
         local r, gr, b = fs:GetTextColor()
         if r and math.abs(r - 0.4) < 0.01 and math.abs(gr - 0.4) < 0.01 and math.abs(b - 0.4) < 0.01 then Hold(fs, "TextColor", 0.6, 0.6, 0.6, 1) end
-    end)
+    end) end
     Take.lockShown = slots
 end
 function Take.UnlockRows()
@@ -1048,16 +1042,17 @@ function Take.MgrDiff(mgr, key)
     return by[key] or mgr.at and by[mgr.at .. FS .. tostring(key)] or nil
 end
 
--- Marks the settings of the entry shown that differ between both custom
--- managers: read from both views, no counts, no import on the card.
+-- Locks the previewed page, and marks the settings of the entry shown that
+-- differ between both custom managers: read from both views, no counts, no
+-- import on the card.
 function Take.MarkPreview()
     local pv = Take.Pv
     local m = pv and pv.mgr
-    if not (m and pv.ready) then return end
+    if not (pv and pv.ready) then return end
     local slots, cur = {}, nil
     CollectSlots(_G.EllesmereUIFrame, slots)
     Take.LockRows(slots)
-    if not m.diff then return end
+    if not (m and m.diff) then return end
     Take.InPreview(function()
         local v = EllesmereUI.PageVariants(pv.module, pv.page)
         cur = v and v.currentKey
@@ -1129,28 +1124,18 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     g:ClearAllPoints()
     g:SetPoint("TOPLEFT", (hdr and hdr:IsShown()) and hdr or sf, "TOPLEFT", 0, 0)
     g:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", 0, 0)
-    -- a list of A's keeps its own look
-    local lists = Take.Pv.tiles and Take.Lists() or {}
-    local x, right = lists[1] and lists[1]:GetLeft(), g:GetRight()
-    g._shade:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", x and right and math.min(0, x - right) or 0, 0)
     g._over = nil
     g._hov:Hide()
-    local name, what = tostring(label or key), nil
-    if mgr then what = name .. " (" .. group .. ")"
-    elseif group then what = EllesmereUI.Lf("'%1$s' (%2$s), read only", name, group)
-    else what = EllesmereUI.Lf("'%1$s', read only", name) end
+    local what = tostring(label or key) .. (group and " (" .. group .. ")" or "")
     g._txt:SetText((what:gsub("|", "||")))
     g._imp:SetShown(onImport ~= nil)
     Take.BannerSide(g, not mgr or mgr.isB, mgr and mgr.diff ~= nil or false)
     UpdateShows()
     UpdateSelectorBadges()   -- counted while the page was built under B
     Take.HideSelectors(true)
-    if mgr then
-        Take.LiftSpec(g, mgr.isB)
-        Take.MarkPreview()
-    end
+    if mgr then Take.LiftSpec(g, mgr.isB) end
+    Take.MarkPreview()
     g:Show()
-    g._veil.on = mgr ~= nil
     g._veil:Fit()
     if Take.TilePage() then
         -- a preview picture drawn a frame later is drawn under A (StartPeek)
