@@ -1688,6 +1688,8 @@ initFrame:SetScript("OnEvent", function(self)
         if addBg.SetSnapToPixelGrid then addBg:SetSnapToPixelGrid(false); addBg:SetTexelSnappingBias(0) end
         PP.CreateBorder(addBtn, 0.3, 0.3, 0.3, 0.5, 1, "OVERLAY", 7)
         local addLbl = EllesmereUI.MakeFont(addBtn, 22, nil, EGc.r, EGc.g, EGc.b, 0.7)
+        addBtn:SetAlpha(readOnly and 0.45 or 1)
+        if readOnly then addLbl:SetTextColor(0.6, 0.6, 0.6, 0.6) end
         addLbl:SetPoint("CENTER", 0, 1)
         addLbl:SetText("+")
         local addHlCont = CreateFrame("Frame", nil, addBtn)

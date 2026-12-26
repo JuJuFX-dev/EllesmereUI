@@ -1793,15 +1793,14 @@ local function BuildCDMLivePreview(parent, yOff)
         -- The runtime's axis rule: a Centered bar follows its Vertical Orientation.
         local isVert = not (grow == "RIGHT" or grow == "LEFT" or (grow == "CENTER" and not bd.verticalOrientation))
         local totalW, totalH
-        -- Compare Profiles' preview of the other profile's bar is read only: no "+"
+        -- Compare Profiles' preview of the other profile's bar is read only: grey "+"
         local readOnly = EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() or false
-        local plusCols = readOnly and count > 0 and 0 or 1
         if isVert then
-            local totalCols = numRows + plusCols
+            local totalCols = numRows + 1
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
             totalH = (stride * iconH) + ((stride - 1) * spacing)
         else
-            local totalCols = stride + plusCols
+            local totalCols = stride + 1
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
             totalH = (numRows * iconH) + ((numRows - 1) * spacing)
         end
@@ -2178,14 +2177,17 @@ local function BuildCDMLivePreview(parent, yOff)
         if PP.GetBorders(addBtn) then PP.SetBorderSize(addBtn, 1) end
         local ar, ag, ab = EllesmereUI.GetAccentColor()
 
-        addLbl:SetTextColor(ar, ag, ab, 0.6)
-        addBtn:SetShown(not readOnly)
+        if readOnly then addLbl:SetTextColor(0.6, 0.6, 0.6, 0.6) else addLbl:SetTextColor(ar, ag, ab, 0.6) end
+        addBtn:SetAlpha(readOnly and 0.45 or 1)
+        addBtn:Show()
 
         -- Second "+" (buff) button sits one slot right of the standard "+", on CD/utility bars only (buff-family/custom_buff/focuskick bars track buffs their own way).
-        if not readOnly and not isBuffBar and not isCustomBuffBar and not isFocusKick then
+        if not isBuffBar and not isCustomBuffBar and not isFocusKick then
             PP.Size(buffAddBtn, iconSize, iconH); buffAddBtn:ClearAllPoints()
             PP.Point(buffAddBtn, "TOPLEFT", self._gridOrigin, "TOPLEFT", addPx + iconSize + spacing, addPy)
             if PP.GetBorders(buffAddBtn) then PP.SetBorderSize(buffAddBtn, 1) end
+            if readOnly then buffAddLbl:SetTextColor(0.6, 0.6, 0.6, 0.6) else buffAddLbl:SetTextColor(BUFF_ADD_R, BUFF_ADD_G, BUFF_ADD_B, 0.7) end
+            buffAddBtn:SetAlpha(readOnly and 0.45 or 1)
             buffAddBtn:Show()
         else
             buffAddBtn:Hide()

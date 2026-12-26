@@ -489,10 +489,10 @@ function EllesmereUI.ComparePreviewShows() return Take.Pv ~= nil and S.swapped a
 -- The veil over the previewed settings: from under the picture to the page's
 -- end, but for the list on its right (its tiles take clicks). Above it only
 -- the page's background changes: a little darker, with a breath of the shown
--- side's colour, on a layer under everything the page draws (the content
--- header's level less one).
+-- side's colour, on a frame of the panel's own under everything the page
+-- draws (the page's scroll frame sits three levels over it, this one two).
 Take.VEIL = 0.3
-Take.BAND_DARK, Take.BAND_TINT = 0.15, 0.02
+Take.BAND_DARK, Take.BAND_TINT = 0.15, 0.01
 function Take.MakeVeil(g)
     local t, u
     local L = EllesmereUI.MakePixelLayer(g, function(L, k)
@@ -512,9 +512,7 @@ function Take.MakeVeil(g)
         t:SetSize(right - left, y - bottom)
         u:SetShown(y < top and hdr ~= nil)
         if not u:IsShown() then return end
-        local under = u:GetParent()
-        under:SetFrameStrata(hdr:GetFrameStrata())
-        under:SetFrameLevel(math.max(0, hdr:GetFrameLevel() - 1))
+        u:GetParent():SetScale(L._frame:GetScale())
         u:ClearAllPoints()
         u:SetPoint("TOPLEFT", L._frame, "TOPLEFT", 0, 0)
         u:SetSize(right - left, top - y)
@@ -526,9 +524,15 @@ function Take.MakeVeil(g)
         local c = Take.BAND_TINT / a
         u:SetColorTexture(r * c, gr * c, b * c, a)
     end)
-    local under = CreateFrame("Frame", nil, L._frame)
-    under:SetAllPoints()
+    local area = g:GetParent()
+    local under = CreateFrame("Frame", nil, area)
+    under:SetFrameLevel(area:GetFrameLevel() + 2)
+    under:SetIgnoreParentScale(true)   -- the pixel layer's units
+    under:SetAllPoints(L._frame)
     under:EnableMouse(false)
+    under:SetShown(g:IsShown())
+    g:HookScript("OnShow", function() under:Show() end)
+    g:HookScript("OnHide", function() under:Hide() end)
     u = under:CreateTexture(nil, "BACKGROUND")
     t = L._frame:CreateTexture(nil, "BACKGROUND")
     t:SetColorTexture(0, 0, 0, Take.VEIL)
