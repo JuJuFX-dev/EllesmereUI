@@ -1273,7 +1273,7 @@ end
 -- checkbox grid's row while one of its cells does. _cmpKeep: a page's own
 -- selector among its rows, always there.
 local function RowShowsDiff(member)
-    if rawget(member, "_cmpKeep") then return true end
+    if rawget(member, "_cmpKeep") then Take.keepH = member:GetHeight(); return true end
     for _, r in ipairs({ member, member._leftRegion or false, member._midRegion or false,
                          member._rightRegion or false }) do
         local m = r and r._euiCmpMark
@@ -1394,10 +1394,19 @@ local function BannerToggle(parent, text)
     return btn
 end
 
+-- A page that draws its own layout (config.noSearchPages: the manager pages):
+-- the row filter does not reach it, so Only differences is locked there.
+function Take.FilterIdle()
+    local tb = EllesmereUI._tabBar
+    return tb and tb._searchOff and true or false
+end
+
 local function UpdateOnlyButton()
     local btn = banner and banner._only
     if not btn then return end
-    local on = S.onlyDiff
+    local idle = Take.FilterIdle()
+    local on = S.onlyDiff and not idle
+    btn:SetAlpha(idle and 0.38 or 1)
     if on then
         btn._track:SetFill(CMP_R, CMP_G, CMP_B, 0.55)
         btn._knob:SetFill(1, 1, 1, 1)
@@ -1547,6 +1556,7 @@ local function EnsureBanner()
     PP.Point(only, "LEFT", pillB, "RIGHT", 18, 0)
     PP.Point(peek, "LEFT", only, "RIGHT", 16, 0)
     only:SetScript("OnClick", function()
+        if Take.FilterIdle() then return end
         S.onlyDiff = not S.onlyDiff
         UpdateOnlyButton()
         S.filterPending = true
@@ -1554,7 +1564,8 @@ local function EnsureBanner()
     end)
     only:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
-            EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Hides every row that is the same in both profiles."), { justify = "LEFT" })
+            EllesmereUI.ShowWidgetTooltip(self, Take.FilterIdle() and EllesmereUI.L("Not available on this page")
+                or EllesmereUI.L("Hides every row that is the same in both profiles."), { justify = "LEFT" })
         end
     end)
     only:HookScript("OnLeave", function()
@@ -1628,7 +1639,7 @@ local function UpdateBanner(excluded)
     if not banner then return end
     UpdateShows()
     if banner._peek then banner._peek:SetShown(not excluded) end
-    if banner._only then banner._only:SetShown(not excluded) end
+    if banner._only then banner._only:SetShown(not excluded); UpdateOnlyButton() end
     if banner._take then
         local take, n = banner._take, S.pageCount or 0
         take:SetShown(not excluded and not ROOT_MODULES[EllesmereUI:GetActiveModule() or ""])

@@ -2339,6 +2339,22 @@ do
                 box:Show()
             end
         end
+        -- the entries of the page that differ too and are not in this list
+        local entry, others = Take.EntryName(), not only and Take.OtherEntries(dlg._tiles) or {}
+        if #others > 0 then
+            y = y + 4
+            local text = #others > 4 and table.concat(others, ", ", 1, 4) .. " " .. EllesmereUI.Lf("and %1$d more", #others - 4)
+                or table.concat(others, ", ")
+            n, y = Take.SubLines(n, y, { text = EllesmereUI.Lf("Not included: %1$s. Select them on the page first.", text),
+                tip = EllesmereUI.Lf("Not included: %1$s. Select them on the page first.", table.concat(others, ", ")) })
+            local ln = dlg._lines[n]
+            ln._subT:ClearAllPoints()
+            ln._subT:SetPoint("LEFT", ln, "LEFT", 4, 0)
+            ln._subT:SetWidth(math.max(1, math.min((ln._subT:GetUnboundedStringWidth() or 0) + 4, LIST_W - 14)))
+        end
+        -- the entry on the page, where one of the lines is a setting of its own
+        local own = false
+        for _, it in pairs(dlg._items) do own = own or not (it.tbbKey or it.withBar or it.glowKey) end
         for i = n + 1, #dlg._lines do dlg._lines[i]:Hide(); dlg._lines[i]._key = nil end
         PP.Height(dlg._list, math.max(1, y))
         dlg._sf:SetVerticalScroll(0)
@@ -2351,7 +2367,7 @@ do
         Take.SetPill(dlg._pillA, S.aName, pw)
         Take.SetPill(dlg._colA, S.aName, math.max(60, math.min(240, COL_A - 120)))
         Take.SetPill(dlg._colB, S.bName, math.max(60, math.min(240, LIST_W - Take.GUTTER - COL_B)))
-        dlg._sub:SetText(page and esc(L(page)) or "")
+        dlg._sub:SetText((page and esc(L(page)) or "") .. (own and entry and (": |cffffffff" .. esc(entry) .. "|r") or ""))
         dlg._msgStd = false
         if dlg._nImport == 0 then
             local waits = false

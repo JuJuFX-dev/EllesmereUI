@@ -487,10 +487,14 @@ end
 -- True while a page is built or redrawn for a preview.
 function EllesmereUI.ComparePreviewShows() return Take.Pv ~= nil and S.swapped and true or false end
 -- The veil over the previewed settings: from under the picture to the page's
--- end, but for the list on its right (its tiles take clicks).
+-- end, but for the list on its right (its tiles take clicks). Above it only
+-- the page's background changes: a little darker, with a breath of the shown
+-- side's colour, on a layer under everything the page draws (the content
+-- header's level less one).
 Take.VEIL = 0.3
+Take.BAND_DARK, Take.BAND_TINT = 0.15, 0.02
 function Take.MakeVeil(g)
-    local t
+    local t, u
     local L = EllesmereUI.MakePixelLayer(g, function(L, k)
         if not t then return end
         local function Px(v) return v and math.floor(v * k + 0.5) end
@@ -506,10 +510,29 @@ function Take.MakeVeil(g)
         t:ClearAllPoints()
         t:SetPoint("TOPLEFT", L._frame, "TOPLEFT", 0, y - top)
         t:SetSize(right - left, y - bottom)
+        u:SetShown(y < top and hdr ~= nil)
+        if not u:IsShown() then return end
+        local under = u:GetParent()
+        under:SetFrameStrata(hdr:GetFrameStrata())
+        under:SetFrameLevel(math.max(0, hdr:GetFrameLevel() - 1))
+        u:ClearAllPoints()
+        u:SetPoint("TOPLEFT", L._frame, "TOPLEFT", 0, 0)
+        u:SetSize(right - left, top - y)
+        local r, gr, b = CMP_R, CMP_G, CMP_B
+        local mgr = Take.Pv and Take.Pv.mgr
+        if mgr and not mgr.isB then r, gr, b = AccentRGB() end
+        -- black, then the colour over it, as one fill
+        local a = 1 - (1 - Take.BAND_DARK) * (1 - Take.BAND_TINT)
+        local c = Take.BAND_TINT / a
+        u:SetColorTexture(r * c, gr * c, b * c, a)
     end)
+    local under = CreateFrame("Frame", nil, L._frame)
+    under:SetAllPoints()
+    under:EnableMouse(false)
+    u = under:CreateTexture(nil, "BACKGROUND")
     t = L._frame:CreateTexture(nil, "BACKGROUND")
     t:SetColorTexture(0, 0, 0, Take.VEIL)
-    L.tex, g._veil = t, L
+    L.tex, L.band, g._veil = t, u, L
 end
 -- The banner's bottom line and the open tab above it (L.cell), in one piece: on
 -- one pixel layer, every edge on a whole pixel and 1 pixel wide at every Window
@@ -1944,6 +1967,7 @@ local function InstallHooks()
                 S.onlyDiff = false
                 UpdateOnlyButton()
                 if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
+                Take.FilterNote(false)
             end
             return nav(...)
         end
@@ -2112,6 +2136,7 @@ End = function(keep)
         PushCounts(true)
         if EllesmereUI.RefreshCompareLocks then EllesmereUI.RefreshCompareLocks() end
         if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
+        Take.FilterNote(false)
         if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(false) end
     end
     -- A peek showing B's build, or tiles only in B: the page is built again.

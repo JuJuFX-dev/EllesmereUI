@@ -3626,7 +3626,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         sy = BM_BuildIndicatorSettings(leftFrame, sy, ind, fontPath, ReloadAndUpdate, ReloadAndRebuild)
     else
         if selectedSpecKey then
-            settingsTitle:SetText(EllesmereUI.L("Create an indicator to get started."))
+            -- Compare Profiles, with entries in the list: the next step is a look at one
+            local pick = tileY ~= 0 and EllesmereUI.CompareOtherProfile and EllesmereUI.CompareOtherProfile("EllesmereUIRaidFrames")
+            settingsTitle:SetText(pick and EllesmereUI.L("Select an entry on the right.")
+                or EllesmereUI.L("Create an indicator to get started."))
         else
             settingsTitle:SetText(EllesmereUI.L("Select a spec above."))
         end

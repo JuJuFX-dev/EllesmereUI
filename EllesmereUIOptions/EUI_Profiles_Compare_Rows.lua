@@ -1069,8 +1069,41 @@ local function SelectorEntries(folder, page, side)
     return out
 end
 
+-- The import dialog names entries without the group they share with the one
+-- on the page ("Arcane Mage: ..."). v: the page's variants.
+local function ShortEntry(v, k)
+    local text = v.label and v.label(k)
+    if not text then return nil end
+    local g = v.group and v.group(k)
+    if g and (v.currentKey == nil or g == v.group(v.currentKey)) then text = text:gsub("^[^:]+: ", "", 1) end
+    return text
+end
+-- The page's selected entry, nil without a selector.
+function Take.EntryName()
+    local folder, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
+    local v = folder and page and EllesmereUI.PageVariants and EllesmereUI.PageVariants(folder, page)
+    return v and v.currentKey ~= nil and ShortEntry(v, v.currentKey) or nil
+end
+-- The other entries of the page that differ and hold something to import;
+-- listed: keys the dialog lists itself. Entries only in B count on the pages
+-- that show one spec's at a time (their bucket): the rest are lines there.
+function Take.OtherEntries(listed)
+    local folder, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
+    local r = S.passDone and S.rows[folder or ""] and S.rows[folder][page or ""]
+    local v = r and r.variants and EllesmereUI.PageVariants and EllesmereUI.PageVariants(folder, page)
+    local out = {}
+    for _, k in ipairs(v and v.keys or {}) do
+        local e = r.variants[k]
+        if k ~= v.currentKey and e and not e.onlyA and (e.n or 0) > 0 then out[#out + 1] = ShortEntry(v, k) end
+    end
+    for _, e in ipairs(v and r.onlyB or {}) do
+        if e.bucket and not listed[e.key] then out[#out + 1] = e.text end
+    end
+    return out
+end
+
 -- The selector's mark: a 2px compare-colour edge at the dropdown button's
--- left side and "N differ" as text left of its arrow; hovering the text
+-- left side and "N entries differ" as text left of its arrow; hovering the text
 -- shows the card (entry | rows | only in). On a pooled button it rides on
 -- the button as the row marks do.
 local function SelectorBadge(btn)
@@ -1093,14 +1126,14 @@ local function SelectorBadge(btn)
     PP.Point(edge, "BOTTOMLEFT", btn, "BOTTOMLEFT", 4, 5)
     PP.Width(edge, 2)
     -- The button's own text ends before the badge ("..."); a button too
-    -- narrow for both keeps only the number. Its right anchor is restored
+    -- narrow for both (110 for its text) keeps only the number. Its right anchor is restored
     -- when the badge goes (b:Release).
     function b:SetCount(n)
         b._n = n
-        fs:SetText(EllesmereUI.Lf("%1$d differ", n))
+        fs:SetText(Take.Differ(n))
         local w = fs:GetUnboundedStringWidth() or 60
         local bw = btn:GetWidth() or 0
-        if bw > 0 and bw - 30 - w - 6 - 12 < 40 then
+        if bw > 0 and bw - 30 - w - 6 - 12 < 110 then
             fs:SetText(tostring(n))
             w = fs:GetUnboundedStringWidth() or 20
         end
@@ -2020,13 +2053,44 @@ local function Walk()
     -- Only differences: applied after the marks of a new page are known, never
     -- on a write (a row would vanish under the control being dragged).
     if S.filterPending then
-        S.filterPending = false
+        S.filterPending, Take.keepH = false, nil
         if EllesmereUI.SetInlineRowFilter then
             EllesmereUI.SetInlineRowFilter(S.onlyDiff and RowShowsDiff or nil)
         end
+        Take.FilterNote(S.onlyDiff and #markedNow == 0, spellN > 0)
+    elseif #markedNow > 0 then
+        Take.FilterNote(false)
     end
     UpdateBanner(false)
     if not peekBuild then Take.SyncTiles() end
+end
+
+-- Only differences left no row on the page: one line says why it is empty.
+-- icons: the preview's icons differ (CDM Bars). On the scroll child, whose
+-- children a page switch hides.
+function Take.FilterNote(on, icons)
+    local f = Take._filterNote
+    local child = on and EllesmereUI._scrollFrame and EllesmereUI._scrollFrame:GetScrollChild()
+    local box = EllesmereUI._tabBar and EllesmereUI._tabBar._searchBox
+    if not child or Take.FilterIdle() or S.peeking or Take.Pv or (box and box:GetText() ~= "") then
+        if f then f:Hide() end
+        return
+    end
+    if not f then
+        f = CreateFrame("Frame", nil, child)
+        PP.Size(f, 600, 20)
+        f._fs = EllesmereUI.MakeFont(f, 14, nil, 1, 1, 1, 0.75)
+        f._fs:SetPoint("CENTER")
+        Take._filterNote = f
+    end
+    f:SetParent(child)
+    f:ClearAllPoints()
+    PP.Point(f, "TOP", child, "TOP", 0, -50 - (Take.keepH or 0))
+    f:SetFrameLevel(child:GetFrameLevel() + 20)
+    f._fs:SetText(S.onlyInA and EllesmereUI.Lf("Only in '%1$s'", (tostring(S.aName or "?"):gsub("|", "||")))
+        or icons and EllesmereUI.L("No setting differs here. The marked icons above do.")
+        or EllesmereUI.L("No setting differs here."))
+    f:Show()
 end
 
 -- fn(...) with its error handed to the error handler: the caller goes on.

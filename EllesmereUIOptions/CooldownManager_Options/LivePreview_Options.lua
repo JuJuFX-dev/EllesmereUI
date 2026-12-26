@@ -1793,12 +1793,15 @@ local function BuildCDMLivePreview(parent, yOff)
         -- The runtime's axis rule: a Centered bar follows its Vertical Orientation.
         local isVert = not (grow == "RIGHT" or grow == "LEFT" or (grow == "CENTER" and not bd.verticalOrientation))
         local totalW, totalH
+        -- Compare Profiles' preview of the other profile's bar is read only: no "+"
+        local readOnly = EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() or false
+        local plusCols = readOnly and count > 0 and 0 or 1
         if isVert then
-            local totalCols = numRows + 1
+            local totalCols = numRows + plusCols
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
             totalH = (stride * iconH) + ((stride - 1) * spacing)
         else
-            local totalCols = stride + 1
+            local totalCols = stride + plusCols
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
             totalH = (numRows * iconH) + ((numRows - 1) * spacing)
         end
@@ -2176,10 +2179,10 @@ local function BuildCDMLivePreview(parent, yOff)
         local ar, ag, ab = EllesmereUI.GetAccentColor()
 
         addLbl:SetTextColor(ar, ag, ab, 0.6)
-        addBtn:Show()
+        addBtn:SetShown(not readOnly)
 
         -- Second "+" (buff) button sits one slot right of the standard "+", on CD/utility bars only (buff-family/custom_buff/focuskick bars track buffs their own way).
-        if not isBuffBar and not isCustomBuffBar and not isFocusKick then
+        if not readOnly and not isBuffBar and not isCustomBuffBar and not isFocusKick then
             PP.Size(buffAddBtn, iconSize, iconH); buffAddBtn:ClearAllPoints()
             PP.Point(buffAddBtn, "TOPLEFT", self._gridOrigin, "TOPLEFT", addPx + iconSize + spacing, addPy)
             if PP.GetBorders(buffAddBtn) then PP.SetBorderSize(buffAddBtn, 1) end
@@ -2241,8 +2244,7 @@ local function BuildCDMLivePreview(parent, yOff)
                 text = "Drag to Reorder. Click to remove spells. Per-spell settings are not part of the override system."
             end
             local rh = self._reorderHintText
-            -- Compare Profiles' preview of the other profile's bar is read only
-            if EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() then
+            if readOnly then
                 rh:Hide()
                 self:SetHeight(totalH + 20)
                 return

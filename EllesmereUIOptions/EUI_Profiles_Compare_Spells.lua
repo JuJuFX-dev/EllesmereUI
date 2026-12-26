@@ -473,7 +473,7 @@ do
             local ea, eb = A.eff[key], B.eff[key]
             if eb == nil then
                 if not ea.empty and not ea.viewer then
-                    res[key] = { name = SpellName(key), onlyA = true, ord = i, diffs = { { part = EllesmereUI.L("Spell"),
+                    res[key] = { name = SpellName(key), onlyA = true, ord = i, diffs = { { part = EllesmereUI.L("Spell"), cardPart = SpellName(key),
                         a = EllesmereUI.L("Tracked"), b = EllesmereUI.L("None"), bGone = true,
                         only = "a", onlyText = EllesmereUI.Lf("Only in '%1$s'", ShortName(S.aName)) } } }
                     n = n + 1
@@ -1108,15 +1108,21 @@ do
         -- default bar its order flag alone; lines after the bar moves
         local function Name(id) local key = EntryKey(ns, id); return type(key) == "string" and Spells.BuffName(key) or SpellName(key) end
         local adds, rems, movs = {}, {}, {}
+        local gone = { lead = EllesmereUI.L("Removed from this bar:"), names = {}, texts = {} }
         local plus, minus, nMoved, same = 0, 0, 0, true
-        local function Absorb(d, a, b, nameA, nameB)
+        local function Absorb(d, a, b, nameA, nameB, idsA)
             plus, minus, nMoved = plus + d.plus, minus + d.minus, nMoved + #d.moved
             same = same and table.concat(a, ",") == table.concat(b, ",")
             for _, j in ipairs(d.add) do
                 local nm = nameB(j)
                 if nm then adds[#adds + 1] = EllesmereUI.Lf("'%1$s' is added", nm) end
             end
-            for _, i in ipairs(d.rem) do rems[#rems + 1] = EllesmereUI.Lf("'%1$s' is removed from this bar", nameA(i)) end
+            for _, i in ipairs(d.rem) do
+                local nm = nameA(i)
+                rems[#rems + 1] = EllesmereUI.Lf("'%1$s' is removed from this bar", nm)
+                gone.names[#gone.names + 1] = nm
+                gone.texts[#gone.texts + 1] = Spells.IconText(ns, barKey, idsA and idsA[i], nm)
+            end
             for _, mv in ipairs(d.moved) do
                 movs[#movs + 1] = EllesmereUI.Lf("'%1$s' moves from slot %2$d to slot %3$d", nameB(mv.b, true), mv.a, mv.b)
             end
@@ -1124,7 +1130,7 @@ do
         local diff, added = Spells.ListDiff(tA, tB), {}
         for _, j in ipairs(diff.add) do added[#added + 1] = idB[j] end
         Absorb(diff, tA, tB, function(i) return Name(idA[i]) end,
-            function(j, any) return (any or not holdA[idB[j]]) and Name(idB[j]) or nil end)
+            function(j, any) return (any or not holdA[idB[j]]) and Name(idB[j]) or nil end, idA)
         if def then
             Absorb(Spells.ListDiff(oA, order), oA, order, function(i) return Spells.BuffName(oA[i]) end,
                 function(j) return Spells.BuffName(order[j]) end)
@@ -1161,9 +1167,15 @@ do
         local head = content and EllesmereUI.L("Replaces the spell list of this bar") or EllesmereUI.L("Sets the spell order of this bar")
         local slot = { title = title, frame = _G.EllesmereUIFrame, items = {},
             note = head .. (#lines > 0 and ("\n" .. table.concat(lines, "\n")) or ""), tip = #tips > 0 and table.concat(tips, "\n") or nil }
-        slot.items[1] = { part = title, a = aText, b = bText,
+        local rows = Spells.HiddenRows(ns, buff, added, bb)
+        if #gone.names > 0 then
+            rows = rows or {}
+            table.insert(rows, 1, { groups = { gone } })
+        end
+        -- spells that leave the bar: ticked by hand only
+        slot.items[1] = { part = title, a = aText, b = bText, offByDefault = #gone.names > 0 or nil,
             spell = true, list = true, frame = slot.frame, kind = "dropdown", reason = reason,
-            rows = Spells.HiddenRows(ns, buff, added, bb),
+            rows = rows,
             val = { n = 1, sigB },
             get = function() return (SigA()) end,
             -- runs only with B's list (undo's record and repaint pass other values)
@@ -1645,6 +1657,11 @@ do
         end
         return set
     end
+    -- A spell's icon and name in one text, as the dialog lists them.
+    function Spells.IconText(ns, barKey, id, name)
+        local ok, tex = pcall(Spells.Icon, ns, barKey, id)
+        return (ok and tex and ("|T" .. tex .. ":15:15:0:0:64:64:5:59:5:59|t ") or "") .. (tostring(name):gsub("|", "||"))
+    end
     -- What a bar's list takes in one spec: groups { from = A's bar name (nil:
     -- on no list, so maybe shown on a default bar), names, texts (icon and
     -- name) }, the number of spells that leave a listed bar, and all spells.
@@ -1664,11 +1681,9 @@ do
                 end
                 local k = EntryKey(ns, id)
                 local name = type(k) == "string" and Spells.BuffName(k) or SpellName(k)
-                local okT, tex = pcall(Spells.Icon, ns, bd.key, id)
                 g.names[#g.names + 1] = name
                 g.ids[#g.ids + 1] = id
-                g.texts[#g.texts + 1] = (okT and tex and ("|T" .. tex .. ":15:15:0:0:64:64:5:59:5:59|t ") or "")
-                    .. (tostring(name):gsub("|", "||"))
+                g.texts[#g.texts + 1] = Spells.IconText(ns, bd.key, id, name)
                 if from then n = n + 1 end
             end
         end
@@ -1778,9 +1793,9 @@ do
             and EllesmereUI.Lf("%1$s are not displayed in Blizzard CDM. Add them there to show them.", table.concat(names, ", "))
             or EllesmereUI.Lf("%1$s is not displayed in Blizzard CDM. Add it there to show it.", names[1]) } }
     end
-    -- The words before a group's spells, and the whole group for a tooltip.
+    -- The words before a group's spells (lead: its own), and the whole group for a tooltip.
     function Spells.CdmFrom(g)
-        return g.from and EllesmereUI.Lf("Moves from CDM Bar '%1$s':", g.from) or EllesmereUI.L("From Blizzard CDM:")
+        return g.lead or g.from and EllesmereUI.Lf("Moves from CDM Bar '%1$s':", g.from) or EllesmereUI.L("From Blizzard CDM:")
     end
     function Spells.CdmGroupTip(g)
         return Take.TipLine(Take.TIP_DIM, Spells.CdmFrom(g)) .. " " .. Take.TipLine(Take.TIP_NAME, table.concat(g.names, ", "))
