@@ -1143,6 +1143,7 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     g._imp:SetShown(onImport ~= nil)
     Take.BannerSide(g, not mgr or mgr.isB, mgr and mgr.diff ~= nil or false)
     UpdateShows()
+    UpdateSelectorBadges()   -- counted while the page was built under B
     Take.HideSelectors(true)
     if mgr then
         Take.LiftSpec(g, mgr.isB)

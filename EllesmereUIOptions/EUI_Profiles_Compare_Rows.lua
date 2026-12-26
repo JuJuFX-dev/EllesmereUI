@@ -1415,7 +1415,8 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
         local now = GetTime()
         if not vAt or now - vAt > 1 then
             local PV = EllesmereUI.PageVariants
-            vCache, vAt = PV and PV(folder, page), now
+            -- (not kept from a page built under B: it lacks A's own entries)
+            vCache, vAt = PV and PV(folder, page), not S.swapped and now or nil
         end
         local v = vCache
         if not (v and v.group) then return 0 end
@@ -1523,9 +1524,12 @@ do
         for tile, info in pairs(tiles) do
             if tile._cmpTile == info then Update(tile, info)
             else
+                tiles[tile] = nil
                 if tile._euiCmpTile then tile._euiCmpTile:Hide() end
                 if tile._euiCmpTileTint then tile._euiCmpTileTint:Hide() end
-                if tile._euiCmpOnly then tile._euiCmpOnly:Hide() end
+                -- (dressed as a ghost since: the line is the ghost's)
+                local q = tile._euiCmpGhost
+                if tile._euiCmpOnly and not (q and q:IsShown()) then tile._euiCmpOnly:Hide() end
                 if tile._euiCmpDot then tile._euiCmpDot:Hide() end
             end
         end
