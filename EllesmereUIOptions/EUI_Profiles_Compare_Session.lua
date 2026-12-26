@@ -914,8 +914,9 @@ function Take.GreySwitch(lk, c, on)
     L.apply()
 end
 -- The controls of a preview look locked: a lock for a list's arrow and in a grey
--- switch, sliders and cogs pale; names and values stay as they are. Take.UnlockRows gives every object its look back, unless the pool
--- has dressed it anew since.
+-- switch, sliders and cogs pale; names and values stay as they are.
+-- Take.UnlockRows gives every object its look back, unless the pool has dressed
+-- it anew since.
 function Take.LockRows(slots)
     local held = Take.lockHeld or {}
     Take.lockHeld = held

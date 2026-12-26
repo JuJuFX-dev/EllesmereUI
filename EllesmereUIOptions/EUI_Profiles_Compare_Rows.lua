@@ -67,7 +67,11 @@ do
         for k, v in pairs(cfg) do out[k] = v end
         out.type, out.accessors = "multi", {}
         for _, a in ipairs(cfg.accessors or { cfg }) do out.accessors[#out.accessors + 1] = a end
-        for i = 2, #accs do out.accessors[#out.accessors + 1] = accs[i] end
+        local has = {}   -- a setting the Compare-only cfg brings itself joins once
+        for _, a in ipairs(out.accessors) do if a.getValue then has[a.getValue] = true end end
+        for i = 2, #accs do
+            if not has[accs[i].getValue or false] then out.accessors[#out.accessors + 1] = accs[i] end
+        end
         held[cfg] = { cap = cap, n = #accs, cfg = out }
         return out
     end
@@ -707,7 +711,7 @@ local function OnlyInBEntries(folder, page)
             if vb.label then text = vb.label(k) else text = tostring(k) end
             if idA[k] ~= idB and text then
                 out[#out + 1] = { key = k, text = text, icon = vb.icon and vb.icon(k) or nil,
-                    group = vb.groupName and vb.groupName(k) or nil }
+                    group = vb.groupName and vb.groupName(k) or nil, bucket = vb.group and vb.group(k) or nil }
             end
         end
     end)
@@ -1429,7 +1433,8 @@ function EllesmereUI.CompareGroupMenu(ddBtn, folder, page, menuOpts)
             end
         end
         for _, e in ipairs(r.onlyB or {}) do
-            if v.group(e.key) == key then rows[#rows + 1] = { text = e.text, only = S.bName } end
+            -- (its Editing Spec entry as B lists it: A's variants do not know it)
+            if e.bucket == key then rows[#rows + 1] = { text = e.text, only = S.bName } end
         end
         table.sort(rows, function(x, y) return tostring(x.text) < tostring(y.text) end)
         return #rows, rows

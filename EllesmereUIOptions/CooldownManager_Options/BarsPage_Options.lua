@@ -1158,7 +1158,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     end
     EllesmereUI:SetContentHeader(optState._cdmHeaderBuilder)
     if keepLive then optState._cdmHeaderBuilder = liveHeader end
-    if EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone() then return math.abs(y) end
+    if EllesmereUI.ComparePeekNote and EllesmereUI.ComparePeekNote(parent, y - 40) then return math.abs(y) + 80 end
 
     -- Refresh preview icons on mount/dismount (mountLive above): listening while this page
     -- shows, from now on and whenever it shows again. Skipped during a hidden search

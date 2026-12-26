@@ -1924,7 +1924,8 @@ initFrame:SetScript("OnEvent", function(self)
         -- the header (selector only) is this build's to set: else A's stays
         if PeekBarGone() then
             EllesmereUI:SetContentHeader(_edbHeaderBuilder)
-            return math.abs(y)
+            EllesmereUI.ComparePeekNote(parent, y - 40)
+            return math.abs(y) + 80
         end
         local cfg = SelectedBar()
         -- Undo: a step keeps this bar and undo selects it again (a bar that is
