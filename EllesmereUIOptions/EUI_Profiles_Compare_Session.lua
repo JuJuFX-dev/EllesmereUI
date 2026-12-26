@@ -467,6 +467,42 @@ function Take.PvDown()
     Take.HideSelectors(false)
     UpdateShows()
 end
+-- The veil over a custom manager's page: dark, but for the list on its right (its
+-- tiles take clicks) and the Editing Spec field. Four pieces round that hole on
+-- one pixel layer, so they meet without a seam.
+Take.VEIL = 0.4
+function Take.MakeVeil(g)
+    local t = {}
+    local L = EllesmereUI.MakePixelLayer(g, function(L, k)
+        if not t[1] then return end
+        local function Px(v) return v and math.floor(v * k + 0.5) end
+        local left, top, right, bottom = Px(g:GetLeft()), Px(g:GetTop()), Px(g:GetRight()), Px(g:GetBottom())
+        local on = L.on and left and top and right and bottom
+        for i = 1, 4 do t[i]:SetShown(on and true or false) end
+        if not on then return end
+        local list = Take.Lists()[1]
+        local x = list and Px(list:GetLeft())
+        if x and x > left then right = math.min(right, x) end
+        local b = Take.specUp and Take.specUp.btn
+        local hl, ht, hr, hb = b and Px(b:GetLeft()), b and Px(b:GetTop()), b and Px(b:GetRight()), b and Px(b:GetBottom())
+        if not (hl and ht and hr and hb) then hl, ht, hr, hb = right, bottom, right, bottom end
+        local function Put(i, x0, y0, x1, y1)
+            t[i]:SetShown(x1 > x0 and y0 > y1)
+            t[i]:ClearAllPoints()
+            t[i]:SetPoint("TOPLEFT", L._frame, "TOPLEFT", x0 - left, y0 - top)
+            t[i]:SetSize(math.max(1, x1 - x0), math.max(1, y0 - y1))
+        end
+        Put(1, left, top, right, ht)
+        Put(2, left, ht, hl, hb)
+        Put(3, hr, ht, right, hb)
+        Put(4, left, hb, right, bottom)
+    end)
+    for i = 1, 4 do
+        t[i] = L._frame:CreateTexture(nil, "BACKGROUND")
+        t[i]:SetColorTexture(0, 0, 0, Take.VEIL)
+    end
+    L.parts, g._veil = t, L
+end
 -- The banner's bottom line and the open tab above it (L.cell), in one piece: on
 -- one pixel layer, every edge on a whole pixel and 1 pixel wide at every Window
 -- Scale. The tab's round bottom is cut off at the line, open to the page.
@@ -579,6 +615,7 @@ function Take.PreviewGuard()
     bg:SetAllPoints()
     bg:SetColorTexture(0.05, 0.05, 0.05, 0.94)
     Take.TabLine(g, bar)
+    Take.MakeVeil(g)
     g._view = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.6)
     g._view:SetPoint("LEFT", bar, "LEFT", 14, 0)
     g._view:SetText(EllesmereUI.L("Viewing"))
@@ -720,8 +757,8 @@ end
 
 -- The banner for the profile shown: its name, line and tint in its colour.
 -- both (a custom manager both profiles have): a tab each, the one shown open to
--- the page below. A custom manager's page is not veiled, green there says only
--- "differs"; its locks say that nothing can be changed (Take.LockRows).
+-- the page below. A custom manager's page has a veil of its own (Take.MakeVeil)
+-- without the side's colour: green there says only "differs".
 function Take.BannerSide(g, onB, both)
     local x, r, gr, b = 0, AccentRGB()
     local m = Take.Pv and Take.Pv.mgr
@@ -924,6 +961,14 @@ function Take.LockRows(slots)
             end
         elseif c and not arrow and cfg.type == "slider" then
             Hold(c, "Alpha", math.min(0.3, c:GetAlpha()))
+            -- its number, brighter under the veil
+            for _, k in ipairs({ region:GetChildren() }) do
+                if k:GetObjectType() == "EditBox" then Hold(k, "TextColor", 1, 1, 1, 0.8) end
+            end
+        end
+        if arrow then
+            local fs = I.FrameText(c)
+            if fs then Hold(fs, "TextColor", 1, 1, 1, 0.8) end
         end
         if region._euiCog then Hold(region._euiCog, "Alpha", 0.3) end
         local on = arrow or knob
@@ -1104,6 +1149,8 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
         Take.MarkPreview()
     end
     g:Show()
+    g._veil.on = mgr ~= nil
+    g._veil:Fit()
     if Take.TilePage() then
         -- a preview picture drawn a frame later is drawn under A (StartPeek)
         local repaint = PreviewRepaint(module)
@@ -1112,6 +1159,7 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
             if not (pv and pv.key == key and pv.page == page) then return end
             Take.ScrollToTile(key)
             Take.MoreMarks()   -- no walk while the preview stands
+            g._veil:Fit()
             if repaint then Take.InPreview(repaint) end
             if more then C_Timer.After(0, function() Again(false) end) end
         end
