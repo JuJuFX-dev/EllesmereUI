@@ -982,8 +982,10 @@ do
         local out, seen, any = {}, {}, false
         -- Locks with one reason and one name prefix ("Spell Name Settings:")
         -- share a line: the prefix once, then the names (three and "and N
-        -- more" past four). An element only in A: its card line says so.
+        -- more" past four). An element only in A: its card line says so, and
+        -- so does the docked card's locked line of a setting only in A.
         local groups, gList = {}, {}
+        local said = locked and EllesmereUI.Lf("Only in '%1$s'", S.aName or "?")
         for _, it in ipairs(s.items) do
             if it.waits then
                 -- no lock: the value's own button works
@@ -992,7 +994,7 @@ do
                     seen[line] = true
                     out[#out + 1] = { line, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] }
                 end
-            elseif it.reason and not it.onlyA then
+            elseif it.reason and not it.onlyA and it.reason ~= said then
                 local named = #s.items > 1 or it.part ~= s.title
                 local pre, rest = it.part:match("^(.-): (.+)$")
                 local gk = (named and "1" or "0") .. "\0" .. it.reason .. "\0" .. (pre or "")
