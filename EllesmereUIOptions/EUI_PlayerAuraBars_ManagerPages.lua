@@ -2313,6 +2313,7 @@ local function WrapCompensatedBody(parentFrame, topOffset)
     scroll:SetPoint("BOTTOMRIGHT", parentFrame, "BOTTOMRIGHT", padDiff, 0)
     scroll:SetFrameLevel(parentFrame:GetFrameLevel() + 1)
     scroll:SetClipsChildren(true)
+    if EllesmereUI.ComparePreviewBand then EllesmereUI.ComparePreviewBand(scroll) end
 
     local body = CreateFrame("Frame", nil, scroll)
     body:SetSize(visibleW + padDiff * 2, 10) -- finalized by FinalizeCompensatedBody
@@ -2337,6 +2338,7 @@ local function WrapCompensatedBody(parentFrame, topOffset)
             scroll:SetPoint("TOPLEFT", parentFrame, "TOPLEFT", -padDiff, newTopOffset)
             scroll:SetPoint("BOTTOMRIGHT", parentFrame, "BOTTOMRIGHT", padDiff, 0)
             if body._pabUpdateThumb then body._pabUpdateThumb() end
+            if EllesmereUI.ComparePreviewBand then EllesmereUI.ComparePreviewBand(scroll) end
         end)
     end
 
@@ -3847,6 +3849,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 pabSpecSel = v
                 pabSel = { kind = "buff", id = "default" }
                 pabInhSel = nil
+                if EllesmereUI.ComparePreviewSpec and EllesmereUI.ComparePreviewSpec() then return end
                 EllesmereUI:RefreshPage(true)
             end)
         -- Switches the view only: no undo step (a step keeps its own view).

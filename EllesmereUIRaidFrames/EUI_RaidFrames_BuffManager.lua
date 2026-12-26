@@ -3237,6 +3237,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         SPEC_CLASS_MAP[spec.key] = spec.classToken
     end
 
+    local pvDivider
     do
         local pvSplitW = floor(leftW * 0.65)   -- left 65% for preview
         local specSplitW = leftW - pvSplitW     -- right 35% for editing spec
@@ -3274,6 +3275,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         splitDiv:SetPoint("TOP", leftFixed, "TOPLEFT", pvSplitW, ly - 10)
         splitDiv:SetPoint("BOTTOM", leftFixed, "TOPLEFT", pvSplitW, ly - sectionH + 10)
         splitDiv:SetColorTexture(1, 1, 1, 0.08)
+        pvDivider = splitDiv
 
         ---------------------------------------------------------------
         --  RIGHT 35%: Background class icon + centered label + dropdown
@@ -3474,6 +3476,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     div1:SetPoint("TOPLEFT", leftFixed, "TOPLEFT", PAD, ly)
     div1:SetPoint("TOPRIGHT", leftFixed, "TOPRIGHT", -PAD, ly)
     div1:SetColorTexture(1, 1, 1, 0.08)
+    if EllesmereUI.ComparePreviewBand then EllesmereUI.ComparePreviewBand(div1, pvDivider) end
 
     -------------------------------------------------------------------
     --  LEFT COLUMN: Accent title + settings

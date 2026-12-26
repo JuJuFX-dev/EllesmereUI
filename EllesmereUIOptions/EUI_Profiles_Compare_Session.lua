@@ -460,17 +460,26 @@ function Take.PvDown()
     if Take.Pv and Take.Pv.mgr then
         for region in pairs(marked) do HideMark(region) end
         Take._pvGuard._row = nil
-        Take.LiftSpec(nil)
     end
+    Take.LiftSpec(nil)
     Take.UnlockRows()
     Take.Pv = nil
     if Take._pvGuard then Take._pvGuard:Hide() end
     Take.HideSelectors(false)
     UpdateShows()
 end
+-- The page's preview picture stays clear of the veil: it ends above below (the
+-- first thing under it) and left of beside (nil: as wide as the page). Called
+-- by a page as it is built for a preview, again when below moved. A picture in
+-- the content header needs no call.
+function EllesmereUI.ComparePreviewBand(below, beside)
+    local pv = Take.Pv
+    if not pv then return end
+    if pv.ready then Take._pvGuard._veil:Fit() else pv.band = { below, beside } end
+end
 -- The veil over the previewed page: dark, but for the list on its right (its
--- tiles take clicks) and a custom manager's Editing Spec field. Four pieces
--- round that hole on one pixel layer, so they meet without a seam.
+-- tiles take clicks), the preview picture and the Editing Spec field. Pieces
+-- round those holes on one pixel layer, so they meet without a seam.
 Take.VEIL = 0.3
 function Take.MakeVeil(g)
     local t = {}
@@ -479,26 +488,36 @@ function Take.MakeVeil(g)
         local function Px(v) return v and math.floor(v * k + 0.5) end
         local left, top, right, bottom = Px(g:GetLeft()), Px(g:GetTop()), Px(g:GetRight()), Px(g:GetBottom())
         local on = left and top and right and bottom
-        for i = 1, 4 do t[i]:SetShown(on and true or false) end
+        for i = 1, 5 do t[i]:SetShown(on and true or false) end
         if not on then return end
         local list = Take.Lists()[1]
         local x = list and Px(list:GetLeft())
         if x and x > left then right = math.min(right, x) end
         local b = Take.specUp and Take.specUp.btn
         local hl, ht, hr, hb = b and Px(b:GetLeft()), b and Px(b:GetTop()), b and Px(b:GetRight()), b and Px(b:GetBottom())
-        if not (hl and ht and hr and hb) then hl, ht, hr, hb = right, bottom, right, bottom end
+        -- px, py: the picture's right and bottom edge
+        local pv, hdr = Take.Pv, EllesmereUI._contentHeader
+        local band = pv and pv.band
+        local px, py = left, bottom
+        local y = band and Px(band[1]:GetTop()) or not band and hdr and hdr:IsShown() and Px(hdr:GetBottom())
+        if y and y < top and y > bottom then
+            local bx = band and band[2] and Px(band[2]:GetLeft()) or right
+            px, py = math.max(left, math.min(bx, right)), y
+        end
+        if not (hl and ht and hr and hb and hl >= px and hr <= right and hb >= py) then hl, ht, hr, hb = right, py, right, py end
         local function Put(i, x0, y0, x1, y1)
             t[i]:SetShown(x1 > x0 and y0 > y1)
             t[i]:ClearAllPoints()
             t[i]:SetPoint("TOPLEFT", L._frame, "TOPLEFT", x0 - left, y0 - top)
             t[i]:SetSize(math.max(1, x1 - x0), math.max(1, y0 - y1))
         end
-        Put(1, left, top, right, ht)
-        Put(2, left, ht, hl, hb)
+        Put(1, px, top, right, ht)
+        Put(2, px, ht, hl, hb)
         Put(3, hr, ht, right, hb)
-        Put(4, left, hb, right, bottom)
+        Put(4, px, hb, right, py)
+        Put(5, left, py, right, bottom)
     end)
-    for i = 1, 4 do
+    for i = 1, 5 do
         t[i] = L._frame:CreateTexture(nil, "BACKGROUND")
         t[i]:SetColorTexture(0, 0, 0, Take.VEIL)
     end
@@ -609,6 +628,10 @@ function Take.PreviewGuard()
     bg:SetColorTexture(0.05, 0.05, 0.05, 0.94)
     Take.TabLine(g, bar)
     Take.MakeVeil(g)
+    -- (the CDM bar's picture may change the header's height later)
+    if EllesmereUI._contentHeader then
+        EllesmereUI._contentHeader:HookScript("OnSizeChanged", function() if Take.Pv and Take.Pv.ready then g._veil:Fit() end end)
+    end
     g._txt = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.9)
     g._txt:SetWordWrap(false)
     g._txt:SetJustifyH("LEFT")
@@ -818,8 +841,7 @@ function Take.InSight(region)
     return true
 end
 
--- Editing Spec stays usable under the cover of a custom manager's preview: a
--- frame in the colour of the profile shown takes its clicks. g nil: gone.
+-- Editing Spec stays usable under the cover: a frame in the colour of the profile shown takes its clicks. g nil: gone.
 function Take.LiftSpec(g, onB)
     if Take.specUp then
         Take.specUp = nil
@@ -841,14 +863,22 @@ function Take.LiftSpec(g, onB)
     end
 end
 
--- A spec picked there (the page has set it): the same manager for that spec.
--- False: no such preview, the page refreshes itself.
+-- A spec picked there (the page has set it): the same manager for that spec, or
+-- the same entry where that spec's list has it too, else that list alone.
+-- False: no preview, the page refreshes itself.
 function EllesmereUI.ComparePreviewSpec()
     local pv = Take.Pv
-    if not (pv and pv.mgr and pv.ready) then return false end
+    if not (pv and pv.ready) then return false end
     Take.PvDown()
     S.peekBuild = nil
-    if not Take.PreviewManager(pv.mgr.e, pv.mgr.isB, nil, pv.mgr) then EllesmereUI:RefreshPage(true) end
+    local ok
+    if pv.mgr then ok = Take.PreviewManager(pv.mgr.e, pv.mgr.isB, nil, pv.mgr)
+    else
+        for _, e in ipairs(Take.TileList() or {}) do
+            if e.key == pv.key then ok = Take.PreviewTile(e); break end
+        end
+    end
+    if not ok then EllesmereUI:RefreshPage(true) end
     return true
 end
 -- True while the page is built for a custom manager's preview.
@@ -1134,7 +1164,7 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     UpdateShows()
     UpdateSelectorBadges()   -- counted while the page was built under B
     Take.HideSelectors(true)
-    if mgr then Take.LiftSpec(g, mgr.isB) end
+    Take.LiftSpec(g, not mgr or mgr.isB)
     Take.MarkPreview()
     g:Show()
     g._veil:Fit()
@@ -1683,6 +1713,9 @@ end
 
 -- A tile's own import: the dialog with its line ticked and, not ticked, the
 -- entries it hangs on (t.with: an anchor's target A lacks).
+function Take.PreviewTile(e)
+    return EllesmereUI.ComparePreviewEntry(e.key, e.name, not e.why and function() Take.ImportTile(e) end or nil, e.group)
+end
 function Take.ImportTile(e)
     local t = Take.TilePage()
     local only = {}
@@ -1803,9 +1836,7 @@ function EllesmereUI.CompareGhostTiles(parent, y, opts)
             subtitle = e.group or EllesmereUI.Lf("Only in '%1$s'", ShortName(S.bName)),
             onSelect = function()
                 EllesmereUI.HideWidgetTooltip()
-                EllesmereUI.ComparePreviewEntry(e.key, e.name, not e.why and function()
-                    Take.ImportTile(e)
-                end or nil, e.group)
+                Take.PreviewTile(e)
             end,
         })
         Take.DressGhost(tile, e, opts.width, h)
