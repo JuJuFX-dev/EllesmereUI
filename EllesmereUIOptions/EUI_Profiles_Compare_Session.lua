@@ -467,6 +467,52 @@ function Take.PvDown()
     Take.HideSelectors(false)
     UpdateShows()
 end
+-- The banner's bottom line and the open tab above it (L.cell), in one piece: on
+-- one pixel layer, every edge on a whole pixel and 1 pixel wide at every Window
+-- Scale. The tab's round bottom is cut off at the line, open to the page.
+function Take.TabLine(g, bar)
+    local clip, tab, left, right
+    local L = EllesmereUI.MakePixelLayer(bar, function(L, k)
+        if not L.color then return end
+        local r, gr, b = unpack(L.color)
+        local layer, c = L._frame, L.cell
+        local x0, x1, at = 0, 0, bar:GetLeft()
+        local cl, cr = c and c:GetLeft(), c and c:GetRight()
+        if at and cl and cr then
+            at = math.floor(at * k + 0.5)
+            x0, x1 = math.floor(cl * k + 0.5) - at, math.floor(cr * k + 0.5) - at
+        end
+        clip:SetShown(x1 > x0)
+        if x1 > x0 then
+            local h = math.floor(28 * k + 0.5)
+            clip:ClearAllPoints()
+            clip:SetPoint("BOTTOMLEFT", layer, "BOTTOMLEFT", x0, 0)
+            clip:SetSize(x1 - x0, h)
+            tab:SetSize(x1 - x0, h + 12)
+            tab._brd:SetColor(r, gr, b, 1)
+            tab._brd:Fit()
+        end
+        left:SetColorTexture(r, gr, b, 1)
+        right:SetColorTexture(r, gr, b, 1)
+        left:SetShown(x0 > 0)
+        left:SetSize(math.max(1, x0), 1)
+        right:SetPoint("BOTTOMLEFT", layer, "BOTTOMLEFT", x1, 0)
+    end)
+    local layer = L._frame
+    clip = CreateFrame("Frame", nil, layer)
+    clip:SetClipsChildren(true)
+    tab = CreateFrame("Frame", nil, clip)
+    tab:SetPoint("TOPLEFT", clip, "TOPLEFT", 0, 0)
+    local bg = tab:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.102, 0.102, 0.102, 1)
+    tab._brd = EllesmereUI.MakeRoundedBorder(tab, 1, 1, 1, 1, bg)
+    left, right = layer:CreateTexture(nil, "ARTWORK"), layer:CreateTexture(nil, "ARTWORK")
+    left:SetPoint("BOTTOMLEFT", layer, "BOTTOMLEFT", 0, 0)
+    right:SetPoint("BOTTOMRIGHT", layer, "BOTTOMRIGHT", 0, 0)
+    right:SetHeight(1)
+    g._tab = L
+end
 function Take.PreviewGuard()
     local g = Take._pvGuard
     if g then return g end
@@ -532,12 +578,7 @@ function Take.PreviewGuard()
     local bg = bar:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.05, 0.05, 0.05, 0.94)
-    local line = bar:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
-    line:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
-    line:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
-    PP.Height(line, 1)
-    g._line = line
+    Take.TabLine(g, bar)
     g._view = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.6)
     g._view:SetPoint("LEFT", bar, "LEFT", 14, 0)
     g._view:SetText(EllesmereUI.L("Viewing"))
@@ -575,15 +616,14 @@ function Take.PreviewGuard()
     g._sw = CreateFrame("Frame", nil, bar)
     PP.Height(g._sw, 28)
     g._sw:SetFrameLevel(bar:GetFrameLevel() + 1)
-    g._sw:SetClipsChildren(true)   -- a tab's round bottom lies below it: open to the page
     g._cells = {}
     for i, isB in ipairs({ false, true }) do
         local c = CreateFrame("Button", nil, g._sw)
-        PP.Height(c, 34)
+        PP.Height(c, 26)
         c:SetFrameLevel(bar:GetFrameLevel() + 2)
         c._bg = c:CreateTexture(nil, "BACKGROUND")
         c._bg:SetAllPoints()
-        c._brd = EllesmereUI.MakeRoundedBorder(c, 1, 1, 1, 1, c._bg)
+        EllesmereUI.RoundBody(c, c._bg)
         c._pill = ProfilePill(c, isB)
         c._pill:EnableMouse(false)
         c._role = EllesmereUI.MakeFont(c, 11, nil, 1, 1, 1, 0.6)
@@ -686,7 +726,7 @@ function Take.BannerSide(g, onB, both)
     local x, r, gr, b = 0, AccentRGB()
     local m = Take.Pv and Take.Pv.mgr
     if onB then r, gr, b = CMP_R, CMP_G, CMP_B end
-    g._line:SetColorTexture(r, gr, b, 1)
+    g._tab.color, g._tab.cell = { r, gr, b }, nil
     g._tint:SetColorTexture(r, gr, b, m and 0 or Take.PV_TINT)
     g._shade:SetColorTexture(0, 0, 0, m and 0 or 0.15)
     g._view:SetShown(not m)
@@ -713,11 +753,12 @@ function Take.BannerSide(g, onB, both)
             PP.Point(c, "TOPLEFT", g._sw, "TOPLEFT", x, 0)
             x = x + w + (both and 4 or 0)
         end
-        c._bg:SetColorTexture(0.102, 0.102, 0.102, both and on and 1 or 0)
-        c._brd:SetColor(r, gr, b, both and on and 1 or 0)
+        c._bg:SetColorTexture(1, 1, 1, 0)
+        if both and on then g._tab.cell = c end
     end
     if both then x = x - 4 end
     PP.Width(g._sw, math.max(1, x))
+    g._tab:Fit()
     g._chip:SetShown(m ~= nil)
     g._chip:ClearAllPoints()
     PP.Point(g._chip, "LEFT", g._bar, "LEFT", (both and 10 or 14) + x + 12, 0)
