@@ -1122,11 +1122,12 @@ function Take.MarkPreview()
         end)
     end
     m.isB, m.view, pv.key = isB, view, key
-    local note = isB and m.e.imp and EllesmereUI.L("Imported only as a whole, with the button above") or nil
+    -- whole: no setting of its own to import, so not "click Back first" either
+    local note = isB and (m.e.imp and EllesmereUI.L("Imported only as a whole, with the button above") or m.e.why) or nil
     for i, region in ipairs(slots) do
         local diffs = vals[false] and vals[true] and RowDiffs(cfgs[i], vals[false][i], vals[true][i])
         if diffs then
-            ShowMark(region, RowTitle(cfgs[i]), diffs, { acts = function(hit) return { dock = region, hit = hit, note = note } end })
+            ShowMark(region, RowTitle(cfgs[i]), diffs, { acts = function(hit) return { dock = region, hit = hit, note = note, whole = true } end })
             region._euiCmpMark._setDashed(false)
         else HideMark(region) end
     end

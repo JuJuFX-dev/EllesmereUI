@@ -1018,7 +1018,7 @@ initFrame:SetScript("OnEvent", function(self)
             if BlockHidden(blocks[i]) then nShown = nShown - 1 end
         end
 
-        if nShown == 0 then
+        if nShown == 0 and not readOnly then
             local hintFS = EllesmereUI.MakeFont(strip, 11, nil, 1, 1, 1, 0.4)
             hintFS:SetPoint("CENTER", strip, "CENTER", 0, 0)
             if vertical then

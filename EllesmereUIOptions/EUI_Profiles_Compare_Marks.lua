@@ -186,7 +186,7 @@ local function EnsureMark(region)
         local acts = m._acts and m._acts(hit) or Take.CardActs(region, m._diffs, hit) or { dock = region, hit = hit }
         -- (a grid's cell is too narrow for it: as wide as its text)
         if rawget(region, "_cmpCell") then acts.slim = true else acts.exact = true end
-        ShowCard(region, m._diffs, Take.WithNote(Take.Footer(m._acts and m or region, true, acts.locked), acts), acts)
+        ShowCard(region, m._diffs, Take.WithNote(not acts.whole and Take.Footer(m._acts and m or region, true, acts.locked) or nil, acts), acts)
         m._shade(true)
         Take.cardOnHide = function() m._shade(false) end
     end
@@ -1270,8 +1270,10 @@ end
 
 -- Only differences: a row (an options-page member) stays while one of its
 -- slots carries a shown mark (EllesmereUI.SetInlineRowFilter, Panel), a
--- checkbox grid's row while one of its cells does.
+-- checkbox grid's row while one of its cells does. _cmpKeep: a page's own
+-- selector among its rows, always there.
 local function RowShowsDiff(member)
+    if rawget(member, "_cmpKeep") then return true end
     for _, r in ipairs({ member, member._leftRegion or false, member._midRegion or false,
                          member._rightRegion or false }) do
         local m = r and r._euiCmpMark

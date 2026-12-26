@@ -3744,15 +3744,20 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             y = y - PR_ROW_H - 14
 
             -- Currently Editing: centered label + the bar/group management dropdown, between the preset panel and the settings sections.
-            local ceLbl = EllesmereUI.MakeFont(parent, 12, nil, 1, 1, 1, 0.85)
-            PP.Point(ceLbl, "TOP", parent, "TOP", 0, y)
+            -- One frame for both: a search or a row filter moves them together,
+            -- and Compare's Only differences keeps it (_cmpKeep).
+            local ceRow = CreateFrame("Frame", nil, parent)
+            PP.Size(ceRow, parent:GetWidth(), 16 + 6 + 34 + 14)
+            PP.Point(ceRow, "TOPLEFT", parent, "TOPLEFT", 0, y)
+            ceRow._cmpKeep = true
+            local ceLbl = EllesmereUI.MakeFont(ceRow, 12, nil, 1, 1, 1, 0.85)
+            PP.Point(ceLbl, "TOP", ceRow, "TOP", 0, 0)
             ceLbl:SetText(EllesmereUI.L("Currently Editing:"))
             ceLbl:SetJustifyH("CENTER")
-            y = y - 16 - 6
 
-            local mgmtDD = BuildManagementDropdown(parent)
-            PP.Point(mgmtDD, "TOP", parent, "TOP", 0, y)
-            y = y - 34 - 14
+            local mgmtDD = BuildManagementDropdown(ceRow)
+            PP.Point(mgmtDD, "TOP", ceRow, "TOP", 0, -16 - 6)
+            y = y - 16 - 6 - 34 - 14
         end
 
         -- Hold to Peek at an entry the other profile lacks: no settings of this one
