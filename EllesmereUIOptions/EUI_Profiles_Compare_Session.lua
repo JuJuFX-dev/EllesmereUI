@@ -120,11 +120,27 @@ do
         if not ok or type(v) ~= "number" or (issecretvalue and issecretvalue(v)) then return nil end
         return v
     end
-    function PeekKeep.Snap()
+    -- The page's scroll offset that shows view (its content's place in the
+    -- window) under the header as high as it is now: a preview with more or
+    -- fewer aura rows moves the page's top.
+    local function HeaderH()
+        local hdr = EllesmereUI._contentHeader
+        return hdr and hdr:IsShown() and hdr:GetHeight() or 0
+    end
+    local function OffsetFor(sf, view)
+        local child = sf:GetScrollChild()
+        local v = math.max(0, view + HeaderH())
+        return child and math.min(v, math.max(0, child:GetHeight() - sf:GetHeight())) or v
+    end
+    -- was: the snap of the press; a page not scrolled since goes back to its place.
+    function PeekKeep.Snap(was)
         local root = EllesmereUI._scrollFrame
         local s = { scroll = {}, open = {} }
         if root then
             for i, sf in ipairs(Scrolls(root, {})) do s.scroll[i] = ReadScroll(sf) or 0 end
+            local at = s.scroll[1] or 0
+            s.view = at - HeaderH()
+            if was and was.view and math.abs(OffsetFor(root, was.view) - at) < 1 then s.view = was.view end
         end
         for k, e in pairs(PeekKeep.open) do
             local ok, on = pcall(e.isOpen)
@@ -137,7 +153,8 @@ do
         if not root then return end
         for i, sf in ipairs(Scrolls(root, {})) do
             local v = s.scroll[i]
-            if v and v > 0 then
+            if i == 1 and s.view then v = OffsetFor(sf, s.view) end
+            if v and (v > 0 or i == 1) then
                 local child = sf:GetScrollChild()
                 local maxV = child and math.max(0, child:GetHeight() - sf:GetHeight()) or v
                 sf:SetVerticalScroll(math.min(v, maxV))
@@ -200,6 +217,7 @@ StartPeek = function()
     S.peekBuild = true
     Spells.GlowPeek()
     local keep = PeekKeep.Snap()
+    S.peekKeep = keep
     local ok, inB = UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), function()
         -- The build reports its own errors (RunPagePass); the re-read runs anyway.
         S.peekBuilding = true
@@ -246,12 +264,11 @@ StopPeek = function()
     ApplyStrikes()
     if EllesmereUI.SetStrike then ClearStrikes() end
     UpdateShows()
-    local built = S.peekBuild
+    local built, keep = S.peekBuild, nil
     if built then
-        local keep = PeekKeep.Snap()
+        keep = PeekKeep.Snap(S.peekKeep)
         EllesmereUI:RefreshPage(true)
         PeekKeep.PutOpen(keep)
-        PeekKeep.PutScroll(keep)
         S.peekBuild = nil
         S.filterPending = true
         WalkNow()
@@ -260,6 +277,8 @@ StopPeek = function()
     end
     local repaint = PreviewRepaint(EllesmereUI:GetActiveModule())
     if repaint then pcall(repaint) end
+    if keep then PeekKeep.PutScroll(keep) end   -- the preview has its height
+    S.peekKeep = nil
     PeekKeep.GoldBack()   -- also when the page was not built again
     PeekKeep.Seat()
     -- marked above already, except the Cooldown Manager's icons: drawn again since
@@ -565,10 +584,6 @@ function Take.PreviewGuard()
         c._bg = c:CreateTexture(nil, "BACKGROUND")
         c._bg:SetAllPoints()
         c._brd = EllesmereUI.MakeRoundedBorder(c, 1, 1, 1, 1, c._bg)
-        c._top = c:CreateTexture(nil, "OVERLAY")
-        PP.Point(c._top, "TOPLEFT", c, "TOPLEFT", 3, 0)
-        PP.Point(c._top, "TOPRIGHT", c, "TOPRIGHT", -3, 0)
-        PP.Height(c._top, 2)
         c._pill = ProfilePill(c, isB)
         c._pill:EnableMouse(false)
         c._role = EllesmereUI.MakeFont(c, 11, nil, 1, 1, 1, 0.6)
@@ -699,8 +714,7 @@ function Take.BannerSide(g, onB, both)
             x = x + w + (both and 4 or 0)
         end
         c._bg:SetColorTexture(0.102, 0.102, 0.102, both and on and 1 or 0)
-        c._brd:SetColor(r, gr, b, both and on and 0.6 or 0)
-        c._top:SetColorTexture(r, gr, b, both and on and 1 or 0)
+        c._brd:SetColor(r, gr, b, both and on and 1 or 0)
     end
     if both then x = x - 4 end
     PP.Width(g._sw, math.max(1, x))
@@ -742,20 +756,17 @@ function Take.InSight(region)
     return true
 end
 
--- Editing Spec stays usable over the cover of a custom manager's preview, framed
--- in the colour of the profile shown. g nil: back in its place.
+-- Editing Spec stays usable under the cover of a custom manager's preview: a
+-- frame in the colour of the profile shown takes its clicks. g nil: gone.
 function Take.LiftSpec(g, onB)
-    local was = Take.specUp
-    if was then
+    if Take.specUp then
         Take.specUp = nil
-        was.btn:SetFrameLevel(was.level)
         Take._pvGuard._specBrd:Hide()
     end
     if not g then return end
     for btn, info in pairs(menuButtons) do
         if btn._cmpSel == info and info.group and info.folder == Take.Pv.module and info.page == Take.Pv.page and btn:IsVisible() then
-            Take.specUp = { btn = btn, level = btn:GetFrameLevel() }
-            btn:SetFrameLevel(g:GetFrameLevel() + 3)
+            Take.specUp = { btn = btn }
             local b, r, gr, bl = g._specBrd, AccentRGB()
             if onB then r, gr, bl = CMP_R, CMP_G, CMP_B end
             b:ClearAllPoints()
@@ -812,6 +823,34 @@ function Take.LockIcon(parent, a)
     PP.Size(t, 9, 12)
     return t
 end
+-- A switch that shows its state and nothing else, over c (Take.LockRows).
+function Take.GreySwitch(lk, c, on)
+    local sw = lk._sw
+    if not sw then
+        sw = CreateFrame("Frame", nil, lk)
+        lk._sw = sw
+    end
+    sw:SetFrameLevel(math.max(0, lk:GetFrameLevel() - 2))
+    sw:ClearAllPoints()
+    sw:SetAllPoints(c)
+    local L = sw._L
+    if not L then
+        L = EllesmereUI.MakePixelLayer(sw, EllesmereUI.TogglePillFit)
+        sw._L = L
+        L.track, L.knob, L.pad = L._frame:CreateTexture(nil, "BACKGROUND"), L._frame:CreateTexture(nil, "ARTWORK"), 2
+        L.track:SetAllPoints(L._frame)
+        L.track:SetVertexColor(0.243, 0.251, 0.259, 1)
+        L.knob:SetVertexColor(0.686, 0.694, 0.702, 1)
+        L.apply = function()
+            L.knob:ClearAllPoints()
+            L.knob:SetPoint("TOPLEFT", L._frame, "TOPLEFT", L.on and L.wp - L.padPx - L.d or L.padPx, -L.padPx)
+        end
+    end
+    L._frame:SetFrameLevel(sw:GetFrameLevel() + 1)
+    L.on = on
+    L:Fit()
+    L.apply()
+end
 -- The controls of a custom manager's preview look locked: a lock for a list's
 -- arrow and in a grey switch, sliders and cogs pale; names and values stay as
 -- they are. Take.UnlockRows gives every object its look back, unless the pool
@@ -828,7 +867,7 @@ function Take.LockRows(slots)
     end
     for _, region in ipairs(slots) do
         local c, cfg = region._control, region._cfg or EllesmereUI.CompareSlotCfg(region)
-        local arrow, track, knob
+        local arrow, face, knob
         for _, t in ipairs(c and { c:GetRegions() } or {}) do
             if t:GetObjectType() == "Texture" then
                 local pt, rel, rp = t:GetPoint(1)
@@ -836,19 +875,17 @@ function Take.LockRows(slots)
             end
         end
         if c and not arrow and cfg.type == "toggle" then
-            -- BuildToggleControl: track and knob on the button's pixel layer
+            -- BuildToggleControl: the knob above the track, on a pixel layer
             for _, k in ipairs({ c:GetChildren() }) do
                 for _, t in ipairs({ k:GetRegions() }) do
-                    if t:GetObjectType() == "Texture" then
-                        if t:GetDrawLayer() == "BACKGROUND" then track = track or t else knob = knob or t end
-                    end
+                    if t:GetObjectType() == "Texture" and t:IsShown() and t:GetDrawLayer() == "ARTWORK" then face, knob = k, t end
                 end
             end
         elseif c and not arrow and cfg.type == "slider" then
             Hold(c, "Alpha", math.min(0.3, c:GetAlpha()))
         end
         if region._euiCog then Hold(region._euiCog, "Alpha", 0.3) end
-        local on = arrow or track and knob
+        local on = arrow or knob
         local lk = region._euiCmpLock
         if on and not lk then
             lk = CreateFrame("Frame", nil, region)
@@ -865,13 +902,15 @@ function Take.LockRows(slots)
                 Hold(arrow, "Alpha", 0)
                 PP.Point(lk._icon, "CENTER", c, "RIGHT", -17, 0)
             else
-                Hold(track, "VertexColor", 0.243, 0.251, 0.259, 1)
-                Hold(knob, "VertexColor", 0.686, 0.694, 0.702, 1)
-                -- on the side the knob is not
-                local kx, tx = knob:GetCenter(), track:GetCenter()
-                local left = kx and tx and kx > tx
-                PP.Point(lk._icon, "CENTER", c, left and "LEFT" or "RIGHT", left and 12 or -12, 0)
+                -- a grey switch in its place (the page paints its own whenever it
+                -- refreshes), the lock on the side the knob is not
+                local kx, fx = knob:GetCenter(), face:GetCenter()
+                local right = kx and fx and kx > fx or false
+                Hold(face, "Alpha", 0)
+                Take.GreySwitch(lk, c, right)
+                PP.Point(lk._icon, "CENTER", c, right and "LEFT" or "RIGHT", right and 12 or -12, 0)
             end
+            if lk._sw then lk._sw:SetShown(not arrow) end
         end
     end
     -- a tile's grey second line, readable
